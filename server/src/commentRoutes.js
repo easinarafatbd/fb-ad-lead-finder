@@ -1,8 +1,15 @@
 import express from 'express';
-import { col, httpError, oid } from './db.js';
+import { ObjectId } from 'mongodb';
+import { col, httpError } from './db.js';
 import { scrapePostComments } from './commentExtractor.js';
 import ExcelJS from 'exceljs';
 import { once } from 'node:events';
+
+// a bad id is a 404, not a crash
+const oid = (id) => {
+  if (!ObjectId.isValid(String(id))) throw httpError(404, 'Not found');
+  return new ObjectId(String(id));
+};
 
 const r = express.Router();
 const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).then((out) => out !== undefined && !res.headersSent && res.json(out)).catch(next);
