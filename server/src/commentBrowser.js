@@ -29,51 +29,87 @@ export function jsonParts(text) {
   return out;
 }
 
-/** In the page: press the buttons that load more comments / replies (a few per round), and switch to "All comments". */
-function pressMoreButtons(allowSort) {
-  const MORE = /^(view|see|show)\s+(\d+\s+)?(more|previous|all|other)?\s*(comments?|repl(y|ies))\b|^(view|see)\s+\d+\s+(more\s+)?repl(y|ies)|^\d+\s+(more\s+)?repl(y|ies)$|^(view|see)\s+more\s+comments?$/i;
-  let pressed = 0;
-  const els = document.querySelectorAll('div[role="button"], span[role="button"], a[role="link"], div[role="link"]');
-  for (const el of els) {
-    if (pressed >= 6) break;
-    const t = (el.innerText || '').trim();
-    if (!t || t.length > 60 || el.dataset.fblfDone) continue;
-    if (MORE.test(t)) {
-      el.dataset.fblfDone = '1';
-      el.click();
-      pressed++;
-    }
+/**
+ * In the page: press "View more comments" (the same button comes back after every batch — it may be pressed again
+ * after a few seconds) and every "View 2 replies" / "View 1 reply" (once each). Returns what was pressed.
+ */
+function pressMoreButtons() {
+  const MORE_COMMENTS = /^(view|see|show)\s+(more|previous|all|other)\s+comments?$|^(view|see)\s+\d+\s+more\s+comments?$/i;
+  const REPLIES = /^(view|see|show)\s+(all\s+)?\d+\s+(more\s+)?repl(y|ies)$|^(view|see)\s+(more|all|previous)\s+repl(y|ies)$|^\d+\s+(more\s+)?repl(y|ies)$/i;
+  const textOf = (e) => (e.innerText || '').trim();
+  const now = Date.now();
+  const pressed = [];
+  // the deepest element whose whole text is the button text (Facebook puts the text in a span inside the button)
+  for (const el of document.querySelectorAll('[role="button"], [role="link"], span, div')) {
+    if (pressed.length >= 8) break;
+    const t = textOf(el);
+    if (!t || t.length > 40) continue;
+    const more = MORE_COMMENTS.test(t);
+    const reply = !more && REPLIES.test(t);
+    if (!more && !reply) continue;
+    if ([...el.children].some((c) => textOf(c) === t)) continue;
+    const target = el.closest('[role="button"], [role="link"]') || el;
+    const last = Number(target.dataset.fblfAt || 0);
+    if (reply && last) continue; // a reply list opens once
+    if (more && now - last < 2500) continue;
+    target.dataset.fblfAt = String(now);
+    target.click();
+    pressed.push(t);
   }
-  let sort = false;
-  if (allowSort) {
-    // "Most relevant" hides some comments — choose "All comments"
-    const opener = [...document.querySelectorAll('div[role="button"], span[role="button"]')].find((e) => /^(most relevant|top comments)$/i.test((e.innerText || '').trim()));
-    if (opener) {
-      opener.click();
-      sort = true;
-    }
-  }
-  return { pressed, sort };
+  return pressed;
 }
 
+/** In the page: the comment sort button ("Most relevant" / "Newest" / "All comments") — its text, after opening it if asked. */
+function sortButton(open) {
+  const textOf = (e) => (e.innerText || '').trim();
+  const el = [...document.querySelectorAll('[role="button"], span, div')].find((e) => /^(most relevant|newest|all comments|top comments)$/i.test(textOf(e)) && ![...e.children].some((c) => textOf(c) === textOf(e)));
+  if (!el) return null;
+  if (open) (el.closest('[role="button"]') || el).click();
+  return textOf(el);
+}
+
+/** In the page: in the open sort menu, choose "All comments" (shows every comment, spam included). */
 function chooseAllComments() {
-  const item = [...document.querySelectorAll('div[role="menuitem"], div[role="option"], div[role="menuitemradio"]')].find((e) => /^all comments/i.test((e.innerText || '').trim()));
+  const textOf = (e) => (e.innerText || '').trim();
+  const item = [...document.querySelectorAll('[role="menuitem"], [role="menuitemradio"], [role="option"]')].find((e) => /^all comments/i.test(textOf(e)));
   if (item) item.click();
   return Boolean(item);
 }
 
-/** In the page: scroll every scrollable box (a reel's comment panel, a dialog) and the window itself. */
-function scrollEverything() {
+/**
+ * In the page: scroll the box that holds the comments. On a reel / video ONLY that box — scrolling the page or the
+ * video column there jumps to the next reel. On a normal post the window scrolls too.
+ */
+function scrollCommentBox(isVideo) {
+  const textOf = (e) => (e.innerText || '').trim();
+  const anchors = [...document.querySelectorAll('[role="button"], span, div[role="textbox"], div')].filter((e) => /^(view more comments|most relevant|newest|all comments|write a comment.*)$/i.test(textOf(e)) || /write a comment/i.test(e.getAttribute('aria-label') || '')).slice(0, 6);
   let boxes = 0;
-  for (const el of document.querySelectorAll('div')) {
-    if (el.scrollHeight <= el.clientHeight + 80 || el.clientHeight < 150) continue;
-    const s = getComputedStyle(el).overflowY;
-    if (s !== 'auto' && s !== 'scroll') continue;
-    el.scrollTop = el.scrollHeight;
-    boxes++;
+  const done = new Set();
+  for (const a of anchors) {
+    for (let el = a.parentElement; el && el !== document.body; el = el.parentElement) {
+      const s = getComputedStyle(el).overflowY;
+      if ((s === 'auto' || s === 'scroll') && el.scrollHeight > el.clientHeight + 40) {
+        if (!done.has(el)) {
+          done.add(el);
+          el.scrollTop = el.scrollHeight;
+          boxes++;
+        }
+        break;
+      }
+    }
   }
-  window.scrollBy(0, Math.round(window.innerHeight * 0.9));
+  if (!isVideo) window.scrollBy(0, Math.round(window.innerHeight * 0.9));
   return boxes;
+}
+
+/** The reel / video id in a Facebook address, to notice when the page has moved on to another reel. */
+function videoKey(u) {
+  try {
+    const x = new URL(u);
+    return (x.pathname.match(/\/(?:reel|reels|videos)\/(?:[^/]+\/)?(\d{6,})/) || [])[1] || (x.pathname.startsWith('/watch') ? x.searchParams.get('v') : null) || null;
+  } catch {
+    return null;
+  }
 }
 
 /** On a reel / video the comment panel may need one press of the comment button. */
@@ -88,7 +124,7 @@ function openCommentPanel() {
  * onData(parts) gets each parsed Facebook answer; onRound({ round, idle }) after each scroll round.
  * Stops when nothing new arrives for `idleRounds` rounds, at `maxMs`, or when shouldStop() says so.
  */
-export async function scrollComments(url, { onData, onRound, countNow, shouldStop = () => false, maxMs = 8 * 60e3, idleRounds = 6 } = {}) {
+export async function scrollComments(url, { onData, onRound, countNow, shouldStop = () => false, maxMs = 8 * 60e3, idleRounds = 6, log } = {}) {
   if (!isFacebookUrl(url) && !/^https:\/\/fb\.watch\//i.test(url)) throw new Error('Only facebook.com links can be opened');
   const acc = await col('settings').findOne({ _id: 'fbAccount' });
   if (!acc?.cookies?.c_user) throw new Error('No Facebook account connected');
@@ -125,9 +161,20 @@ export async function scrollComments(url, { onData, onRound, countNow, shouldSto
     page.on('response', (res) => {
       const u = res.url();
       if (!/\/api\/graphql\/|\/ajax\//.test(u)) return;
+      let name = '';
+      try {
+        name = new URLSearchParams(res.request().postData() || '').get('fb_api_req_friendly_name') || '';
+      } catch {
+        /* no form body */
+      }
       const p = res
         .text()
-        .then((t) => onData?.(jsonParts(t)))
+        .then((t) => {
+          const before = countNow();
+          onData?.(jsonParts(t));
+          const n = (t.match(/"__typename":"Comment"/g) || []).length;
+          if (n) log?.(`answer ${name || u.split('?')[0].slice(-30)}: ${n} comment nodes, +${countNow() - before} new`);
+        })
         .catch(() => {});
       pending.add(p);
       p.finally(() => pending.delete(p));
@@ -143,29 +190,61 @@ export async function scrollComments(url, { onData, onRound, countNow, shouldSto
     const embedded = await page.$$eval('script[type="application/json"]', (ss) => ss.map((s) => s.textContent).filter((t) => t && (t.includes('Comment') || t.includes('ZmVlZGJhY2s'))));
     for (const t of embedded) onData?.(jsonParts(t));
 
-    if (countNow() === 0) {
+    // a reel / video: the comments live in a side panel that opens with the comment button — wait until it shows
+    const panelReady = () => page.evaluate(() => /most relevant|newest|all comments|view more comments|write a comment/i.test(document.body.innerText)).catch(() => false);
+    const startKey = videoKey(landed);
+    const isVideo = Boolean(startKey);
+    if (!(await panelReady())) {
       await page.evaluate(openCommentPanel).catch(() => {});
-      await sleep(jitter(2000, 3000));
+      // a slow page (no graphics card on the server) — give the panel up to ~40 s to show
+      for (let i = 0; i < 20 && !(await panelReady()); i++) await sleep(2000);
     }
+    log?.(`panel ready: ${await panelReady()}`);
+
+    // "Most relevant" shows only some comments — switch to "All comments" (tried again each round until it sticks)
+    let sortTries = 0;
+    let sortDone = false;
+    const trySort = async () => {
+      if (sortDone || sortTries >= 3) return;
+      const sort = await page.evaluate(sortButton, false).catch(() => null);
+      if (!sort) return;
+      if (/^all comments$/i.test(sort)) {
+        sortDone = true;
+        log?.('sort: All comments');
+        return;
+      }
+      sortTries++;
+      await page.evaluate(sortButton, true).catch(() => {});
+      await sleep(jitter(1000, 1600));
+      const chosen = await page.evaluate(chooseAllComments).catch(() => false);
+      log?.(`sort: was "${sort}", chose All comments: ${chosen}`);
+      await sleep(jitter(2500, 3500));
+    };
+    await trySort();
 
     let idle = 0;
     let last = countNow();
-    let sortTried = false;
     for (let round = 1; ; round++) {
       if (shouldStop() || Date.now() - started > maxMs) break;
-      const r = await page.evaluate(pressMoreButtons, !sortTried).catch(() => ({ pressed: 0, sort: false }));
-      if (r.sort) {
-        sortTried = true;
-        await sleep(jitter(800, 1300));
-        await page.evaluate(chooseAllComments).catch(() => {});
+      // the page jumped to another reel: go back to ours (what was read is kept)
+      if (isVideo && videoKey(page.url()) && videoKey(page.url()) !== startKey) {
+        log?.('moved to another reel — going back');
+        await page.goto(landed, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});
+        await sleep(jitter(4000, 6000));
+        if (!(await panelReady())) await page.evaluate(openCommentPanel).catch(() => {});
+        sortDone = false;
+        sortTries = Math.min(sortTries, 2);
       }
-      if (round > 2) sortTried = true;
-      await page.evaluate(scrollEverything).catch(() => 0);
-      await sleep(jitter(1800, 3200));
+      await trySort();
+      const pressed = await page.evaluate(pressMoreButtons).catch(() => []);
+      await page.evaluate(scrollCommentBox, isVideo).catch(() => 0);
+      await sleep(jitter(2000, 3200));
       await Promise.allSettled([...pending]);
       const now = countNow();
-      idle = now > last ? 0 : idle + 1;
+      // still pressing buttons = still loading, even when one batch brought nothing new
+      idle = now > last ? 0 : pressed.length ? Math.min(idle + 0.5, idle + 1) : idle + 1;
       last = now;
+      log?.(`round ${round}: ${now} comments, pressed ${pressed.length ? pressed.join(' | ') : '-'}`);
       await onRound?.({ round, idle, count: now });
       if (idle >= idleRounds) break;
     }

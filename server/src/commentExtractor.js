@@ -122,18 +122,23 @@ export function makeCommentCollector() {
     totals,
     /** Top-level comments, each with its replies inside. */
     list() {
+      // a reply to a reply goes under the top comment it belongs to
+      const rootOf = (id) => {
+        let cur = id;
+        for (let i = 0; i < 10 && parentOf.has(cur) && rows.has(parentOf.get(cur)); i++) cur = parentOf.get(cur);
+        return cur;
+      };
       const top = [];
       const byId = new Map();
       for (const r of rows.values()) {
-        const p = parentOf.get(r.id);
-        if (p && rows.has(p)) continue;
+        if (rootOf(r.id) !== r.id) continue;
         const row = { ...r, replies: [] };
         byId.set(r.id, row);
         top.push(row);
       }
       for (const r of rows.values()) {
-        const p = parentOf.get(r.id);
-        if (!p || !byId.has(p)) continue;
+        const p = rootOf(r.id);
+        if (p === r.id || !byId.has(p)) continue;
         byId.get(p).replies.push({ id: r.id, authorName: r.authorName, authorUrl: r.authorUrl, text: r.commentText, phone: r.phone, intentTag: r.intentTag, createdTime: r.createdTime, reactions: r.reactionsCount });
       }
       for (const t of top) t.replyCount = Math.max(t.replyCount || 0, t.replies.length);
@@ -261,6 +266,7 @@ export async function scrapePostComments(postUrl, hooks = {}) {
         countNow: () => collector.count(),
         onRound: ({ count }) => hooks.onProgress?.(count),
         shouldStop: hooks.shouldStop,
+        log: hooks.log,
       });
     } catch (e) {
       // the account itself has a problem: say so, don't try again another way
