@@ -81,6 +81,15 @@ r.post('/', ah(async (req) => {
     phonesCount,
     buyerIntentCount,
     comments: data.comments,
+    // why fewer comments came than Facebook counts
+    note:
+      data.post.mode === 'post'
+        ? 'Normal post links are not fully supported yet — only comments Facebook puts in the page itself are read. Reels and videos work best.'
+        : data.post.mode === 'video-failed'
+          ? 'Facebook did not send the comment panel this time — try again in a few minutes.'
+          : (data.post.totalComments || 0) > data.comments.length
+            ? `Facebook shows ${data.post.totalComments} comments (replies counted); this reads the first batch Facebook sends. Loading more pages is not built yet.`
+            : '',
     status: 'done',
     createdAt: new Date(),
     updatedAt: new Date()

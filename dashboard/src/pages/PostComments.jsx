@@ -30,7 +30,7 @@ export default function PostComments() {
   const handleScrape = async (e) => {
     e?.preventDefault();
     const cleanUrl = url.trim();
-    if (!cleanUrl || !cleanUrl.includes('facebook.com')) {
+    if (!cleanUrl || !/^https:\/\/([a-z0-9-]+\.)*(facebook\.com|fb\.watch)\//i.test(cleanUrl)) {
       toast.error('Please paste a valid Facebook post, reel, or video link');
       return;
     }
@@ -234,6 +234,7 @@ export default function PostComments() {
                   <p className="mt-0.5 text-xs text-slate-500">
                     Extracted {selected.extractedCount} comments · {selected.totalReactions || 0} reactions · {timeAgo(selected.createdAt)}
                   </p>
+                  {selected.note && <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">{selected.note}</p>}
                 </div>
 
                 {/* Export Buttons */}
