@@ -28,6 +28,10 @@ connect()
     // pages the server was reading when it stopped go straight back to the queue (docs/ENGINE.md §4 #6)
     const back = await resetServerClaims();
     if (back) log('info', `Server start: ${back} pages that were being read went back to the queue`);
+    // comment reads that were running when the server stopped can't continue
+    await col('comment_scrapes')
+      .updateMany({ status: 'running' }, { $set: { status: 'error', note: 'The server restarted while reading — run the link again', updatedAt: new Date() } })
+      .catch(() => {});
     const backJobs = await resetServerCollects();
     if (backJobs) log('info', `Server start: ${backJobs} searches that were collecting on the server went back to the queue`);
     // searches queued → collect them in the background on the server through the proxy pool

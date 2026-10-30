@@ -1,8 +1,11 @@
-// Facebook Post / Video / Reel Comment & Profile Extractor
-// Extracts comments, direct replies, reaction counts, and author profile links
+// Facebook Post / Video / Reel comments: who commented, what they wrote, phone numbers, buyer intent, replies.
+// Two ways to read them, both with the team's own Facebook account (fbAccount.js):
+//   1. commentBrowser.js — a hidden browser scrolls the post and presses "View more comments" until all are loaded
+//   2. if that browser can't run: one request for the first batch Facebook shows (reels / videos only)
 import { fetch } from 'undici';
 import { httpError } from './db.js';
 import { FB_UA, cookieHeader, keepCookies, markFbUsed, openFbSession } from './fbAccount.js';
+import { jsonParts, scrollComments } from './commentBrowser.js';
 
 // Reels and videos: Facebook sends the comments in a separate request after the page loads (the right-hand comment panel).
 // Its id (doc_id) changes now and then — when it stops working it is looked up again in the page's script files.
@@ -13,6 +16,139 @@ let videoCommentsDocId = '28628025376846834';
 const GAP_MS = 15000;
 let busy = false;
 let lastRunAt = 0;
+
+const INTENT_KEYWORDS = {
+  price: ['দাম', 'dam', 'price', 'koto', 'rate', 'কত', 'tk', 'টাকা', 'cost', 'pp', 'inbox'],
+  order: ['order', 'অর্ডার', 'নিতে চাই', 'chai', 'want to buy', 'lagbe', 'লাগবে', 'deliver', 'send', 'address', 'ঠিকানা', 'details'],
+};
+
+export function detectIntent(text = '') {
+  const clean = text.toLowerCase();
+  const phoneMatch = text.match(/(?:\+?88)?01[3-9]\d{8}/);
+  const phone = phoneMatch ? phoneMatch[0] : null;
+  const isPrice = INTENT_KEYWORDS.price.some((k) => clean.includes(k));
+  const isOrder = INTENT_KEYWORDS.order.some((k) => clean.includes(k));
+  let tag = 'General';
+  if (phone) tag = 'Phone Found';
+  else if (isOrder) tag = 'High Intent (Order)';
+  else if (isPrice) tag = 'Interested (Price)';
+  return { tag, phone };
+}
+
+const isFeedbackId = (v) => typeof v === 'string' && v.startsWith('ZmVlZGJhY2s');
+const hasContent = (o) => o.body?.text != null || o.preferred_body?.text != null || Boolean(o.author?.name);
+
+/** One Facebook Comment node → our row. */
+function commentRow(o) {
+  const author = o.author || {};
+  const text = o.body?.text || o.preferred_body?.text || '';
+  const authorId = author.id || '';
+  const { tag, phone } = detectIntent(text);
+  return {
+    id: String(o.id || o.legacy_fbid),
+    authorName: author.name || '',
+    authorId,
+    authorUrl: author.url || author.profile_url || (authorId ? `https://www.facebook.com/${authorId}` : ''),
+    authorPic: author.profile_picture_depth_0?.uri || author.profile_picture?.uri || '',
+    authorGender: author.gender || '',
+    commentText: text,
+    phone,
+    intentTag: tag,
+    createdTime: o.created_time ? new Date(o.created_time * 1000).toISOString() : null,
+    reactionsCount: o.feedback?.reactors?.count ?? o.feedback?.reaction_count?.count ?? o.feedback?.unified_reactors?.count ?? 0,
+    topReactions: (o.feedback?.top_reactions?.edges || []).map((e) => ({ type: e.node?.localized_name || e.node?.reaction_type || '', count: e.reaction_count || 0 })),
+    replyCount: o.feedback?.replies_fields?.total_count ?? o.feedback?.expansion_info?.total_comment_count ?? o.feedback?.comment_count?.total_count ?? 0,
+    depth: Number(o.depth) || 0,
+  };
+}
+
+/**
+ * Collects the comments of ONE post from any number of Facebook answers. The post is the first "feedback" that
+ * carries a comment list; only comments under it (and replies under those comments) are kept — a reel page also
+ * carries the next reels, whose comments must not mix in.
+ */
+export function makeCommentCollector() {
+  const rows = new Map(); // comment id → row
+  const parentOf = new Map(); // reply id → comment id
+  const commentOfFeedback = new Map(); // a comment's own feedback id → comment id
+  const allowed = new Set();
+  let target = null;
+  const totals = { comments: 0, reactions: 0 };
+
+  function walk(o, inside, parent, d) {
+    if (!o || typeof o !== 'object' || d > 95) return;
+    if (Array.isArray(o)) {
+      for (const x of o) walk(x, inside, parent, d + 1);
+      return;
+    }
+    let here = inside;
+    let par = parent;
+    if (isFeedbackId(o.id)) {
+      if (!target && o.comment_rendering_instance_for_feed_location?.comments) {
+        target = o.id;
+        allowed.add(o.id);
+      }
+      here = allowed.has(o.id);
+      if (commentOfFeedback.has(o.id)) par = commentOfFeedback.get(o.id);
+      if (o.id === target) {
+        const c = o.total_comment_count ?? o.comment_rendering_instance_for_feed_location?.comments?.total_count;
+        if (typeof c === 'number') totals.comments = Math.max(totals.comments, c);
+        const r = o.reaction_count?.count ?? o.reactors?.count ?? o.unified_reactors?.count;
+        if (typeof r === 'number') totals.reactions = Math.max(totals.reactions, r);
+      }
+    }
+    if (o.__typename === 'Comment' && (o.id || o.legacy_fbid) && hasContent(o)) {
+      if (here) {
+        const row = commentRow(o);
+        const old = rows.get(row.id);
+        rows.set(row.id, old ? { ...old, ...Object.fromEntries(Object.entries(row).filter(([, v]) => v !== '' && v != null && v !== 0)) } : row);
+        if (par && par !== row.id && (row.depth > 0 || !old)) parentOf.set(row.id, par);
+        if (row.depth === 0) parentOf.delete(row.id);
+        if (isFeedbackId(o.feedback?.id)) {
+          allowed.add(o.feedback.id);
+          commentOfFeedback.set(o.feedback.id, row.id);
+        }
+        par = row.id;
+      }
+    }
+    for (const k in o) if (o[k] && typeof o[k] === 'object') walk(o[k], here, par, d + 1);
+  }
+
+  return {
+    add(part) {
+      walk(part, false, null, 0);
+    },
+    count: () => rows.size,
+    totals,
+    /** Top-level comments, each with its replies inside. */
+    list() {
+      const top = [];
+      const byId = new Map();
+      for (const r of rows.values()) {
+        const p = parentOf.get(r.id);
+        if (p && rows.has(p)) continue;
+        const row = { ...r, replies: [] };
+        byId.set(r.id, row);
+        top.push(row);
+      }
+      for (const r of rows.values()) {
+        const p = parentOf.get(r.id);
+        if (!p || !byId.has(p)) continue;
+        byId.get(p).replies.push({ id: r.id, authorName: r.authorName, authorUrl: r.authorUrl, text: r.commentText, phone: r.phone, intentTag: r.intentTag, createdTime: r.createdTime, reactions: r.reactionsCount });
+      }
+      for (const t of top) t.replyCount = Math.max(t.replyCount || 0, t.replies.length);
+      return top;
+    },
+  };
+}
+
+/** Old name, kept for callers: every comment in one Facebook answer. */
+export function extractCommentsFromData(jsonData, targetMap = new Map()) {
+  const c = makeCommentCollector();
+  c.add(jsonData);
+  for (const r of c.list()) if (!targetMap.has(r.id)) targetMap.set(r.id, r);
+  return targetMap;
+}
 
 /** The video id of a reel / video link (after Facebook's redirects), or null for a normal post. */
 export function videoIdOf(url) {
@@ -72,204 +208,85 @@ async function fetchVideoComments(sess, videoId, docId) {
     signal: AbortSignal.timeout(25000),
   });
   keepCookies(sess.jar, r);
-  const raw = (await r.text()).replace(/^for \(;;\);/, '');
-  const parts = [];
-  for (const line of raw.split('\n')) {
-    if (!line.trim()) continue;
-    try {
-      parts.push(JSON.parse(line));
-    } catch {
-      /* not JSON */
+  const parts = jsonParts(await r.text());
+  return { ok: r.status === 200 && parts.some((p) => p?.data?.video), parts };
+}
+
+/** Way 2: the first batch only (no browser). */
+async function readFirstBatch(postUrl, collector) {
+  const sess = await openFbSession(postUrl);
+  if (sess.state !== 'ok') throw httpError(409, sess.note || 'The Facebook account is not logged in — Settings → Facebook account');
+  for (const m of sess.html.matchAll(/<script type="application\/json"[^>]*>([\s\S]*?)<\/script>/g)) {
+    if (m[1].includes('Comment') || m[1].includes('ZmVlZGJhY2s')) for (const p of jsonParts(m[1])) collector.add(p);
+  }
+  const videoId = videoIdOf(sess.url) || videoIdOf(postUrl);
+  if (!videoId) return { url: sess.url, title: (sess.html.match(/<title[^>]*>([^<]+)<\/title>/) || [])[1] || '', mode: 'post' };
+  let res = await fetchVideoComments(sess, videoId, videoCommentsDocId);
+  if (!res.ok) {
+    const fresh = await findVideoCommentsDocId(sess.html);
+    if (fresh && fresh !== videoCommentsDocId) {
+      videoCommentsDocId = fresh;
+      res = await fetchVideoComments(sess, videoId, videoCommentsDocId);
     }
   }
-  // it worked when Facebook sent the video back (comments may still be zero)
-  const ok = r.status === 200 && parts.some((p) => p?.data?.video);
-  return { ok, parts };
+  for (const p of res.parts) collector.add(p);
+  return { url: sess.url, title: (sess.html.match(/<title[^>]*>([^<]+)<\/title>/) || [])[1] || '', mode: res.ok ? 'first-batch' : 'failed' };
 }
 
-const INTENT_KEYWORDS = {
-  price: ['দাম', 'dam', 'price', 'koto', 'rate', 'কত', 'tk', 'টাকা', 'cost', 'pp', 'inbox'],
-  order: ['order', 'অর্ডার', 'নিতে চাই', 'chai', 'want to buy', 'lagbe', 'লাগবে', 'deliver', 'send', 'address', 'ঠিকানা', 'details'],
-};
-
-export function detectIntent(text = '') {
-  const clean = text.toLowerCase();
-  const phoneMatch = text.match(/(?:\+?88)?01[3-9]\d{8}/);
-  const phone = phoneMatch ? phoneMatch[0] : null;
-
-  let isPrice = INTENT_KEYWORDS.price.some(k => clean.includes(k));
-  let isOrder = INTENT_KEYWORDS.order.some(k => clean.includes(k));
-
-  let tag = 'General';
-  if (phone) tag = 'Phone Found';
-  else if (isOrder) tag = 'High Intent (Order)';
-  else if (isPrice) tag = 'Interested (Price)';
-
-  return { tag, phone };
-}
-
-/** Recursively extract all Comment objects and Feedback summaries from Facebook JSON payload */
-export function extractCommentsFromData(jsonData, targetMap = new Map()) {
-  function walk(o, depth = 0) {
-    if (!o || typeof o !== 'object' || depth > 85) return;
-    if (Array.isArray(o)) {
-      for (const item of o) walk(item, depth + 1);
-      return;
-    }
-
-    // Facebook also sends a bare stub of each comment (id + feedback only) — only a node with a body or an author counts
-    if (o.__typename === 'Comment' && (o.id || o.legacy_fbid) && (o.body?.text != null || o.preferred_body?.text != null || o.author?.name)) {
-      const id = String(o.id || o.legacy_fbid);
-      const author = o.author;
-      const text = o.body?.text || o.preferred_body?.text || '';
-      const createdTime = o.created_time ? new Date(o.created_time * 1000).toISOString() : null;
-
-      const authorName = author?.name || '';
-      const authorId = author?.id || '';
-      const authorUrl = author?.url || author?.profile_url || (authorId ? `https://www.facebook.com/${authorId}` : '');
-      const authorPic = author?.profile_picture_depth_0?.uri || author?.profile_picture?.uri || '';
-      const authorGender = author?.gender || '';
-
-      const reactions = o.feedback?.reactors?.count ?? o.feedback?.reaction_count?.count ?? o.feedback?.unified_reactors?.count ?? 0;
-      const topReactions = (o.feedback?.top_reactions?.edges || []).map(e => ({
-        type: e.node?.localized_name || e.node?.reaction_type || '',
-        count: e.reaction_count || 0
-      }));
-
-      const replyCount = o.feedback?.replies_fields?.total_count ?? o.feedback?.expansion_info?.total_comment_count ?? o.feedback?.comment_count?.total_count ?? 0;
-
-      // Inline replies
-      const inlineReplies = [];
-      for (const re of o.feedback?.replies_connection?.edges || []) {
-        if (re.node) {
-          const rText = re.node.body?.text || re.node.preferred_body?.text || '';
-          const { tag, phone } = detectIntent(rText);
-          inlineReplies.push({
-            id: String(re.node.id || ''),
-            authorName: re.node.author?.name || '',
-            authorUrl: re.node.author?.url || (re.node.author?.id ? `https://www.facebook.com/${re.node.author.id}` : ''),
-            text: rText,
-            phone,
-            intentTag: tag,
-            createdTime: re.node.created_time ? new Date(re.node.created_time * 1000).toISOString() : null,
-            reactions: re.node.feedback?.reaction_count?.count ?? 0
-          });
-        }
-      }
-
-      const { tag, phone } = detectIntent(text);
-
-      if (!targetMap.has(id)) {
-        targetMap.set(id, {
-          id,
-          authorName,
-          authorId,
-          authorUrl,
-          authorPic,
-          authorGender,
-          commentText: text,
-          phone,
-          intentTag: tag,
-          createdTime,
-          reactionsCount: reactions,
-          topReactions,
-          replyCount,
-          replies: inlineReplies
-        });
-      }
-    }
-
-    for (const k in o) {
-      if (o[k] && typeof o[k] === 'object') walk(o[k], depth + 1);
-    }
-  }
-
-  walk(jsonData);
-  return targetMap;
-}
-
-/** Scrape all available comments and post info from a Post, Reel, or Video URL */
-export async function scrapePostComments(postUrl) {
-  if (busy) throw httpError(429, 'Another link is being read right now — try again in a minute');
+/** Why a new read can't start right now (another one runs, or the gap since the last one), or null. */
+export function commentReadBlocked() {
+  if (busy) return 'Another link is being read right now — wait until it finishes';
   const wait = lastRunAt + GAP_MS - Date.now();
-  if (wait > 0) throw httpError(429, `Please wait ${Math.ceil(wait / 1000)} seconds before the next link (keeps the Facebook account safe)`);
+  if (wait > 0) return `Please wait ${Math.ceil(wait / 1000)} seconds before the next link (keeps the Facebook account safe)`;
+  return null;
+}
+
+/**
+ * Read every comment of a post. hooks.onProgress(count) while scrolling; hooks.shouldStop() to end early.
+ * Returns { post, comments, mode: 'all' | 'first-batch' | 'post' | 'failed', browserError }.
+ */
+export async function scrapePostComments(postUrl, hooks = {}) {
+  const blocked = commentReadBlocked();
+  if (blocked) throw httpError(429, blocked);
   busy = true;
   try {
-    return await readComments(postUrl);
+    await markFbUsed();
+    let collector = makeCommentCollector();
+    let info;
+    let mode = 'all';
+    let browserError = '';
+    try {
+      info = await scrollComments(postUrl, {
+        onData: (parts) => parts.forEach((p) => collector.add(p)),
+        countNow: () => collector.count(),
+        onRound: ({ count }) => hooks.onProgress?.(count),
+        shouldStop: hooks.shouldStop,
+      });
+    } catch (e) {
+      // the account itself has a problem: say so, don't try again another way
+      if (/logged out|checkpoint|outside facebook|No Facebook account/i.test(e.message)) throw httpError(409, e.message);
+      browserError = e.message;
+      collector = makeCommentCollector();
+      const r = await readFirstBatch(postUrl, collector);
+      info = r;
+      mode = r.mode;
+    }
+    const comments = collector.list();
+    return {
+      post: {
+        url: info.url,
+        originalUrl: postUrl,
+        pageTitle: info.title || '',
+        totalReactions: collector.totals.reactions,
+        totalComments: Math.max(collector.totals.comments, comments.length),
+        extractedComments: comments.length,
+      },
+      comments,
+      mode,
+      browserError,
+    };
   } finally {
     busy = false;
     lastRunAt = Date.now();
   }
-}
-
-async function readComments(postUrl) {
-  const sess = await openFbSession(postUrl);
-  await markFbUsed();
-  if (sess.state !== 'ok') throw httpError(409, sess.note || 'The Facebook account is not logged in — Settings → Facebook account');
-
-  const commentsMap = new Map();
-  const postInfo = {
-    url: sess.url,
-    originalUrl: postUrl,
-    pageTitle: (sess.html.match(/<title[^>]*>([^<]+)<\/title>/) || [])[1] || '',
-    totalReactions: 0,
-    totalComments: 0,
-  };
-
-  // reaction / comment totals of the post
-  // a reel page also carries the next reels' counts — then only the feedback that holds the comment list counts
-  let onlyCommentFeedback = false;
-  const findTotals = (o, d = 0) => {
-    if (!o || typeof o !== 'object' || d > 60) return;
-    if (o.id && String(o.id).startsWith('ZmVlZGJhY2s') && (!onlyCommentFeedback || o.comment_rendering_instance_for_feed_location)) {
-      if (typeof o.reaction_count?.count === 'number') postInfo.totalReactions = Math.max(postInfo.totalReactions, o.reaction_count.count);
-      if (typeof o.reactors?.count === 'number') postInfo.totalReactions = Math.max(postInfo.totalReactions, o.reactors.count);
-      const cCount = o.total_comment_count ?? o.comment_rendering_instance_for_feed_location?.comments?.total_count ?? o.comments_count_summary_renderer?.feedback?.comment_rendering_instance?.comments?.total_count;
-      if (typeof cCount === 'number') postInfo.totalComments = Math.max(postInfo.totalComments, cCount);
-    }
-    for (const k in o) if (o[k] && typeof o[k] === 'object') findTotals(o[k], d + 1);
-  };
-
-  // 1 — whatever the page itself carries
-  for (const m of sess.html.matchAll(/<script type="application\/json"[^>]*>([\s\S]*?)<\/script>/g)) {
-    const sc = m[1];
-    if (!sc.includes('Comment') && !sc.includes('feedback') && !sc.includes('ZmVlZGJhY2s')) continue;
-    try {
-      const data = JSON.parse(sc);
-      extractCommentsFromData(data, commentsMap);
-      findTotals(data);
-    } catch {
-      /* not JSON */
-    }
-  }
-
-  // 2 — a reel / video: its comment panel (the first batch of comments, as Facebook shows them)
-  const videoId = videoIdOf(sess.url) || videoIdOf(postUrl);
-  if (videoId) {
-    let res = await fetchVideoComments(sess, videoId, videoCommentsDocId);
-    if (!res.ok) {
-      const fresh = await findVideoCommentsDocId(sess.html);
-      if (fresh && fresh !== videoCommentsDocId) {
-        videoCommentsDocId = fresh;
-        res = await fetchVideoComments(sess, videoId, videoCommentsDocId);
-      }
-    }
-    if (res.ok) {
-      postInfo.totalComments = 0;
-      postInfo.totalReactions = 0;
-      onlyCommentFeedback = true;
-    }
-    for (const p of res.parts) {
-      extractCommentsFromData(p, commentsMap);
-      findTotals(p);
-    }
-    postInfo.totalComments = Math.max(postInfo.totalComments, commentsMap.size);
-    postInfo.mode = res.ok ? 'video' : 'video-failed';
-  } else {
-    postInfo.mode = 'post';
-  }
-
-  const commentsList = [...commentsMap.values()];
-  postInfo.extractedComments = commentsList.length;
-  return { post: postInfo, comments: commentsList };
 }

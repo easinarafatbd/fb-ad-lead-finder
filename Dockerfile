@@ -14,8 +14,9 @@ COPY scripts/build-extension.sh ./scripts/
 RUN sh scripts/build-extension.sh https://specter.monster && mkdir -p /out && cp dist/*.zip /out/fb-lead-finder-extension.zip
 
 FROM node:22-alpine
-RUN apk add --no-cache tzdata
-ENV NODE_ENV=production TZ=Asia/Dhaka PORT=4000
+# chromium: a hidden browser that scrolls a post's comments (commentBrowser.js — admin-only, one at a time)
+RUN apk add --no-cache tzdata chromium
+ENV NODE_ENV=production TZ=Asia/Dhaka PORT=4000 CHROMIUM_PATH=/usr/bin/chromium
 WORKDIR /app/server
 COPY server/package.json server/package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund

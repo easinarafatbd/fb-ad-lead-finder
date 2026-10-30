@@ -27,6 +27,34 @@ export default function PostComments() {
     loadList();
   }, []);
 
+  // a read runs in the background on the server (a hidden browser scrolls the post) — refresh until it ends
+  const running = (items || []).some((it) => it.status === 'running') || selected?.status === 'running';
+  useEffect(() => {
+    if (!running) return undefined;
+    const t = setInterval(() => {
+      api('/comments').then(setItems).catch(() => {});
+      if (selected?.id && selected.status === 'running') {
+        api(`/comments/${selected.id}`)
+          .then((s) => {
+            setSelected(s);
+            if (s.status === 'done') toast.success(`Done — ${s.extractedCount} comments read`);
+            if (s.status === 'error') toast.error(s.note || 'Reading failed');
+          })
+          .catch(() => {});
+      }
+    }, 4000);
+    return () => clearInterval(t);
+  }, [running, selected?.id, selected?.status]);
+
+  const stopRead = async (id) => {
+    try {
+      await api(`/comments/${id}/stop`, { method: 'POST' });
+      toast.success('Stopping — the comments read so far are kept');
+    } catch (e) {
+      toast.error(e.message);
+    }
+  };
+
   const handleScrape = async (e) => {
     e?.preventDefault();
     const cleanUrl = url.trim();
@@ -41,7 +69,7 @@ export default function PostComments() {
         method: 'POST',
         body: { url: cleanUrl }
       });
-      toast.success(`Extracted ${res.extractedCount} comments!`);
+      toast.success('Reading all comments in the background — this can take a few minutes');
       setUrl('');
       loadList();
       setSelected(res);
@@ -111,7 +139,7 @@ export default function PostComments() {
           <ShimmerButton type="submit" disabled={busy || !url.trim()} className="shrink-0">
             {busy ? (
               <>
-                <Loader2 className="h-4 w-4 animate-spin" /> Scraping Comments…
+                <Loader2 className="h-4 w-4 animate-spin" /> Starting…
               </>
             ) : (
               <>
@@ -174,9 +202,17 @@ export default function PostComments() {
                     </div>
 
                     <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
-                      <span className="rounded-md bg-indigo-100 px-1.5 py-0.5 font-bold text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
-                        {it.extractedCount} comments
-                      </span>
+                      {it.status === 'running' ? (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-sky-100 px-1.5 py-0.5 font-bold text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">
+                          <Loader2 className="h-3 w-3 animate-spin" /> Reading… {it.extractedCount || 0}
+                        </span>
+                      ) : it.status === 'error' ? (
+                        <span className="rounded-md bg-rose-100 px-1.5 py-0.5 font-bold text-rose-700 dark:bg-rose-500/20 dark:text-rose-300">Failed</span>
+                      ) : (
+                        <span className="rounded-md bg-indigo-100 px-1.5 py-0.5 font-bold text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
+                          {it.extractedCount} comments
+                        </span>
+                      )}
                       {it.phonesCount > 0 && (
                         <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 font-bold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
                           📞 {it.phonesCount}
@@ -216,9 +252,22 @@ export default function PostComments() {
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4 dark:border-white/10">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
-                      ✓ Done
-                    </span>
+                    {selected.status === 'running' ? (
+                      <>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-bold text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">
+                          <Loader2 className="h-3 w-3 animate-spin" /> Reading… {selected.extractedCount || 0} so far
+                        </span>
+                        <button type="button" onClick={() => stopRead(selected.id)} className="rounded-full border border-slate-200 px-2.5 py-0.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-white/10 dark:text-slate-300">
+                          Stop
+                        </button>
+                      </>
+                    ) : selected.status === 'error' ? (
+                      <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-bold text-rose-700 dark:bg-rose-500/20 dark:text-rose-300">Failed</span>
+                    ) : (
+                      <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+                        ✓ Done
+                      </span>
+                    )}
                     <a
                       href={selected.url || selected.originalUrl}
                       target="_blank"

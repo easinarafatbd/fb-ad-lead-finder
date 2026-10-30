@@ -1,7 +1,7 @@
 import express from 'express';
 import { ObjectId } from 'mongodb';
 import { col, httpError } from './db.js';
-import { scrapePostComments } from './commentExtractor.js';
+import { commentReadBlocked, scrapePostComments } from './commentExtractor.js';
 import { isPastableFbLink } from './fbAccount.js';
 import ExcelJS from 'exceljs';
 import { once } from 'node:events';
@@ -32,6 +32,7 @@ r.get('/', ah(async (req) => {
     phonesCount: item.phonesCount,
     buyerIntentCount: item.buyerIntentCount,
     status: item.status,
+    note: item.note || '',
     createdAt: item.createdAt
   }));
 }));
@@ -54,58 +55,106 @@ r.post('/', ah(async (req) => {
     throw httpError(400, 'Please provide a valid Facebook post, video, or reel link.');
   }
 
-  // Scrape comments using our connected FB session
-  const data = await scrapePostComments(url);
+  const blocked = commentReadBlocked();
+  if (blocked) throw httpError(429, blocked);
 
-  let phonesCount = 0;
-  let buyerIntentCount = 0;
-
-  for (const c of data.comments) {
-    if (c.phone) phonesCount++;
-    if (c.intentTag && c.intentTag.includes('Intent') || c.intentTag === 'Phone Found') buyerIntentCount++;
-    for (const rep of c.replies || []) {
-      if (rep.phone) phonesCount++;
-      if (rep.intentTag && rep.intentTag.includes('Intent') || rep.intentTag === 'Phone Found') buyerIntentCount++;
-    }
-  }
-
+  // reading every comment takes minutes (a hidden browser scrolls the post) — it runs in the background,
+  // the page polls this record for progress
   const doc = {
     workspaceId: req.ws,
     userId: req.user._id,
-    url: data.post.url,
+    url,
     originalUrl: url,
-    title: data.post.pageTitle || 'Facebook Post',
-    totalReactions: data.post.totalReactions || 0,
-    totalComments: data.post.totalComments || data.comments.length,
-    extractedCount: data.comments.length,
-    phonesCount,
-    buyerIntentCount,
-    comments: data.comments,
-    // why fewer comments came than Facebook counts
-    note:
-      data.post.mode === 'post'
-        ? 'Normal post links are not fully supported yet — only comments Facebook puts in the page itself are read. Reels and videos work best.'
-        : data.post.mode === 'video-failed'
-          ? 'Facebook did not send the comment panel this time — try again in a few minutes.'
-          : (data.post.totalComments || 0) > data.comments.length
-            ? `Facebook shows ${data.post.totalComments} comments (replies counted); this reads the first batch Facebook sends. Loading more pages is not built yet.`
-            : '',
-    status: 'done',
+    title: 'Reading comments…',
+    totalReactions: 0,
+    totalComments: 0,
+    extractedCount: 0,
+    phonesCount: 0,
+    buyerIntentCount: 0,
+    comments: [],
+    note: '',
+    status: 'running',
     createdAt: new Date(),
-    updatedAt: new Date()
+    updatedAt: new Date(),
   };
-
   const res = await col('comment_scrapes').insertOne(doc);
+  runRead(res.insertedId, url).catch(() => {});
+  return { id: String(res.insertedId), ...doc, _id: undefined };
+}));
 
-  return {
-    id: String(res.insertedId),
-    ...doc,
-    _id: undefined
-  };
+// reads being stopped by hand (Stop / Delete)
+const stopIds = new Set();
+
+/** Why fewer comments came than Facebook counts. */
+function noteFor(data) {
+  const n = data.comments.length + data.comments.reduce((s, c) => s + (c.replies?.length || 0), 0);
+  const total = data.post.totalComments || 0;
+  if (data.mode === 'failed') return 'Facebook did not send the comments this time — try again in a few minutes.';
+  if (data.mode === 'post') return `Only the comments in the page itself could be read (the hidden browser failed: ${data.browserError || 'unknown'}).`;
+  if (data.mode === 'first-batch') return `Only the first batch could be read — the hidden browser failed (${data.browserError || 'unknown'}).`;
+  if (total > n) return `Facebook counts ${total} (that number also includes deleted, hidden or spam-filtered ones); ${n} comments and replies were visible and read.`;
+  return '';
+}
+
+async function runRead(id, url) {
+  let lastSave = 0;
+  try {
+    const data = await scrapePostComments(url, {
+      onProgress: (count) => {
+        if (Date.now() - lastSave < 3000) return;
+        lastSave = Date.now();
+        col('comment_scrapes').updateOne({ _id: id, status: 'running' }, { $set: { extractedCount: count, updatedAt: new Date() } }).catch(() => {});
+      },
+      shouldStop: () => stopIds.has(String(id)),
+    });
+    let phonesCount = 0;
+    let buyerIntentCount = 0;
+    const intent = (x) => (x.intentTag && x.intentTag.includes('Intent')) || x.intentTag === 'Phone Found';
+    for (const c of data.comments) {
+      if (c.phone) phonesCount++;
+      if (intent(c)) buyerIntentCount++;
+      for (const rep of c.replies || []) {
+        if (rep.phone) phonesCount++;
+        if (intent(rep)) buyerIntentCount++;
+      }
+    }
+    await col('comment_scrapes').updateOne(
+      { _id: id },
+      {
+        $set: {
+          url: data.post.url,
+          title: data.post.pageTitle || 'Facebook Post',
+          totalReactions: data.post.totalReactions || 0,
+          totalComments: data.post.totalComments || data.comments.length,
+          extractedCount: data.comments.length,
+          phonesCount,
+          buyerIntentCount,
+          comments: data.comments,
+          mode: data.mode,
+          note: stopIds.has(String(id)) ? 'Stopped by hand — the comments read so far are kept.' : noteFor(data),
+          status: 'done',
+          updatedAt: new Date(),
+        },
+      },
+    );
+  } catch (e) {
+    await col('comment_scrapes').updateOne({ _id: id }, { $set: { status: 'error', note: e.message || 'Reading failed', title: 'Facebook Post', updatedAt: new Date() } });
+  } finally {
+    stopIds.delete(String(id));
+  }
+}
+
+// Stop a read that is running (keeps what was read so far)
+r.post('/:id/stop', ah(async (req) => {
+  const item = await col('comment_scrapes').findOne({ _id: oid(req.params.id), workspaceId: req.ws }, { projection: { status: 1 } });
+  if (!item) throw httpError(404, 'Not found');
+  if (item.status === 'running') stopIds.add(String(item._id));
+  return { ok: true };
 }));
 
 // Delete a scrape run
 r.delete('/:id', ah(async (req) => {
+  stopIds.add(String(req.params.id));
   await col('comment_scrapes').deleteOne({ _id: oid(req.params.id), workspaceId: req.ws });
   return { ok: true };
 }));
