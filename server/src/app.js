@@ -166,7 +166,8 @@ export function createApp() {
   app.use('/api', requireVerified); // a new account: only the code page until the email is confirmed
   app.use('/api/admin', requireAdmin, adminRoutes);
   app.use('/api', billingUserRoutes);
-  app.use('/api/comments', commentRoutes);
+  // reads comments with the team's own Facebook account — the team only
+  app.use('/api/comments', requireAdmin, commentRoutes);
   app.use('/api', routes);
   app.use('/api', projectRoutes);
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));

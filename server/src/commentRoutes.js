@@ -2,6 +2,7 @@ import express from 'express';
 import { ObjectId } from 'mongodb';
 import { col, httpError } from './db.js';
 import { scrapePostComments } from './commentExtractor.js';
+import { isPastableFbLink } from './fbAccount.js';
 import ExcelJS from 'exceljs';
 import { once } from 'node:events';
 
@@ -49,7 +50,7 @@ r.get('/:id', ah(async (req) => {
 // Run a new comment scrape
 r.post('/', ah(async (req) => {
   const url = String(req.body?.url || '').trim();
-  if (!url || !url.includes('facebook.com')) {
+  if (!url || !isPastableFbLink(url)) {
     throw httpError(400, 'Please provide a valid Facebook post, video, or reel link.');
   }
 

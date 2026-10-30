@@ -21,6 +21,27 @@ export const FB_DOC_HEADERS = {
   'upgrade-insecure-requests': '1',
 };
 
+/** Only https facebook.com (and its subdomains) gets the account's cookies. */
+export const isFacebookUrl = (u) => {
+  try {
+    const x = new URL(u);
+    const h = x.hostname.toLowerCase();
+    return x.protocol === 'https:' && !x.port && !x.username && !x.password && (h === 'facebook.com' || h.endsWith('.facebook.com'));
+  } catch {
+    return false;
+  }
+};
+/** A link a person may paste: facebook.com, or an fb.watch short link (opened without cookies, must land on facebook.com). */
+export const isPastableFbLink = (u) => {
+  if (isFacebookUrl(u)) return true;
+  try {
+    const x = new URL(u);
+    return x.protocol === 'https:' && !x.port && !x.username && x.hostname.toLowerCase() === 'fb.watch';
+  } catch {
+    return false;
+  }
+};
+
 const KEEP = ['c_user', 'xs', 'datr', 'fr', 'sb', 'wd', 'presence', 'ps_l', 'ps_n', 'locale', 'dpr'];
 
 /** Accepts "c_user=1; xs=2; …" or the JSON array exported by a cookie extension (Cookie-Editor / EditThisCookie). */
@@ -90,9 +111,13 @@ export async function openFbSession(url = 'https://www.facebook.com/') {
   let u = url;
   let html = '';
   let status = 0;
+  if (!isPastableFbLink(u)) throw httpError(400, 'Only facebook.com links can be opened');
   for (let hop = 0; hop < 5; hop++) {
-    const r = await fetch(u, { headers: { ...FB_DOC_HEADERS, cookie: cookieHeader(jar) }, redirect: 'manual', signal: AbortSignal.timeout(25000) });
-    keepCookies(jar, r);
+    // the account's cookies go to facebook.com only — a redirect anywhere else is refused
+    if (!isFacebookUrl(u) && !(hop === 0 && isPastableFbLink(u))) throw httpError(400, 'The link led outside facebook.com');
+    const fbHost = isFacebookUrl(u);
+    const r = await fetch(u, { headers: fbHost ? { ...FB_DOC_HEADERS, cookie: cookieHeader(jar) } : FB_DOC_HEADERS, redirect: 'manual', signal: AbortSignal.timeout(25000) });
+    if (fbHost) keepCookies(jar, r);
     status = r.status;
     if (status >= 300 && status < 400) {
       const loc = r.headers.get('location');

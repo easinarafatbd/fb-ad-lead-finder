@@ -30,7 +30,8 @@ const navFor = (admin) => [
     items: [
       { to: '/search', label: 'Searches', icon: Search },
       { to: '/links', label: 'Paste links', icon: Link2 },
-      { to: '/comments', label: 'Post comments', icon: MessageSquareQuote },
+      // uses the team's own Facebook account — the team only
+      ...(admin ? [{ to: '/comments', label: 'Post comments', icon: MessageSquareQuote }] : []),
     ],
   },
   {

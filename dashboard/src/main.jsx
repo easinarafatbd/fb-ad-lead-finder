@@ -141,7 +141,7 @@ function App() {
           />
           <Route path="search" element={<Searches />} />
           <Route path="links" element={<PasteLinks />} />
-          <Route path="comments" element={<PostComments />} />
+          {admin && <Route path="comments" element={<PostComments />} />}
           <Route path="leads" element={<Leads />} />
           <Route path="leads/insights" element={<Insights scope="leads" />} />
           <Route path="settings" element={<Settings />} />
