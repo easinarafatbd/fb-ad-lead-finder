@@ -7,6 +7,7 @@ import { kickAdlibCollector, resetServerCollects } from './adlibCollector.js';
 import { janitor, resetServerClaims } from './pageQueue.js';
 import { closeStaleCollects } from './worker.js';
 import { notifyFinishedSearches } from './notify.js';
+import { refreshCommentStats } from './commentRoutes.js';
 import { chargeReadPages, ensurePlans, expirePlans, migrateBilling } from './billing.js';
 
 const PORT = Number(process.env.PORT) || 4000;
@@ -32,6 +33,10 @@ connect()
     await col('comment_scrapes')
       .updateMany({ status: 'running' }, { $set: { status: 'error', note: 'The server restarted while reading — run the link again', updatedAt: new Date() } })
       .catch(() => {});
+    // older comment reads get the current buyer-lead rules (once)
+    refreshCommentStats()
+      .then((n) => n && log('info', `Server start: buyer-lead counts updated on ${n} comment reads`))
+      .catch((e) => log('warn', `Comment counts: ${e.message}`));
     const backJobs = await resetServerCollects();
     if (backJobs) log('info', `Server start: ${backJobs} searches that were collecting on the server went back to the queue`);
     // searches queued → collect them in the background on the server through the proxy pool

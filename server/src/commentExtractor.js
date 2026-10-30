@@ -17,17 +17,24 @@ const GAP_MS = 15000;
 let busy = false;
 let lastRunAt = 0;
 
-const INTENT_KEYWORDS = {
-  price: ['দাম', 'dam', 'price', 'koto', 'rate', 'কত', 'tk', 'টাকা', 'cost', 'pp', 'inbox'],
-  order: ['order', 'অর্ডার', 'নিতে চাই', 'chai', 'want to buy', 'lagbe', 'লাগবে', 'deliver', 'send', 'address', 'ঠিকানা', 'details'],
-};
+// A keyword counts only as a word of its own: "pp" must not match inside "happy", nor "tk" inside a longer word.
+// English words must stand alone (an "s" plural is fine); Bengali ones only need to start a word (দামটা, লাগবেই).
+const LETTER = '[\\p{L}\\p{M}\\p{N}]';
+const words = (list, end) => new RegExp(`(?<!${LETTER})(?:${list.join('|')})${end ? `s?(?!${LETTER})` : ''}`, 'iu');
+const PRICE = [
+  words(['price', 'dam', 'daam', 'koto', 'koto taka', 'rate', 'tk', 'taka', 'cost', 'pp', 'inbox', 'how much'], true),
+  words(['দাম', 'কত', 'টাকা', 'মূল্য', 'প্রাইস', 'ইনবক্স']),
+];
+const ORDER = [
+  words(['order', 'chai', 'want to buy', 'lagbe', 'deliver', 'delivery', 'send', 'address', 'details'], true),
+  words(['অর্ডার', 'নিতে চাই', 'লাগবে', 'ঠিকানা', 'ডেলিভারি', 'ডিটেইলস', 'বিস্তারিত']),
+];
 
 export function detectIntent(text = '') {
-  const clean = text.toLowerCase();
-  const phoneMatch = text.match(/(?:\+?88)?01[3-9]\d{8}/);
+  const phoneMatch = String(text).match(/(?<!\d)(?:\+?88)?01[3-9]\d{8}(?!\d)/);
   const phone = phoneMatch ? phoneMatch[0] : null;
-  const isPrice = INTENT_KEYWORDS.price.some((k) => clean.includes(k));
-  const isOrder = INTENT_KEYWORDS.order.some((k) => clean.includes(k));
+  const isPrice = PRICE.some((re) => re.test(text));
+  const isOrder = ORDER.some((re) => re.test(text));
   let tag = 'General';
   if (phone) tag = 'Phone Found';
   else if (isOrder) tag = 'High Intent (Order)';
@@ -153,6 +160,52 @@ export function extractCommentsFromData(jsonData, targetMap = new Map()) {
   c.add(jsonData);
   for (const r of c.list()) if (!targetMap.has(r.id)) targetMap.set(r.id, r);
   return targetMap;
+}
+
+const personOf = (x) => x.authorUrl || x.authorId || x.authorName || '';
+const isIntent = (tag) => Boolean(tag) && tag !== 'General'; // price, order or a phone
+
+/**
+ * Marks who is a buyer lead and counts them. The page (the seller) answers many people — "check your inbox for
+ * details" — so whoever replies under 3+ different people's comments (2+ on a small post) is the seller: their
+ * words never make a lead. A comment is a lead when its writer asks the price, wants to order or leaves a phone,
+ * in the comment or in their own reply under it. The counts are of rows, so each one matches its filter.
+ */
+export function markLeads(comments = []) {
+  const threads = new Map();
+  for (const c of comments) {
+    for (const r of c.replies || []) {
+      const k = personOf(r);
+      if (!k || k === personOf(c)) continue;
+      if (!threads.has(k)) threads.set(k, new Set());
+      threads.get(k).add(c.id);
+    }
+  }
+  const need = comments.length < 10 ? 2 : 3;
+  const sellers = new Set([...threads].filter(([, s]) => s.size >= need).map(([k]) => k));
+
+  const stats = { leads: 0, phones: 0, replies: 0, withReplies: 0, sellerReplies: 0 };
+  for (const c of comments) {
+    // tags are worked out again from the text, so older reads get the new rules too
+    Object.assign(c, (({ tag, phone }) => ({ intentTag: tag, phone }))(detectIntent(c.commentText || '')));
+    const me = personOf(c);
+    c.isSeller = Boolean(me) && sellers.has(me);
+    for (const r of c.replies || []) {
+      Object.assign(r, (({ tag, phone }) => ({ intentTag: tag, phone }))(detectIntent(r.text || '')));
+      r.isSeller = sellers.has(personOf(r));
+      r.isOwn = Boolean(me) && personOf(r) === me;
+      if (r.isSeller) stats.sellerReplies++;
+    }
+    const own = (c.replies || []).filter((r) => r.isOwn);
+    // phones from people, never the seller's own hotline
+    c.phones = [...new Set([c.isSeller ? null : c.phone, ...(c.replies || []).filter((r) => !r.isSeller).map((r) => r.phone)].filter(Boolean))];
+    c.isLead = !c.isSeller && (isIntent(c.intentTag) || own.some((r) => isIntent(r.intentTag)));
+    if (c.isLead) stats.leads++;
+    if (c.phones.length) stats.phones++;
+    stats.replies += (c.replies || []).length;
+    if ((c.replies || []).length) stats.withReplies++;
+  }
+  return stats;
 }
 
 /** The video id of a reel / video link (after Facebook's redirects), or null for a normal post. */

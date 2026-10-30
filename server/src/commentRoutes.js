@@ -1,7 +1,7 @@
 import express from 'express';
 import { ObjectId } from 'mongodb';
 import { col, httpError } from './db.js';
-import { commentReadBlocked, scrapePostComments } from './commentExtractor.js';
+import { commentReadBlocked, markLeads, scrapePostComments } from './commentExtractor.js';
 import { isPastableFbLink } from './fbAccount.js';
 import ExcelJS from 'exceljs';
 import { once } from 'node:events';
@@ -31,6 +31,7 @@ r.get('/', ah(async (req) => {
     extractedCount: item.extractedCount,
     phonesCount: item.phonesCount,
     buyerIntentCount: item.buyerIntentCount,
+    repliesCount: item.repliesCount || 0,
     status: item.status,
     note: item.note || '',
     createdAt: item.createdAt
@@ -85,6 +86,29 @@ r.post('/', ah(async (req) => {
 // reads being stopped by hand (Stop / Delete)
 const stopIds = new Set();
 
+const STATS_V = 2;
+const statsFields = (s) => ({
+  buyerIntentCount: s.leads,
+  phonesCount: s.phones,
+  repliesCount: s.replies,
+  withRepliesCount: s.withReplies,
+  sellerRepliesCount: s.sellerReplies,
+  statsV: STATS_V,
+});
+
+/** Reads saved before the lead rules changed get the new counts (once, at server start). */
+export async function refreshCommentStats() {
+  const old = col('comment_scrapes').find({ status: 'done', statsV: { $ne: STATS_V } }, { projection: { comments: 1 } });
+  let n = 0;
+  for await (const d of old) {
+    const comments = d.comments || [];
+    const stats = markLeads(comments);
+    await col('comment_scrapes').updateOne({ _id: d._id }, { $set: { comments, ...statsFields(stats) } });
+    n++;
+  }
+  return n;
+}
+
 /** Why fewer comments came than Facebook counts. */
 function noteFor(data) {
   const n = data.comments.length + data.comments.reduce((s, c) => s + (c.replies?.length || 0), 0);
@@ -107,17 +131,7 @@ async function runRead(id, url) {
       },
       shouldStop: () => stopIds.has(String(id)),
     });
-    let phonesCount = 0;
-    let buyerIntentCount = 0;
-    const intent = (x) => (x.intentTag && x.intentTag.includes('Intent')) || x.intentTag === 'Phone Found';
-    for (const c of data.comments) {
-      if (c.phone) phonesCount++;
-      if (intent(c)) buyerIntentCount++;
-      for (const rep of c.replies || []) {
-        if (rep.phone) phonesCount++;
-        if (intent(rep)) buyerIntentCount++;
-      }
-    }
+    const stats = markLeads(data.comments);
     await col('comment_scrapes').updateOne(
       { _id: id },
       {
@@ -127,8 +141,7 @@ async function runRead(id, url) {
           totalReactions: data.post.totalReactions || 0,
           totalComments: data.post.totalComments || data.comments.length,
           extractedCount: data.comments.length,
-          phonesCount,
-          buyerIntentCount,
+          ...statsFields(stats),
           comments: data.comments,
           mode: data.mode,
           note: stopIds.has(String(id)) ? 'Stopped by hand — the comments read so far are kept.' : noteFor(data),
@@ -159,6 +172,28 @@ r.delete('/:id', ah(async (req) => {
   return { ok: true };
 }));
 
+const EXPORT_HEADERS = ['Type', 'Name', 'FB Profile Link', 'Comment / Reply', 'Phone / WhatsApp', 'Intent Tag', 'Buyer Lead', 'Reactions', 'Replies Count', 'Date'];
+const when = (t) => (t ? new Date(t).toLocaleString() : '');
+
+/** One line per comment, then its replies under it — the same rows as the sheet on the page. */
+function* exportRows(item) {
+  const comments = item.comments || [];
+  if (item.statsV !== STATS_V) markLeads(comments);
+  for (const c of comments) {
+    yield [
+      c.isSeller ? 'Page comment' : 'Comment', c.authorName, c.authorUrl, c.commentText,
+      (c.phones || [c.phone]).filter(Boolean).join(', '), c.intentTag || 'General', c.isLead ? 'Yes' : '',
+      c.reactionsCount || 0, c.replyCount || (c.replies || []).length, when(c.createdTime),
+    ];
+    for (const r of c.replies || []) {
+      yield [
+        r.isSeller ? '↳ Page reply' : '↳ Reply', r.authorName, r.authorUrl, r.text,
+        r.phone || '', r.intentTag || 'General', '', r.reactions || 0, '', when(r.createdTime),
+      ];
+    }
+  }
+}
+
 // Export comments to Excel
 r.get('/:id/export.xlsx', ah(async (req, res) => {
   const item = await col('comment_scrapes').findOne({ _id: oid(req.params.id), workspaceId: req.ws });
@@ -170,45 +205,19 @@ r.get('/:id/export.xlsx', ah(async (req, res) => {
   const wb = new ExcelJS.stream.xlsx.WorkbookWriter({ stream: res, useStyles: true });
   const ws = wb.addWorksheet('Comments', { views: [{ state: 'frozen', ySplit: 1 }] });
 
-  const headers = ['Type', 'Name', 'FB Profile Link', 'Comment / Reply', 'Phone / WhatsApp', 'Intent Tag', 'Reactions', 'Replies Count', 'Date'];
   ws.columns = [
-    { width: 10 }, { width: 25 }, { width: 45 }, { width: 50 }, { width: 20 }, { width: 22 }, { width: 12 }, { width: 14 }, { width: 20 }
+    { width: 12 }, { width: 25 }, { width: 45 }, { width: 50 }, { width: 20 }, { width: 22 }, { width: 11 }, { width: 12 }, { width: 14 }, { width: 20 }
   ];
 
-  const head = ws.addRow(headers);
+  const head = ws.addRow(EXPORT_HEADERS);
   head.font = { bold: true };
   head.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8EEF7' } };
   head.commit();
 
-  for (const c of item.comments || []) {
-    const row = ws.addRow([
-      'Comment',
-      c.authorName,
-      c.authorUrl,
-      c.commentText,
-      c.phone || '',
-      c.intentTag || 'General',
-      c.reactionsCount || 0,
-      c.replyCount || (c.replies ? c.replies.length : 0),
-      c.createdTime ? new Date(c.createdTime).toLocaleString() : ''
-    ]);
+  for (const line of exportRows(item)) {
+    const row = ws.addRow(line);
+    if (line[6] === 'Yes') row.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF7E0' } };
     row.commit();
-
-    // Include replies as sub-rows
-    for (const r of c.replies || []) {
-      const repRow = ws.addRow([
-        '↳ Reply',
-        r.authorName,
-        r.authorUrl,
-        r.text,
-        r.phone || '',
-        r.intentTag || 'General',
-        r.reactions || 0,
-        0,
-        r.createdTime ? new Date(r.createdTime).toLocaleString() : ''
-      ]);
-      repRow.commit();
-    }
   }
 
   await wb.commit();
@@ -228,37 +237,10 @@ r.get('/:id/export.csv', ah(async (req, res) => {
     return `"${s.replace(/"/g, '""')}"`;
   };
 
-  const headers = ['Type', 'Name', 'FB Profile Link', 'Comment / Reply', 'Phone / WhatsApp', 'Intent Tag', 'Reactions', 'Replies Count', 'Date'];
-  res.write('\uFEFF' + headers.map(csvCell).join(',') + '\r\n');
+  res.write('\uFEFF' + EXPORT_HEADERS.map(csvCell).join(',') + '\r\n');
 
-  for (const c of item.comments || []) {
-    const line = [
-      'Comment',
-      c.authorName,
-      c.authorUrl,
-      c.commentText,
-      c.phone || '',
-      c.intentTag || 'General',
-      c.reactionsCount || 0,
-      c.replyCount || (c.replies ? c.replies.length : 0),
-      c.createdTime ? new Date(c.createdTime).toLocaleString() : ''
-    ].map(csvCell).join(',') + '\r\n';
-    if (!res.write(line)) await once(res, 'drain');
-
-    for (const r of c.replies || []) {
-      const repLine = [
-        '↳ Reply',
-        r.authorName,
-        r.authorUrl,
-        r.text,
-        r.phone || '',
-        r.intentTag || 'General',
-        r.reactions || 0,
-        0,
-        r.createdTime ? new Date(r.createdTime).toLocaleString() : ''
-      ].map(csvCell).join(',') + '\r\n';
-      if (!res.write(repLine)) await once(res, 'drain');
-    }
+  for (const line of exportRows(item)) {
+    if (!res.write(line.map(csvCell).join(',') + '\r\n')) await once(res, 'drain');
   }
 
   res.end();
