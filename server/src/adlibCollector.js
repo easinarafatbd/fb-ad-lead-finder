@@ -399,6 +399,20 @@ function filterMatchingAds(allAds, maxAds, minAds) {
   };
 }
 
+/**
+ * Facebook's "~24,000 results" counts every version of an ad; the list shows one card per ad, with
+ * "This ad has multiple versions". We count cards (ads) and also add up their versions, to compare.
+ */
+export const versionsOf = (ads) => (ads || []).reduce((n, a) => n + Math.max(1, Number(a?.versions) || 1), 0);
+
+/** Why a server search ended — saved on the search and shown on the Searches page. */
+export const END_REASONS = {
+  'fb-end': 'Facebook had no more pages for this search',
+  'no-new-ads': 'Facebook kept sending ads already collected (10 pages in a row with nothing new)',
+  'max-ads': 'Reached the max ads set for this search',
+  failures: 'Facebook kept refusing (10 tries in a row through different IPs)',
+};
+
 /** Flush newly collected ads to MongoDB (`ingestAds`) and update job progress. */
 async function flushJobAds(job, adsToFlush, extraSet = {}) {
   if (!adsToFlush.length) {
@@ -419,7 +433,7 @@ async function flushJobAds(job, adsToFlush, extraSet = {}) {
     const pageIds = uniq(chunk.map((a) => a && a.pageId));
     await col('jobs').updateOne(
       { _id: job._id },
-      { $inc: { adsSeen: out.ads }, $addToSet: { pageIds: { $each: pageIds } }, $set: { lastActivity: new Date(), stuckNote: '', ...extraSet } },
+      { $inc: { adsSeen: out.ads, versionsSeen: versionsOf(chunk) }, $addToSet: { pageIds: { $each: pageIds } }, $set: { lastActivity: new Date(), stuckNote: '', ...extraSet } },
     );
   }
   return { stopped: false };
@@ -494,7 +508,7 @@ export async function runServerCollectJob(job) {
     } else {
       // Starting fresh from page 1: ensure adsSeen is 0 if a previous pre-cursor run was interrupted
       if (job.adsSeen > 0) {
-        await col('jobs').updateOne({ _id: job._id }, { $set: { adsSeen: 0 } });
+        await col('jobs').updateOne({ _id: job._id }, { $set: { adsSeen: 0, versionsSeen: 0 } });
       }
       const metaSet = {
         collectCursor: state.cursor || null,
@@ -513,7 +527,9 @@ export async function runServerCollectJob(job) {
 
     let pageCount = Number(job.pagesFetched) > 1 && resuming ? Number(job.pagesFetched) : 1;
     let emptyPages = 0;
+    let repeatPages = 0; // pages that brought no new ad at all (Facebook repeating itself)
     let consecutiveFailures = 0;
+    let endReason = null;
     const totalCollectedSoFar = () => (resuming ? alreadyFlushedCount + Math.max(0, sentAdIds.size - adsMap.size) : adsMap.size);
 
     while (state.hasNext && state.cursor && (resuming ? alreadyFlushedCount + sentAdIds.size < maxAds : adsMap.size < maxAds)) {
@@ -549,6 +565,7 @@ export async function runServerCollectJob(job) {
         }
         if (consecutiveFailures >= 10) {
           await log('warn', `Ad Library collector stopped after 10 retries on "${job.keyword}" (${adsMap.size} ads collected): ${res.error}`);
+          endReason = 'failures';
           break;
         }
         await sleep(800 + consecutiveFailures * 400);
@@ -562,7 +579,11 @@ export async function runServerCollectJob(job) {
         emptyPages = 0;
       } else {
         emptyPages++;
-        if (emptyPages >= 10) break;
+        repeatPages++;
+        if (emptyPages >= 10) {
+          endReason = 'no-new-ads';
+          break;
+        }
       }
 
       const currentCount = resuming ? alreadyFlushedCount + [...adsMap.keys()].filter((k) => !sentAdIds.has(k)).length : adsMap.size;
@@ -610,6 +631,7 @@ export async function runServerCollectJob(job) {
     }
 
     const finalCount = resuming ? alreadyFlushedCount : allCaptured.length;
+    if (!endReason) endReason = finalCount >= maxAds ? 'max-ads' : 'fb-end';
     const finalTotalResults =
       state.totalResults != null
         ? Math.max(state.totalResults, finalCount)
@@ -624,6 +646,8 @@ export async function runServerCollectJob(job) {
       stuckNote: '',
       collectCursor: null,
       pagesFetched: pageCount,
+      repeatPages,
+      endReason,
       captured: finalCount,
       ...(finalTotalResults != null ? { totalResults: finalTotalResults } : {}),
       pagesTotal: matched.pagesTotal,
@@ -643,7 +667,10 @@ export async function runServerCollectJob(job) {
           ? `"${updated.keyword}" collected — ${allCaptured.length} ads; ${matched.pagesMatched} of ${matched.pagesTotal} pages run ${minAds}+ ads. Only those were kept`
           : `"${updated.keyword}" collected — ${pages} pages from ${updated.adsSeen || 0} ads`;
       await activity('collected', msg, { workspaceId: updated.workspaceId, projectId: updated.projectId });
-      await log('info', `Server collected "${updated.keyword}" (${updated.country}): ${updated.adsSeen || 0} ads, ${pages} pages`);
+      await log(
+        'info',
+        `Server collected "${updated.keyword}" (${updated.country}): ${updated.adsSeen || 0} ads (${updated.versionsSeen || 0} with versions; Facebook counts ${updated.totalResults ?? '?'}), ${pages} pages — ${pageCount} result pages read, ${repeatPages} brought nothing new. Ended: ${END_REASONS[endReason]}`,
+      );
     }
   } catch (e) {
     await log('error', `Server Ad Library collector error on "${job.keyword}": ${e.message}`);
@@ -652,6 +679,31 @@ export async function runServerCollectJob(job) {
     // Immediately check if another job is waiting in the queue
     setTimeout(() => kickAdlibCollector().catch(() => {}), 500);
   }
+}
+
+/**
+ * Searches collected before versions were counted: add them up from the saved ads (once, at server start).
+ * Only when the saved ads of that search's project+keyword match its own count — a project searched twice
+ * for the same keyword would mix two searches, so that one is left without a number rather than a wrong one.
+ */
+export async function fillPastVersions() {
+  const jobs = await col('jobs')
+    .find({ phase: { $in: ['collected', 'stopped'] }, versionsSeen: { $exists: false }, adsSeen: { $gt: 0 }, projectId: { $ne: null } })
+    .project({ keyword: 1, projectId: 1, adsSeen: 1 })
+    .toArray();
+  let filled = 0;
+  for (const j of jobs) {
+    const [a] = await col('ads')
+      .aggregate([
+        { $match: { projectIds: j.projectId, keywords: j.keyword } },
+        { $group: { _id: null, ads: { $sum: 1 }, versions: { $sum: { $max: [1, { $ifNull: ['$versions', 1] }] } } } },
+      ])
+      .toArray();
+    const same = a && Math.abs(a.ads - j.adsSeen) <= Math.max(2, j.adsSeen * 0.02);
+    await col('jobs').updateOne({ _id: j._id }, { $set: { versionsSeen: same ? a.versions : null } });
+    if (same) filled++;
+  }
+  return filled;
 }
 
 /** Reset any jobs that were mid-collection by `'server'` when the server restarted so they resume immediately. */

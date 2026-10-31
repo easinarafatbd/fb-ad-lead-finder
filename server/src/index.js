@@ -3,7 +3,7 @@ import { createApp } from './app.js';
 import { col, connect, log } from './db.js';
 import { autoSyncAll } from './sheets.js';
 import { kickServerReader } from './serverReader.js';
-import { kickAdlibCollector, resetServerCollects } from './adlibCollector.js';
+import { fillPastVersions, kickAdlibCollector, resetServerCollects } from './adlibCollector.js';
 import { janitor, resetServerClaims } from './pageQueue.js';
 import { closeStaleCollects } from './worker.js';
 import { notifyFinishedSearches } from './notify.js';
@@ -37,6 +37,10 @@ connect()
     refreshCommentStats()
       .then((n) => n && log('info', `Server start: buyer-lead counts updated on ${n} comment reads`))
       .catch((e) => log('warn', `Comment counts: ${e.message}`));
+    // searches from before versions were counted get that number from their saved ads (once)
+    fillPastVersions()
+      .then((n) => n && log('info', `Server start: ad versions added up for ${n} past searches`))
+      .catch((e) => log('warn', `Past versions: ${e.message}`));
     const backJobs = await resetServerCollects();
     if (backJobs) log('info', `Server start: ${backJobs} searches that were collecting on the server went back to the queue`);
     // searches queued → collect them in the background on the server through the proxy pool

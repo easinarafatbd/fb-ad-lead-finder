@@ -20,7 +20,7 @@ import { listInbox, markRead, unreadCount } from './inbox.js';
 import { getSmtp, parseRecipients, prefsOf, saveSmtp, sendTest, smtpPublic, smtpReady, vapidKeys } from './notify.js';
 import { MIN_COLLECT_VERSION, canCollect, serverReads } from './worker.js';
 import { serverReaderLanes, serverReaderNow } from './serverReader.js';
-import { kickAdlibCollector, serverCollects } from './adlibCollector.js';
+import { END_REASONS, kickAdlibCollector, serverCollects } from './adlibCollector.js';
 import { engineHealth } from './health.js';
 import { adLibraryUrl, cleanAdFilters, cleanEmails, startOfToday, uniq, uniqPhones } from './util.js';
 
@@ -50,6 +50,7 @@ const jobDTO = (j) => ({
   pageIds: undefined,
   collectCursor: undefined,
   pageCount: (j.pageIds || []).length,
+  endReasonText: END_REASONS[j.endReason] || undefined,
   ...computeJobVisibility(j),
 });
 const withContact = { $or: [{ 'emails.0': { $exists: true } }, { 'phones.0': { $exists: true } }, { 'whatsapp.0': { $exists: true } }] };
@@ -504,7 +505,10 @@ r.post('/jobs/:id/requeue', ah(async (req) => {
   await checkSearchQuota(req, 1);
   await col('jobs').updateOne(
     { _id: j._id },
-    { $set: { phase: 'queued', createdAt: new Date(), adsSeen: 0 }, $unset: { collectedAt: '', stoppedAt: '', note: '', notifiedAt: '', collectCursor: '', totalResults: '', pagesFetched: '' } },
+    {
+      $set: { phase: 'queued', createdAt: new Date(), adsSeen: 0, versionsSeen: 0 },
+      $unset: { collectedAt: '', stoppedAt: '', note: '', notifiedAt: '', collectCursor: '', totalResults: '', pagesFetched: '', endReason: '', repeatPages: '' },
+    },
   );
   kickAdlibCollector().catch(() => {});
   return { ok: true };

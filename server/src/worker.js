@@ -11,7 +11,7 @@ import { ensureProject, oid } from './projects.js';
 import { workerInfo } from './worker-state.js';
 import { pickProxy, proxyPool, proxyWorked, restProxy, restProxyBriefly } from './proxies.js';
 import { claimPage, releasePage, wallOnPage } from './pageQueue.js';
-import { kickAdlibCollector, serverCollects } from './adlibCollector.js';
+import { kickAdlibCollector, serverCollects, versionsOf } from './adlibCollector.js';
 import { aboutUrl, mainUrl, startOfToday, uniq } from './util.js';
 
 const r = express.Router();
@@ -222,7 +222,7 @@ r.post('/ads', ah(async (req, res) => {
   await col('jobs').updateOne(
     { _id: job._id },
     // new ads arrived: whatever held the search up (a note) is over
-    { $inc: { adsSeen: out.ads }, $addToSet: { pageIds: { $each: pageIds } }, $set: { lastActivity: new Date(), stuckNote: '' } },
+    { $inc: { adsSeen: out.ads, versionsSeen: versionsOf(ads) }, $addToSet: { pageIds: { $each: pageIds } }, $set: { lastActivity: new Date(), stuckNote: '' } },
   );
   return out;
 }));

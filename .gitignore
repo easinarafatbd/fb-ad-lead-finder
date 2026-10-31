@@ -8,3 +8,4 @@ dist/
 ADMIN_LOGIN.txt
 # local debug helpers
 .inspect-tmp.sh
+tools/adlib-test-out/

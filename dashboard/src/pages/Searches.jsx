@@ -23,6 +23,8 @@ const savedFilters = () => {
 
 const splitKeywords = (text) => text.split(/[,\n]/).map((k) => k.trim()).filter(Boolean);
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+// Facebook's total counts every version of an ad, the list one card per ad — shown next to the ads so the two compare
+const withVersions = (j) => (j.versionsSeen > (j.adsSeen || 0) ? ` (${formatNumber(j.versionsSeen)} with versions)` : '');
 
 /** Where a search is: waiting → collecting ads → reading pages → done (or stopped). */
 function stageOf(j) {
@@ -249,7 +251,7 @@ function BoardCard({ j, stage, position, onStop, onRemove, admin }) {
         <div className="mt-2.5">
           {j.adsSeen > 0 && (
             <div className="mb-1.5 flex items-center justify-between text-[11px] text-slate-500">
-              <span>Ads collected: <b className=" tabular-nums text-slate-700 dark:text-slate-200">{formatNumber(j.adsSeen)}</b>{j.totalResults != null ? ` of ${formatNumber(j.totalResults)} on FB` : ''}</span>
+              <span>Ads collected: <b className=" tabular-nums text-slate-700 dark:text-slate-200">{formatNumber(j.adsSeen)}</b>{withVersions(j)}{j.totalResults != null ? ` of ${formatNumber(j.totalResults)} on FB` : ''}</span>
               <span className="text-emerald-600 dark:text-emerald-400">0 left</span>
             </div>
           )}
@@ -268,9 +270,10 @@ function BoardCard({ j, stage, position, onStop, onRemove, admin }) {
           </p>
           {j.adsSeen > 0 && (
             <p className="text-[11px] text-slate-400">
-              {formatNumber(j.adsSeen)} ads collected{j.totalResults != null ? ` of ${formatNumber(j.totalResults)} on FB` : ''}
+              {formatNumber(j.adsSeen)} ads collected{withVersions(j)}{j.totalResults != null ? ` of ${formatNumber(j.totalResults)} on FB` : ''}
             </p>
           )}
+          {j.endReasonText && <p className="text-[11px] text-slate-400">Ended: {j.endReasonText}</p>}
         </div>
       )}
       {j.projectId && stage !== 'waiting' && (
@@ -726,7 +729,10 @@ export default function Searches() {
                       </div>
                       {filterSummary(j.filters) && <div className="mt-0.5 text-[11px] font-medium text-indigo-600 dark:text-indigo-300">{filterSummary(j.filters)}</div>}
                     </td>
-                    <td className="px-4 py-3"><StageChip stage={st} /></td>
+                    <td className="px-4 py-3">
+                      <StageChip stage={st} />
+                      {j.endReasonText && <div className="mt-1 max-w-[200px] text-[11px] leading-snug text-slate-400">{j.endReasonText}</div>}
+                    </td>
                     <td className="px-4 py-3 text-right tabular-nums">
                       {j.kind === 'links' ? (
                         <span className="text-slate-400">—</span>
@@ -747,6 +753,11 @@ export default function Searches() {
                       ) : (
                         <>
                           <span className="font-semibold text-indigo-700 dark:text-indigo-300">{formatNumber(collected)}</span>
+                          {j.versionsSeen > collected && (
+                            <div className="text-[11px] font-medium text-slate-500" title="Facebook's number counts every version of an ad; the list shows one ad per card">
+                              {formatNumber(j.versionsSeen)} with versions
+                            </div>
+                          )}
                           <div className="text-[11px] text-slate-400">max {formatNumber(j.maxAds)}</div>
                         </>
                       )}
