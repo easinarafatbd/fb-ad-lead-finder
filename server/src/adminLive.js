@@ -8,7 +8,7 @@ import { col, httpError } from './db.js';
 import { getSettings } from './settings.js';
 import { oid, projectStats } from './projects.js';
 import { LEAD_HEADERS, buildFilter, leadRow, leadsCursor } from './leads.js';
-import { serverCollectorLanes, serverCollects } from './adlibCollector.js';
+import { serverCollects } from './adlibCollector.js';
 import { engineLive } from './engineLive.js';
 import { pcName } from './pcs.js';
 import { accountOf } from './billing.js';
@@ -121,7 +121,7 @@ export async function liveActivity() {
       computersOnline: pcs.length,
       serverCollector: serverCollects(s),
       serverCollectingNow: live.collectingNow,
-      serverCollectorLanes: serverCollectorLanes(),
+      serverCollectorLanes: live.collectLanes,
     },
     accounts,
   };

@@ -34,7 +34,16 @@ const PAGINATION_ARG_NAMES = [
 ];
 
 const PAGES_PER_SESSION = 5; // rotate to a fresh proxy session every 5 GraphQL pages (~150 ads)
-const MAX_CONCURRENT_JOBS = 2; // how many searches collect in parallel on the server
+// How many searches collect at the same time on the server: one lane per 6 proxy lines (each search rotates
+// through the whole pool), at least 4, at most 30 — with 120 lines: 20. Nobody waits for somebody else's search.
+const LANES_MIN = 4;
+const LANES_MAX = 30;
+const LINES_PER_LANE = 6;
+// one account may run this many of its own searches at once; every account's first search starts before
+// anybody's second one
+export const PER_ACCOUNT = 3;
+export const lanesFor = (s) => Math.min(LANES_MAX, Math.max(LANES_MIN, Math.floor(adlibProxyPool(s).length / LINES_PER_LANE)));
+let lastLanes = LANES_MIN;
 const activeJobs = new Set();
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -68,7 +77,7 @@ export async function isTeamWorkspace(workspaceId) {
 export async function serverCollectsFor(s, workspaceId) {
   return serverCollects(s) && (await isTeamWorkspace(workspaceId));
 }
-export const serverCollectorLanes = () => MAX_CONCURRENT_JOBS;
+export const serverCollectorLanes = () => lastLanes;
 export const serverCollectorActiveCount = () => activeJobs.size;
 
 let rrIndex = 0;
@@ -732,32 +741,38 @@ export async function resetServerCollects() {
 }
 
 /**
- * Takes the next search the server should collect: only the team's; a customer's waits for their own extension.
- * Accounts take turns (one that already has a search running here goes after the others).
+ * Takes the next search the server should collect: only the team's; a customer's runs in their own extension.
+ * Fair: an account with no search running goes first (oldest search first), then accounts with one running,
+ * and so on up to PER_ACCOUNT — so one account's long search never makes another account wait.
  */
 export async function claimServerJob() {
   const team = await teamWorkspaceIds();
   if (!team.length) return null;
-  const busy = await col('jobs').distinct('workspaceId', { phase: 'collecting', collector: 'server' });
+  const running = await col('jobs')
+    .aggregate([{ $match: { phase: 'collecting', collector: 'server' } }, { $group: { _id: '$workspaceId', n: { $sum: 1 } } }])
+    .toArray();
   const now = new Date();
-  const take = (workspaceId) =>
-    col('jobs').findOneAndUpdate(
-      { phase: 'queued', workspaceId },
+  for (let tier = 0; tier < PER_ACCOUNT; tier++) {
+    const full = running.filter((r) => r.n > tier).map((r) => r._id);
+    const job = await col('jobs').findOneAndUpdate(
+      { phase: 'queued', workspaceId: { $in: team, ...(full.length ? { $nin: full } : {}) } },
       { $set: { phase: 'collecting', startedAt: now, lastActivity: now, collector: 'server', stuckNote: '' } },
       { sort: { createdAt: 1 }, returnDocument: 'after' },
     );
-  return (busy.length && (await take({ $in: team, $nin: busy }))) || take({ $in: team });
+    if (job) return job;
+  }
+  return null;
 }
 
 /** Pick up queued jobs and start collecting them in the background on the server. */
 export async function kickAdlibCollector() {
   // a web process never collects: the engine does it (it looks every 4 s)
   if (!isEngine()) return;
-  if (activeJobs.size >= MAX_CONCURRENT_JOBS) return;
   const s = await getSettings();
   if (!serverCollects(s)) return;
+  const lanes = (lastLanes = lanesFor(s));
 
-  while (activeJobs.size < MAX_CONCURRENT_JOBS) {
+  while (activeJobs.size < lanes) {
     const picked = await claimServerJob();
     if (!picked) break;
 

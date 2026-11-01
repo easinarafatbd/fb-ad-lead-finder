@@ -856,6 +856,26 @@ test("Server collector on: the team's searches run on the server (no tab, no ext
   assert.ok(!issues.some((i) => i.key === 'collect-silent'), "a customer's silent tab is theirs to see, not the admin's");
 });
 
+test("Server searches run side by side: one account's long searches never make another team account wait", async () => {
+  const AC = await import('../src/adlibCollector.js');
+  await settings({ serverCollector: true, resiList: Array.from({ length: 120 }, (_, i) => `resi${i}.test:80:u:p`).join('\n') });
+  assert.equal(AC.lanesFor(await getSettings()), 20, '120 proxy lines → 20 searches at the same time');
+  const boss = (await col('workspaces').insertOne({ name: 'boss', plan: 'internal', credits: 0 })).insertedId;
+  const shibli = (await col('workspaces').insertOne({ name: 'shibli', plan: 'internal', credits: 0 })).insertedId;
+  const job = (ws, keyword, t) => col('jobs').insertOne({ workspaceId: ws, keyword, country: 'BD', phase: 'queued', maxAds: 100, pageIds: [], createdAt: new Date(t) });
+  // the boss queued 5 searches first, Shibli 1 afterwards — the screenshot case
+  for (let i = 1; i <= 5; i++) await job(boss, `boss-${i}`, i);
+  await job(shibli, 'Kids Winter Collection', 10);
+  const order = [];
+  for (let i = 0; i < 6; i++) order.push((await AC.claimServerJob())?.keyword ?? null);
+  assert.deepEqual(order.slice(0, 2), ['boss-1', 'Kids Winter Collection'], "Shibli's search starts at once, right after the boss's first — not after all of the boss's");
+  assert.deepEqual(order.slice(2), ['boss-2', 'boss-3', null, null], `the boss runs up to ${AC.PER_ACCOUNT} at once; the rest wait for one of the boss's own`);
+  assert.equal((await col('jobs').findOne({ keyword: 'boss-4' })).phase, 'queued');
+  // one of the boss's ends → the boss's next one may start
+  await col('jobs').updateOne({ keyword: 'boss-1' }, { $set: { phase: 'collected' } });
+  assert.equal((await AC.claimServerJob()).keyword, 'boss-4');
+});
+
 test('Sign-up: name, country, valid phone; nothing opens until the 6-digit email code is entered', async () => {
   const { createApp } = await import('../src/app.js');
   await B.ensurePlans();

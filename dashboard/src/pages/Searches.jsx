@@ -285,7 +285,7 @@ function BoardCard({ j, stage, position, onStop, onRemove, admin }) {
   );
 }
 
-function Board({ jobs, onStop, onRemove, admin }) {
+function Board({ jobs, onStop, onRemove, admin, server }) {
   const recent = Date.now() - 6 * 3600e3;
   const cols = {
     waiting: jobs.filter((j) => stageOf(j) === 'waiting').sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt)),
@@ -298,8 +298,10 @@ function Board({ jobs, onStop, onRemove, admin }) {
   const pagesLeft = cols.reading.reduce((a, j) => a + (j.pending || 0), 0) + cols.collecting.reduce((a, j) => a + Math.max(0, j.pageCount - j.scraped), 0);
   const order = ['waiting', 'collecting', 'reading', 'done'];
   const hint = {
-    waiting: 'Up to 2 searches run in parallel on the server, in this order',
-    collecting: 'Cloud engine scanning the Meta Ad Library in background',
+    waiting: server
+      ? 'Starts on the server within seconds — searches run side by side (up to 3 of yours at once)'
+      : 'Your Chrome extension takes them one after the other, in this order',
+    collecting: server ? 'Cloud engine scanning the Meta Ad Library in background' : 'Your Chrome extension is collecting in the Ad Library',
     reading: "Server reading each advertiser's page for phone, WhatsApp & email",
     done: 'Finished in the last 6 hours',
   };
@@ -440,9 +442,7 @@ export default function Searches() {
         const ahead = (jobs || []).filter((j) => ['waiting', 'collecting'].includes(stageOf(j))).length;
         toast.success(`${r.created} search${r.created === 1 ? '' : 'es'} added`, {
           description: stats?.serverCollector
-            ? ahead
-              ? `${ahead} search${ahead > 1 ? 'es are' : ' is'} ahead in the queue — our cloud server runs up to 2 searches in parallel in the background.`
-              : 'Collecting in the background on the server right now — no browser tab needed.'
+            ? 'Starting on the server within a few seconds — searches run side by side, nobody waits for another account’s search. No browser tab needed.'
             : ahead
               ? `${ahead} search${ahead > 1 ? 'es are' : ' is'} ahead in the queue — yours start${r.created > 1 ? '' : 's'} after ${ahead > 1 ? 'them' : 'it'}, one at a time.`
               : extensionHere()
@@ -660,7 +660,7 @@ export default function Searches() {
       </form>
 
       {/* ---------- the board ---------- */}
-      <div ref={boardRef} className="scroll-mt-24">{jobs && <Board jobs={jobs} onStop={stop} onRemove={removeQueued} admin={admin} />}</div>
+      <div ref={boardRef} className="scroll-mt-24">{jobs && <Board jobs={jobs} onStop={stop} onRemove={removeQueued} admin={admin} server={!!stats?.serverCollector} />}</div>
 
       {/* ---------- history ---------- */}
       <div className="mb-3 mt-10 flex flex-wrap items-center gap-3">

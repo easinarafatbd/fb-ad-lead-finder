@@ -4,11 +4,11 @@
 import { col } from './db.js';
 import { isEngine } from './roles.js';
 import { serverReaderLanes, serverReaderNow } from './serverReader.js';
-import { serverCollectorActiveCount } from './adlibCollector.js';
+import { serverCollectorActiveCount, serverCollectorLanes } from './adlibCollector.js';
 
 const ID = 'engineLive';
-const EMPTY = { readerNow: [], readerLanes: 0, collectingNow: 0 };
-const local = () => ({ readerNow: serverReaderNow(), readerLanes: serverReaderLanes(), collectingNow: serverCollectorActiveCount() });
+const EMPTY = { readerNow: [], readerLanes: 0, collectingNow: 0, collectLanes: 0 };
+const local = () => ({ readerNow: serverReaderNow(), readerLanes: serverReaderLanes(), collectingNow: serverCollectorActiveCount(), collectLanes: serverCollectorLanes() });
 
 /** The engine: write the current state (index.js, every 2 s). */
 export const publishEngineLive = () => col('settings').updateOne({ _id: ID }, { $set: { ...local(), at: new Date() } }, { upsert: true });
@@ -29,5 +29,6 @@ export async function engineLive() {
     readerNow: (cache.readerNow || []).map((x) => ({ ...x, sec: x.sec == null ? null : x.sec + since })),
     readerLanes: cache.readerLanes || 0,
     collectingNow: cache.collectingNow || 0,
+    collectLanes: cache.collectLanes || 0,
   };
 }
