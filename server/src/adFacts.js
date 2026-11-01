@@ -119,6 +119,8 @@ export async function refreshPageAdFacts(pageIds) {
     .toArray();
   const pages = new Map((await col('pages').find({ pageId: { $in: ids } }).project({ pageId: 1, websites: 1, adLinks: 1 }).toArray()).map((p) => [p.pageId, p]));
   let n = 0;
+  const pageOps = [];
+  const leadOps = [];
   for (const r of rows) {
     const p = pages.get(r._id) || {};
     const orderVia = [...new Set(r.ctas.map((x) => orderChannel({ ctaType: x.t, cta: x.c, linkUrl: x.l })).filter(Boolean))].sort();
@@ -128,10 +130,12 @@ export async function refreshPageAdFacts(pageIds) {
       adFormats: [...new Set(r.formats.map(formatName).filter(Boolean))].sort(),
       siteType: siteTypeOf([...(r.links || []), ...(p.adLinks || [])].filter(Boolean), p.websites || []),
     };
-    await col('pages').updateOne({ pageId: r._id }, { $set: facts });
-    await col('leads').updateMany({ pageId: r._id }, { $set: facts });
+    pageOps.push({ updateOne: { filter: { pageId: r._id }, update: { $set: facts } } });
+    leadOps.push({ updateMany: { filter: { pageId: r._id }, update: { $set: facts } } });
     n++;
   }
+  // one call each for all the pages
+  if (pageOps.length) await Promise.all([col('pages').bulkWrite(pageOps, { ordered: false }), col('leads').bulkWrite(leadOps, { ordered: false })]);
   return n;
 }
 

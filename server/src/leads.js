@@ -75,6 +75,7 @@ export async function syncLeads(pageIds, { touch = false } = {}) {
   const ids = [...new Set((pageIds || []).map(String))];
   if (!ids.length) return;
   const pages = await col('pages').find({ pageId: { $in: ids } }).toArray();
+  const ops = [];
   for (const p of pages) {
     // a page read for real: each workspace pays 1 credit before it sees it (billing.js) — one that can't
     // pay keeps waiting ("waiting for credits") and sees nothing of the page yet
@@ -92,9 +93,11 @@ export async function syncLeads(pageIds, { touch = false } = {}) {
       } else set[f] = value;
     }
     // a read page's data goes only to the leads that paid for it; the others wait and see nothing yet
-    await col('leads').updateMany(billable ? { pageId: p.pageId, charged: true } : { pageId: p.pageId }, [{ $set: set }]);
-    if (billable) await col('leads').updateMany({ pageId: p.pageId, charged: { $ne: true } }, { $set: { scrapeStatus: 'pending' } });
+    ops.push({ updateMany: { filter: billable ? { pageId: p.pageId, charged: true } : { pageId: p.pageId }, update: [{ $set: set }] } });
+    if (billable) ops.push({ updateMany: { filter: { pageId: p.pageId, charged: { $ne: true } }, update: { $set: { scrapeStatus: 'pending' } } } });
   }
+  // one call for every page (each page's own updates stay in order)
+  if (ops.length) await col('leads').bulkWrite(ops, { ordered: true });
 }
 
 /** Saves ads from the Ad Library, creates/updates the shared page and the workspace's lead. */
@@ -124,11 +127,21 @@ export async function ingestAds(job, rawAds) {
     byPage.get(x.ad.pageId).push(x);
   }
 
+  // every page of this batch in one go (one call per step, not per page — many customers send ads at once)
+  const pageIdsHere = [...byPage.keys()];
+  const [existingPages, counts] = await Promise.all([
+    col('pages').find({ pageId: { $in: pageIdsHere } }).project({ pageName: 1, pageId: 1, pageUrl: 1, category: 1, likes: 1, pageImage: 1, adSample: 1, scrapeStatus: 1 }).toArray(),
+    col('ads').aggregate([{ $match: { pageId: { $in: pageIdsHere } } }, { $group: { _id: '$pageId', n: { $sum: 1 } } }]).toArray(),
+  ]);
+  const existingOf = new Map(existingPages.map((p) => [p.pageId, p]));
+  const countOf = new Map(counts.map((c) => [c._id, c.n]));
+  const pageOps = [];
+  const leadOps = [];
   for (const [pageId, list] of byPage) {
     const first = list[0].raw;
-    const existing = await col('pages').findOne({ pageId });
+    const existing = existingOf.get(pageId) || null;
     const links = list.map((x) => analyzeLink(x.ad.linkUrl));
-    const adCount = await col('ads').countDocuments({ pageId });
+    const adCount = countOf.get(pageId) || 0;
     const categories = Array.isArray(first.pageCategories)
       ? [...new Set(first.pageCategories.map((c) => (typeof c === 'string' ? c : c?.name)).filter(Boolean))].join(', ')
       : '';
@@ -145,35 +158,50 @@ export async function ingestAds(job, rawAds) {
     if (!existing?.adSample) set.adSample = str(list.find((x) => x.ad.body)?.ad.body || '', 400);
     if (existing?.scrapeStatus === 'stopped') set.scrapeStatus = 'pending'; // somebody wants it again
 
-    await col('pages').updateOne(
-      { pageId },
-      {
-        $setOnInsert: {
-          pageId, createdAt: now, retries: 0, phones: [], emails: [], websites: [], website: '', instagram: '', contactSource: '',
-          country: job.country || '', ...(existing ? {} : { scrapeStatus: 'pending' }),
+    pageOps.push({
+      updateOne: {
+        filter: { pageId },
+        update: {
+          $setOnInsert: {
+            pageId, createdAt: now, retries: 0, phones: [], emails: [], websites: [], website: '', instagram: '', contactSource: '',
+            country: job.country || '', ...(existing ? {} : { scrapeStatus: 'pending' }),
+          },
+          $set: set,
+          $addToSet: {
+            wantedBy: job.workspaceId,
+            adLinks: { $each: uniq(list.map((x) => x.ad.linkUrl)).slice(0, 10) },
+            adWebsites: { $each: uniq(links.map((l) => l.website)) },
+            whatsapp: { $each: uniqPhones(links.map((l) => l.whatsapp)) },
+          },
         },
-        $set: set,
-        $addToSet: {
-          wantedBy: job.workspaceId,
-          adLinks: { $each: uniq(list.map((x) => x.ad.linkUrl)).slice(0, 10) },
-          adWebsites: { $each: uniq(links.map((l) => l.website)) },
-          whatsapp: { $each: uniqPhones(links.map((l) => l.whatsapp)) },
-        },
+        upsert: true,
       },
-      { upsert: true },
-    );
+    });
 
-    await col('leads').updateOne(
-      { workspaceId: job.workspaceId, pageId },
-      {
-        $setOnInsert: { workspaceId: job.workspaceId, pageId, createdAt: now, status: 'New', notes: '', overrides: [], syncedAt: null },
-        $set: { updatedAt: now },
-        // sources: where the lead came from — 'search' (here) and/or 'links' (pasted, linkImport.js)
-        $addToSet: { keywords: job.keyword, jobIds: job.id, projectIds: { $each: job.projectId ? [job.projectId] : [] }, sources: 'search' },
+    leadOps.push({
+      updateOne: {
+        filter: { workspaceId: job.workspaceId, pageId },
+        update: {
+          $setOnInsert: { workspaceId: job.workspaceId, pageId, createdAt: now, status: 'New', notes: '', overrides: [], syncedAt: null },
+          $set: { updatedAt: now },
+          // sources: where the lead came from — 'search' (here) and/or 'links' (pasted, linkImport.js)
+          $addToSet: { keywords: job.keyword, jobIds: job.id, projectIds: { $each: job.projectId ? [job.projectId] : [] }, sources: 'search' },
+        },
+        upsert: true,
       },
-      { upsert: true },
-    );
+    });
   }
+  // two customers sending the same new page at the same moment: one upsert loses the race (duplicate key) — retried once
+  const bulk = async (name, ops) => {
+    try {
+      await col(name).bulkWrite(ops, { ordered: false });
+    } catch (e) {
+      if (e?.code !== 11000 && !/E11000/.test(e?.message || '')) throw e;
+      await col(name).bulkWrite(ops, { ordered: false });
+    }
+  };
+  await bulk('pages', pageOps);
+  await bulk('leads', leadOps);
   queueChanged(); // new pages may wait now — the page queue looks again at once
   await refreshPageAdFacts([...byPage.keys()]); // advertising since, order channels, ad formats, site type
   await insightsAfterIngest(ads.map((x) => x.ad.adId)); // hooks, offers, prices (insights.js — never throws)

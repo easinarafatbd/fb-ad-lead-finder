@@ -12,11 +12,13 @@ services:
       PORT: 4000
       # room for very big sheets (a workbook is unpacked in memory while it is opened or saved)
       NODE_OPTIONS: --max-old-space-size=2048
+      # one engine process + 3 web processes (server/src/index.js) — load-tested for 5000 customers (scripts/test-load.sh)
+      WEB_PROCESSES: 3
     ports: ["127.0.0.1:3002:4000"]
     restart: unless-stopped
     networks: [db, proxy]
-    mem_limit: 3g
-    cpus: 1.5
+    mem_limit: 6g
+    cpus: 4
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }

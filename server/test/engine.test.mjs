@@ -810,6 +810,52 @@ test('Extension keys: a customer\'s extension runs only that customer\'s searche
   }
 });
 
+test("Server collector on: the team's searches run on the server (no tab, no extension); a customer's run only in that customer's own extension", async () => {
+  const { default: workerRoutes } = await import('../src/worker.js');
+  const { createExtensionKey, requireWorker } = await import('../src/auth.js');
+  const AC = await import('../src/adlibCollector.js');
+  await settings({ serverCollector: true, resiList: 'resi.test:80:u:p' });
+  assert.ok(AC.serverCollects(await getSettings()), 'the server collector is on');
+  const a = await customer(50);
+  const b = await customer(50);
+  const team = (await col('workspaces').insertOne({ name: 'team', plan: 'internal', credits: 0 })).insertedId;
+  const job = async (ws, keyword, createdAt) => col('jobs').insertOne({ workspaceId: ws, keyword, country: 'BD', phase: 'queued', maxAds: 100, pageIds: [], createdAt });
+  await job(a.ws, 'A-search', new Date(1));
+  await job(b.ws, 'B-search', new Date(2));
+  await job(team, 'team-1', new Date(3));
+  await job(team, 'team-2', new Date(4));
+  assert.equal(await AC.serverCollectsFor(await getSettings(), team), true, 'team account → server');
+  assert.equal(await AC.serverCollectsFor(await getSettings(), a.ws), false, 'customer → their own Chrome');
+
+  // the server takes only the team's searches, oldest first, and never a customer's (even an older one)
+  const first = await AC.claimServerJob();
+  const second = await AC.claimServerJob();
+  assert.deepEqual([first.keyword, second.keyword], ['team-1', 'team-2']);
+  assert.equal(first.collector, 'server');
+  assert.equal(await AC.claimServerJob(), null, 'nothing left for the server — the customers wait for their extension');
+  assert.equal((await col('jobs').findOne({ keyword: 'A-search' })).phase, 'queued');
+
+  const keyA = await createExtensionKey(a.user, 'test');
+  const keyB = await createExtensionKey(b.user, 'test');
+  process.env.WORKER_KEY = process.env.WORKER_KEY || 'test-worker-key';
+  const app = express().use(express.json()).use('/api/worker', requireWorker, workerRoutes);
+  const srv = app.listen(0);
+  const next = async (key) => (await fetch(`http://127.0.0.1:${srv.address().port}/api/worker/next-collect`, { headers: { 'x-api-key': key, 'x-ext-version': '3.5.9' } })).json();
+  try {
+    assert.equal((await next(keyA)).job?.keyword, 'A-search', "A's extension gets A's search although the server collector is on");
+    assert.equal((await next(keyB)).job?.keyword, 'B-search', "B's extension gets B's");
+    const teamPc = await next(process.env.WORKER_KEY);
+    assert.equal(teamPc.job, null, "the team's own Chrome gets nothing — the server does the team's searches");
+    assert.match(teamPc.reason, /server/);
+  } finally {
+    srv.close();
+  }
+  // the admin's health board does not warn about a customer's Ad Library tab
+  await col('jobs').updateOne({ keyword: 'A-search' }, { $set: { lastActivity: new Date(Date.now() - 10 * 60e3) } });
+  const issues = await engineHealth(await getSettings());
+  assert.ok(!issues.some((i) => i.key === 'collect-silent'), "a customer's silent tab is theirs to see, not the admin's");
+});
+
 test('Sign-up: name, country, valid phone; nothing opens until the 6-digit email code is entered', async () => {
   const { createApp } = await import('../src/app.js');
   await B.ensurePlans();

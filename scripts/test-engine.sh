@@ -36,4 +36,14 @@ docker run -d --name "$ID-app" --network "$ID" -e MONGODB_URI="$MONGO" -e DB_NAM
 until docker exec "$ID-app" wget -qO- http://127.0.0.1:4000/api/health >/dev/null 2>&1; do sleep 1; done
 docker exec "$ID-app" node e2e.mjs || FAILED=1
 
+echo "== 4) the same end-to-end test with 3 web processes + the engine (WEB_PROCESSES=3, as in production)"
+docker rm -f "$ID-app" >/dev/null
+docker run -d --name "$ID-app" --network "$ID" -e MONGODB_URI="$MONGO" -e DB_NAME=e2e_multi_test -e WORKER_KEY=e2e-test-key -e WEB_PROCESSES=3 \
+  -v "$ROOT/server/test/e2e.mjs:/app/server/e2e.mjs:ro" "$IMAGE" >/dev/null
+until docker exec "$ID-app" wget -qO- http://127.0.0.1:4000/api/health >/dev/null 2>&1; do sleep 1; done
+sleep 2 # every web process is up
+docker exec -e DB_NAME=e2e_multi_test "$ID-app" node e2e.mjs || FAILED=1
+WEBS=$(docker logs "$ID-app" 2>&1 | grep -c '(web [0-9]*)' || true)
+[ "$WEBS" = 3 ] && echo "PASS  the engine started 3 web processes" || { echo "FAIL  expected 3 web processes, saw $WEBS"; FAILED=1; }
+
 [ "$FAILED" = 0 ] && echo "\nALL TEST SUITES PASSED" || { echo "\nSOME TESTS FAILED"; exit 1; }

@@ -11,7 +11,7 @@ import { ensureProject, oid } from './projects.js';
 import { workerInfo } from './worker-state.js';
 import { pickProxy, proxyPool, proxyWorked, restProxy, restProxyBriefly } from './proxies.js';
 import { claimPage, releasePage, wallOnPage } from './pageQueue.js';
-import { kickAdlibCollector, serverCollects, versionsOf } from './adlibCollector.js';
+import { isTeamWorkspace, kickAdlibCollector, serverCollects, versionsOf } from './adlibCollector.js';
 import { aboutUrl, mainUrl, startOfToday, uniq } from './util.js';
 
 const r = express.Router();
@@ -62,8 +62,10 @@ export const collectModeFor = (pc) => (pc?.scrollCollect === true ? 'scroll' : '
 export const limitRestMs = (pc) => (pc?.gentle === true ? GENTLE.restAfterLimitMs : LIMIT_REST_MS);
 
 /** Searches whose Ad Library tab went silent: closed with everything collected so far (called every minute). */
-export async function closeStaleCollects() {
-  const stale = await col('jobs').find({ phase: 'collecting', collector: { $ne: 'server' }, lastActivity: { $lt: new Date(Date.now() - STALE_COLLECT_MS) } }).toArray();
+// `scope`: only these accounts' searches (an extension's check-in looks at its own only — every search of every
+// customer on each check-in was the slowest part with thousands of customers; the engine does all every 30 s)
+export async function closeStaleCollects(scope = {}) {
+  const stale = await col('jobs').find({ ...scope, phase: 'collecting', collector: { $ne: 'server' }, lastActivity: { $lt: new Date(Date.now() - STALE_COLLECT_MS) } }).toArray();
   for (const j of stale) {
     const done = await col('jobs').findOneAndUpdate(
       { _id: j._id, phase: 'collecting' },
@@ -140,7 +142,9 @@ r.get('/next-collect', ah(async (req) => {
   if (!canCollect(extVersion(req))) return { job: null, reason: OUTDATED };
   const s = await getSettings();
   if (!s.running) return { job: null, reason: s.pausedReason || 'paused' };
-  if (serverCollects(s)) {
+  // the team's searches run on the server; a customer's extension always collects that customer's own
+  const teamKey = !req.workerWs || (await isTeamWorkspace(req.workerWs));
+  if (teamKey && serverCollects(s)) {
     kickAdlibCollector().catch(() => {});
     return { job: null, reason: 'searches are collected on the server in the background' };
   }
@@ -148,8 +152,8 @@ r.get('/next-collect', ah(async (req) => {
   const pc = req.pcId ? await getPc(req.pcId) : null;
   if (pc && pc.takeQueue === false) return { job: null, reason: 'this PC does not run Dashboard searches' };
   const now = new Date();
-  await closeStaleCollects();
   const scope = await searchScope(req);
+  await closeStaleCollects(scope);
   // one search at a time per account (per scope) — the next starts when this one is collected
   if (await col('jobs').findOne({ phase: 'collecting', manual: { $ne: true }, ...scope })) return { job: null, reason: 'busy' };
   // a short break between two searches on the same computer: searches started back to back made Facebook

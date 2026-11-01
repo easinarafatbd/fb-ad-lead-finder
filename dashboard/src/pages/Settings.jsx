@@ -515,8 +515,8 @@ export default function Settings() {
                     id="sc"
                     checked={Boolean(k.serverCollector)}
                     onChange={setK('serverCollector')}
-                    label="Collect Ad Library searches on the server (background)"
-                    help="Collects ads directly on the server rotating across your Rotating/Static proxy pool — no Chrome tab needed, no tab freezes or single-IP rate limits."
+                    label="Collect the team's Ad Library searches on the server (background)"
+                    help="The team's (admin / Internal plan) searches are collected on the server through the Rotating/Static proxy pool — no Chrome tab or extension needed. Customers' searches always run in their own Chrome extension; their pages are read here through the proxy pool."
                   />
                   <Toggle
                     id="sr"

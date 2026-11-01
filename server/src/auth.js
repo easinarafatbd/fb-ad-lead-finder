@@ -195,22 +195,25 @@ export function sameOrigin(req, res, next) {
 // ---------------- login throttling ----------------
 // After 8 wrong passwords from one IP, that IP waits 15 minutes. An email alone is locked only after 50
 // (spread over many IPs) — so a stranger can't lock the real user out with a few wrong tries.
-// (One server process → memory is fine.)
-const fails = new Map();
+// Kept in the database (collection authfails, gone by itself after the window): several web processes answer
+// logins, and each one counting on its own would give a stranger several times the tries.
 const WINDOW = 15 * 60e3;
 const MAX_FAILS = 8;
 const MAX_EMAIL_FAILS = 50;
-const isLocked = (key, max = MAX_FAILS) => {
-  const f = fails.get(key);
-  return !!f && f.until > Date.now() && f.n >= max;
-};
-function addFail(key) {
-  const now = Date.now();
-  const f = fails.get(key);
-  if (!f || f.until < now) fails.set(key, { n: 1, until: now + WINDOW });
-  else f.n++;
-  if (fails.size > 20000) for (const [k, v] of fails) if (v.until < now) fails.delete(k);
+async function isLocked(key, max = MAX_FAILS) {
+  const f = await col('authfails').findOne({ _id: key });
+  return !!f && new Date(f.until) > new Date() && f.n >= max;
 }
+/** One more try for this key — a new window starts when the old one is over (one atomic step). */
+async function addFail(key) {
+  const live = { $gt: ['$until', '$$NOW'] };
+  await col('authfails').updateOne(
+    { _id: key },
+    [{ $set: { n: { $cond: [live, { $add: [{ $ifNull: ['$n', 0] }, 1] }, 1] }, until: { $cond: [live, '$until', { $add: ['$$NOW', WINDOW] }] } } }],
+    { upsert: true },
+  );
+}
+const clearFails = (key) => col('authfails').deleteOne({ _id: key });
 
 // ---------------- routes ----------------
 const r = express.Router();
@@ -315,9 +318,9 @@ r.post('/auth/verify/resend', ah(async (req) => {
   if (!req.user) throw httpError(401, 'Please log in');
   if (req.user.emailVerified !== false) return { ok: true, already: true };
   const key = `verify:${req.user._id}`;
-  if (isLocked(key, 6)) throw httpError(429, 'Too many codes — wait 15 minutes');
+  if (await isLocked(key, 6)) throw httpError(429, 'Too many codes — wait 15 minutes');
   await sendVerifyCode(req.user);
-  addFail(key);
+  await addFail(key);
   return { ok: true };
 }));
 
@@ -346,8 +349,8 @@ r.post('/auth/change-email', ah(async (req) => {
 r.post('/auth/forgot', ah(async (req) => {
   const email = normEmail(req.body?.email);
   const key = `forgot:${clientIp(req)}`;
-  if (isLocked(key, 10)) throw httpError(429, 'Too many requests — wait 15 minutes');
-  addFail(key);
+  if (await isLocked(key, 10)) throw httpError(429, 'Too many requests — wait 15 minutes');
+  await addFail(key);
   const user = email ? await col('users').findOne({ email, disabled: { $ne: true } }) : null;
   if (user) {
     const { appUrl } = await getSmtp();
@@ -378,16 +381,16 @@ r.post('/auth/login', ah(async (req, res) => {
   const password = String(req.body?.password || '');
   const ipKey = `ip:${clientIp(req)}`;
   const emailKey = `email:${email}`;
-  if (isLocked(ipKey) || isLocked(emailKey, MAX_EMAIL_FAILS)) throw httpError(429, 'Too many wrong attempts. Wait 15 minutes and try again.');
+  if ((await isLocked(ipKey)) || (await isLocked(emailKey, MAX_EMAIL_FAILS))) throw httpError(429, 'Too many wrong attempts. Wait 15 minutes and try again.');
   const user = email ? await col('users').findOne({ email }) : null;
   const ok = user ? await verifyPassword(password, user.passwordHash) : (await verifyPassword(password, await DUMMY_HASH), false);
   if (!ok || user.disabled) {
-    addFail(ipKey);
-    addFail(emailKey);
+    await addFail(ipKey);
+    await addFail(emailKey);
     if (user && ok && user.disabled) throw httpError(403, 'This account is disabled');
     throw httpError(401, 'Wrong email or password');
   }
-  fails.delete(emailKey);
+  await clearFails(emailKey);
   await col('users').updateOne({ _id: user._id }, { $set: { lastLoginAt: new Date() } });
   await startSession(req, res, user);
   return meDTO(user);
@@ -413,13 +416,13 @@ r.post('/auth/password', ah(async (req) => {
 r.post('/auth/signup', ah(async (req, res) => {
   if (!(await signupOpen())) throw httpError(403, 'Sign-up is closed right now.');
   const ipKey = `signup:${clientIp(req)}`;
-  if (isLocked(ipKey, 5)) throw httpError(429, 'Too many sign-ups from this network. Try again later.');
+  if (await isLocked(ipKey, 5)) throw httpError(429, 'Too many sign-ups from this network. Try again later.');
   const { email, password } = req.body || {};
   const profile = checkProfile(req.body);
   // one phone number = one free trial (free credits are not for farming)
   if (await col('users').findOne({ phone: profile.phone })) throw httpError(409, 'An account with this phone number already exists — log in instead');
   const user = await createUser({ email, name: `${profile.firstName} ${profile.lastName}`, password, role: 'member', emailVerified: false, profile });
-  addFail(ipKey); // counts sign-ups per IP (5 per 15 min) — only real ones, not typing mistakes
+  await addFail(ipKey); // counts sign-ups per IP (5 per 15 min) — only real ones, not typing mistakes
   await log('info', `New sign-up: ${user.email} (${profile.country}, ${profile.phone})`);
   await startSession(req, res, user);
   let codeSent = true;

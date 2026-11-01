@@ -31,5 +31,15 @@ Today: provider **manual** — the team clicks **Mark paid** in `/admin/orders`.
 - A customer key: `next-collect` gives only that account's searches; "Collect" in the Ad Library saves into that account; Chrome page reading only that account's pages.
 - The team's `WORKER_KEY`: only the `internal` accounts' searches.
 
+## Who collects a search
+- **The team (admin, plan `internal`):** on the server, in the background — no tab, no extension (`adlibCollector.js`, Settings → "Collect the team's searches on the server"). The team's own Chrome gets no searches while that is on.
+- **A customer:** only in that customer's own Chrome extension, from their own IP (`worker.js` next-collect). Never on the server, never on another customer's or the team's computer.
+- **Pages (phone/email) of everyone:** read on the server through the proxy pool (`serverReader.js`). More proxies = more pages per hour for every customer.
+
+## Scale — `scripts/test-load.sh`
+- `WEB_PROCESSES=N` (docker-compose): one engine process (reader, collector, credits, janitor) + N web processes on the same port (`index.js`, `roles.js`). Without it one process does everything.
+- `sh scripts/test-load.sh` runs 100 / 1000 / 5000 customers on a throw-away copy (own search, own ads, own dashboard, 30-second check-ins) and fails on any error, any data seen by the wrong account, or slow answers.
+- Measured (3 web processes, 4 CPUs, this server): ~500 requests/s; 5000 extensions need ~500/s. Beyond that: more CPUs / a bigger database server.
+
 ## Sign-up
 Closed until an admin opens it (`/admin/plans` → New sign-ups). New accounts get the free trial, must confirm their email before searching (link valid 7 days), can reset a forgotten password (link valid 1 h). Emails go through Settings → Notifications → Email server.

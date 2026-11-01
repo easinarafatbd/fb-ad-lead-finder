@@ -19,8 +19,8 @@ import { accountOf, hasCredits, requirePerk } from './billing.js';
 import { listInbox, markRead, unreadCount } from './inbox.js';
 import { getSmtp, parseRecipients, prefsOf, saveSmtp, sendTest, smtpPublic, smtpReady, vapidKeys } from './notify.js';
 import { MIN_COLLECT_VERSION, canCollect, serverReads } from './worker.js';
-import { serverReaderLanes, serverReaderNow } from './serverReader.js';
-import { END_REASONS, kickAdlibCollector, serverCollects } from './adlibCollector.js';
+import { engineLive } from './engineLive.js';
+import { END_REASONS, kickAdlibCollector, serverCollectsFor } from './adlibCollector.js';
 import { engineHealth } from './health.js';
 import { adLibraryUrl, cleanAdFilters, cleanEmails, startOfToday, uniq, uniqPhones } from './util.js';
 
@@ -194,7 +194,8 @@ r.get('/stats', ah(async (req) => {
   const latestPcs = await col('pcs').find({ ...pcOwner, lastSeen: { $gt: new Date(Date.now() - 5 * 60e3) } }).project({ version: 1, waitWhy: 1, waitUntil: 1, takeQueue: 1 }).toArray();
   // the computer that runs this account's searches is taking a break (worker.js: gap between searches / rest)
   const waiting = latestPcs.find((p) => p.takeQueue !== false && p.waitWhy && p.waitUntil && new Date(p.waitUntil) > new Date());
-  const srvCollect = serverCollects(settings);
+  // the team's searches are collected on the server; a customer's in their own Chrome
+  const srvCollect = await serverCollectsFor(settings, ws);
   const updateNeeded = !srvCollect && latestPcs.length > 0 && !latestPcs.some((p) => canCollect(p.version));
   // a customer's own computer on an older extension than the latest (it still works) — their own reminder
   const myOld = admin ? [] : latestPcs.filter((p) => isOutdated(p.version));
@@ -384,7 +385,8 @@ r.get('/jobs', ah(async (req) => {
     ]).toArray();
     for (const x of rows) counts.set(x._id, x);
   }
-  const names = await pcNames();
+  // computer names: the team's view only (a customer never sees them) — and only the computers of these searches
+  const names = isAdmin(req) ? await pcNames([...new Set(jobs.map((j) => j.collector).filter((c) => c && c !== 'server'))]) : new Map();
   return jobs.map((j) => {
     const c = counts.get(String(j._id)) || {};
     return {
@@ -655,9 +657,11 @@ r.get('/pipeline', ah(async (req) => {
   // bad IPs rest 12 h at a time — counted apart from the short, normal rests (see the dashboard's IP bar)
   const ipBad = ipStates.filter(isBadIp).length;
   const ipRestingGood = ipRest.filter((x) => !isBadIp(x)).length;
+  // the engine may be another process (roles.js): its live state comes from there
+  const eng = await engineLive();
   const server = serverReads(s, pool)
     ? {
-        lanes: serverReaderLanes(),
+        lanes: eng.readerLanes,
         ips: pool.length,
         resting: ipRest.length,
         bad: ipBad,
@@ -678,7 +682,7 @@ r.get('/pipeline', ah(async (req) => {
     col('leads').countDocuments({ workspaceId: ws, scrapedAt: { $gte: new Date(Date.now() - 5 * 60e3) } }),
   ]);
   const live = {
-    lanes: server ? serverReaderNow() : working ? [{ lane: 1, page: working.pageName || working.pageId, ip: 'Chrome', sec: null }] : [],
+    lanes: server ? eng.readerNow : working ? [{ lane: 1, page: working.pageName || working.pageId, ip: 'Chrome', sec: null }] : [],
     perMin: Math.round((last5 / 5) * 10) / 10,
     recent: recentLeads.map((l) => ({
       id: l.pageId,
@@ -695,6 +699,7 @@ r.get('/pipeline', ah(async (req) => {
   // instead what THEY can act on (credits, email, their extension)
   const admin = isAdmin(req);
   const account = await accountOf(ws);
+  const srvHere = await serverCollectsFor(s, ws);
   const myPcs = admin ? [] : await col('pcs').find({ workspaceId: ws, lastSeen: { $gte: new Date(Date.now() - 2 * 60e3) } }).project({ _id: 1 }).toArray();
   const customerHealth = [];
   if (!admin) {
@@ -708,16 +713,16 @@ r.get('/pipeline', ah(async (req) => {
     const myOldPcs = await col('pcs').find({ workspaceId: ws, lastSeen: { $gte: new Date(Date.now() - 5 * 60e3) } }).project({ version: 1 }).toArray();
     const oldVersions = [...new Set(myOldPcs.filter((p) => isOutdated(p.version)).map((p) => p.version))];
     if (oldVersions.length) customerHealth.push({ level: 'warn', key: 'extension-old', title: `Your Chrome extension is out of date (${oldVersions.join(', ')})`, detail: `The latest is ${workerState.latest}. It still works, but update it to get the latest fixes.`, fix: 'Connect extension page → download the new ZIP → put it in the same folder → chrome://extensions → Reload' });
-    if ((queuedJobs.length || collecting) && !myPcs.length && !serverCollects(s)) customerHealth.push({ level: 'warn', key: 'no-extension', title: 'Your Chrome extension is not connected', detail: 'Your searches run in your own Chrome — they wait until the extension is installed and connected.', fix: 'Settings → Extension → connect' });
+    if ((queuedJobs.length || collecting) && !myPcs.length && !srvHere) customerHealth.push({ level: 'warn', key: 'no-extension', title: 'Your Chrome extension is not connected', detail: 'Your searches run in your own Chrome — they wait until the extension is installed and connected.', fix: 'Settings → Extension → connect' });
   }
   const collectVis = collecting ? computeJobVisibility(collecting) : null;
   return {
     server: admin ? server : null,
-    serverCollector: serverCollects(s),
+    serverCollector: srvHere,
     live: admin ? live : { ...live, lanes: [] },
     health: admin ? await engineHealth(s, ws) : customerHealth,
     account,
-    extensionConnected: admin ? true : serverCollects(s) || myPcs.length > 0,
+    extensionConnected: admin ? true : srvHere || myPcs.length > 0,
     running: s.running,
     pausedReason: s.pausedReason,
     cooldownUntil: activeCooldown(s),

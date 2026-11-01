@@ -6,6 +6,7 @@ import { getSettings } from './settings.js';
 import { ingestAds } from './leads.js';
 import { parseProxyLine, proxyLines } from './proxies.js';
 import { uniq } from './util.js';
+import { isEngine } from './roles.js';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const DOC_HEADERS = {
@@ -52,6 +53,21 @@ export function adlibProxyPool(s) {
 
 /** True when the server collects Ad Library searches in the background without Chrome. */
 export const serverCollects = (s) => s?.running !== false && s?.serverCollector === true && adlibProxyPool(s).length > 0;
+
+// Who collects a search: the team's accounts (plan "internal") on the server, in the background, with no tab or
+// extension. A customer's search runs only in that customer's own Chrome extension, never on the server.
+export const TEAM_PLAN = 'internal';
+export async function teamWorkspaceIds() {
+  return (await col('workspaces').find({ plan: TEAM_PLAN }).project({ _id: 1 }).toArray()).map((w) => w._id);
+}
+export async function isTeamWorkspace(workspaceId) {
+  if (!workspaceId) return false;
+  return !!(await col('workspaces').findOne({ _id: workspaceId, plan: TEAM_PLAN }, { projection: { _id: 1 } }));
+}
+/** True when this account's searches are collected on the server (a team account, and the server collector is on). */
+export async function serverCollectsFor(s, workspaceId) {
+  return serverCollects(s) && (await isTeamWorkspace(workspaceId));
+}
 export const serverCollectorLanes = () => MAX_CONCURRENT_JOBS;
 export const serverCollectorActiveCount = () => activeJobs.size;
 
@@ -715,29 +731,34 @@ export async function resetServerCollects() {
   return r.modifiedCount;
 }
 
+/**
+ * Takes the next search the server should collect: only the team's; a customer's waits for their own extension.
+ * Accounts take turns (one that already has a search running here goes after the others).
+ */
+export async function claimServerJob() {
+  const team = await teamWorkspaceIds();
+  if (!team.length) return null;
+  const busy = await col('jobs').distinct('workspaceId', { phase: 'collecting', collector: 'server' });
+  const now = new Date();
+  const take = (workspaceId) =>
+    col('jobs').findOneAndUpdate(
+      { phase: 'queued', workspaceId },
+      { $set: { phase: 'collecting', startedAt: now, lastActivity: now, collector: 'server', stuckNote: '' } },
+      { sort: { createdAt: 1 }, returnDocument: 'after' },
+    );
+  return (busy.length && (await take({ $in: team, $nin: busy }))) || take({ $in: team });
+}
+
 /** Pick up queued jobs and start collecting them in the background on the server. */
 export async function kickAdlibCollector() {
+  // a web process never collects: the engine does it (it looks every 4 s)
+  if (!isEngine()) return;
   if (activeJobs.size >= MAX_CONCURRENT_JOBS) return;
   const s = await getSettings();
   if (!serverCollects(s)) return;
 
   while (activeJobs.size < MAX_CONCURRENT_JOBS) {
-    // Avoid running two searches from the exact same workspace at the same moment so workspaces share lanes fairly
-    const busyWorkspaces = await col('jobs').distinct('workspaceId', { phase: 'collecting', collector: 'server' });
-    const now = new Date();
-    const job = await col('jobs').findOneAndUpdate(
-      { phase: 'queued', ...(busyWorkspaces.length ? { workspaceId: { $nin: busyWorkspaces } } : {}) },
-      { $set: { phase: 'collecting', startedAt: now, lastActivity: now, collector: 'server', stuckNote: '' } },
-      { sort: { createdAt: 1 }, returnDocument: 'after' },
-    );
-    // If all queued jobs belong to workspaces that already have one running and we still have free capacity, allow a second one
-    const picked =
-      job ||
-      (await col('jobs').findOneAndUpdate(
-        { phase: 'queued' },
-        { $set: { phase: 'collecting', startedAt: now, lastActivity: now, collector: 'server', stuckNote: '' } },
-        { sort: { createdAt: 1 }, returnDocument: 'after' },
-      ));
+    const picked = await claimServerJob();
     if (!picked) break;
 
     await activity('collect', `Collecting from the Ad Library on the server: "${picked.keyword}"`, {

@@ -37,16 +37,20 @@ export function touchPc(req, version) {
 export const getPc = (id) => col('pcs').findOne({ _id: id });
 export const pcName = (pc) => (pc ? pc.name || `PC ${pc.ip || pc._id.slice(0, 8)}` : '');
 
-/** id → name, for the lists in the dashboard. */
-export async function pcNames() {
-  const all = await col('pcs').find({}).project({ name: 1, ip: 1 }).toArray();
+/** id → name, for the lists in the dashboard (only these ids when given — there is one computer per customer). */
+export async function pcNames(ids = null) {
+  const all = await col('pcs').find(ids ? { _id: { $in: ids } } : {}).project({ name: 1, ip: 1 }).toArray();
   return new Map(all.map((p) => [p._id, pcName(p)]));
 }
 
-/** The computers — all of them for the team, only its own for a customer (workspaceId). */
+/**
+ * The computers — the team's own for the team (the team key's and the team accounts'), only its own for a
+ * customer (workspaceId). Customers' computers (one each, thousands) are on Admin → Live, not in this list.
+ */
 export async function listPcs(workspaceId = null) {
+  const team = workspaceId ? [] : (await col('workspaces').find({ plan: 'internal' }).project({ _id: 1 }).toArray()).map((w) => w._id);
   const [all, running] = await Promise.all([
-    col('pcs').find(workspaceId ? { workspaceId } : {}).sort({ lastSeen: -1 }).toArray(),
+    col('pcs').find(workspaceId ? { workspaceId } : { $or: [{ workspaceId: null }, { workspaceId: { $in: team } }] }).sort({ lastSeen: -1 }).toArray(),
     col('jobs').find({ phase: 'collecting' }).project({ keyword: 1, collector: 1 }).toArray(),
   ]);
   return all.map((p) => ({

@@ -4,7 +4,7 @@
 import { col } from './db.js';
 import { isBadIp, proxyPool } from './proxies.js';
 import { serverReads, COLLECT_SILENT_WARN_MS, STALE_COLLECT_MS } from './worker.js';
-import { serverCollects } from './adlibCollector.js';
+import { serverCollects, teamWorkspaceIds } from './adlibCollector.js';
 import { workerInfo } from './worker-state.js';
 import { startOfToday } from './util.js';
 
@@ -23,10 +23,12 @@ export async function engineHealth(s, viewerWs = null) {
   const pool = proxyPool(s);
   const onServer = serverReads(s, pool);
   const onServerCollect = serverCollects(s);
+  // the team's own searches only: a customer's search runs in that customer's Chrome and they see its warnings
+  const team = { workspaceId: { $in: await teamWorkspaceIds() } };
   const [worker, collecting, queuedJobs, pending, forChrome, visits, recentErrors, ipStates] = await Promise.all([
     workerInfo(viewerWs),
-    col('jobs').find({ phase: 'collecting' }).project({ keyword: 1, lastActivity: 1, adsSeen: 1, maxAds: 1, pageIds: 1, collector: 1 }).toArray(),
-    col('jobs').countDocuments({ phase: 'queued' }),
+    col('jobs').find({ phase: 'collecting', ...team }).project({ keyword: 1, lastActivity: 1, adsSeen: 1, maxAds: 1, pageIds: 1, collector: 1 }).toArray(),
+    col('jobs').countDocuments({ phase: 'queued', ...team }),
     col('pages').countDocuments({ scrapeStatus: 'pending' }),
     col('pages').countDocuments({ scrapeStatus: 'pending', needsBrowser: true }),
     col('pages').countDocuments({ lastAttemptAt: { $gte: startOfToday() } }),

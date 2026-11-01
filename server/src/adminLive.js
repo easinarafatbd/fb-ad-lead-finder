@@ -8,8 +8,8 @@ import { col, httpError } from './db.js';
 import { getSettings } from './settings.js';
 import { oid, projectStats } from './projects.js';
 import { LEAD_HEADERS, buildFilter, leadRow, leadsCursor } from './leads.js';
-import { serverReaderNow } from './serverReader.js';
-import { serverCollectorActiveCount, serverCollectorLanes, serverCollects } from './adlibCollector.js';
+import { serverCollectorLanes, serverCollects } from './adlibCollector.js';
+import { engineLive } from './engineLive.js';
 import { pcName } from './pcs.js';
 import { accountOf } from './billing.js';
 
@@ -67,11 +67,13 @@ export async function liveActivity() {
   const readOf = new Map(readRecent.map((x) => [String(x._id), x.n]));
 
   const accounts = [];
-  for (const id of ids) {
+  // every account's balance at once (one by one was slow with many active customers)
+  const [accs, live] = await Promise.all([Promise.all(ids.map((id) => accountOf(id))), engineLive()]);
+  for (const [n, id] of ids.entries()) {
     const key = String(id);
     const mine = jobs.filter((j) => String(j.workspaceId) === key);
     const owner = ownerOf.get(key);
-    const acc = await accountOf(id);
+    const acc = accs[n];
     const jobDTO = (j) => {
       const c = counts.get(String(j._id)) || {};
       const ads = j.adsSeen || 0;
@@ -114,11 +116,11 @@ export async function liveActivity() {
     at: new Date(),
     engine: {
       running: s.running, pausedReason: s.pausedReason || '', cooldownUntil: s.cooldownUntil && new Date(s.cooldownUntil) > new Date() ? s.cooldownUntil : null,
-      readingNow: serverReaderNow(), pagesLastMin: minute, pagesLast5min: five,
+      readingNow: live.readerNow, pagesLastMin: minute, pagesLast5min: five,
       queue: await col('pages').countDocuments({ scrapeStatus: 'pending' }),
       computersOnline: pcs.length,
       serverCollector: serverCollects(s),
-      serverCollectingNow: serverCollectorActiveCount(),
+      serverCollectingNow: live.collectingNow,
       serverCollectorLanes: serverCollectorLanes(),
     },
     accounts,

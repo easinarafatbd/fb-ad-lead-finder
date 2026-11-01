@@ -16,7 +16,10 @@ export function connect() {
 }
 
 async function open() {
-  client = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 15000, maxPoolSize: 20 });
+  // with hundreds of customers at once, 20 connections made every request wait in line for the database;
+  // several processes (index.js WEB_PROCESSES) take 50 each, one process alone 100
+  const pool = Math.max(10, Number(process.env.MONGO_POOL) || (Number(process.env.WEB_PROCESSES) >= 2 ? 50 : 100));
+  client = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 15000, maxPoolSize: pool });
   await client.connect();
   db = client.db(process.env.DB_NAME || 'fb_ad_leads');
   await Promise.all([
@@ -43,6 +46,10 @@ async function open() {
     db.collection('leads').createIndex({ workspaceId: 1, jobIds: 1 }),
     db.collection('leads').createIndex({ pageId: 1 }),
     db.collection('jobs').createIndex({ phase: 1, createdAt: 1 }),
+    // asked on every extension check-in (worker.js next-collect): without these each one read the whole jobs table
+    db.collection('jobs').createIndex({ collector: 1, collectedAt: -1 }),
+    db.collection('jobs').createIndex({ collector: 1, stoppedAt: -1 }),
+    db.collection('jobs').createIndex({ workspaceId: 1, phase: 1, createdAt: 1 }),
     db.collection('pushsubs').createIndex({ endpoint: 1 }, { unique: true }),
     // billing
     db.collection('ledger').createIndex({ workspaceId: 1, at: -1 }),
@@ -70,6 +77,7 @@ async function open() {
     db.collection('extokens').createIndex({ userId: 1 }),
     db.collection('users').createIndex({ phone: 1 }, { sparse: true }),
     db.collection('authtokens').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    db.collection('authfails').createIndex({ until: 1 }, { expireAfterSeconds: 0 }),
     db.collection('pcs').createIndex({ workspaceId: 1, lastSeen: -1 }),
     db.collection('inbox').createIndex({ workspaceId: 1, at: -1 }),
     db.collection('inbox').createIndex({ to: 1, at: -1 }),

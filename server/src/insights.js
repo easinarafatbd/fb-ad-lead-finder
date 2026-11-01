@@ -115,9 +115,17 @@ export async function annotateAds(adIds) {
 /** A page's insights from all its ads: the hook of its longest-running ad, its offers, its price range. */
 export async function refreshPageInsights(pageIds) {
   const ids = [...new Set((pageIds || []).map(String))];
-  for (const pageId of ids) {
-    const ads = await col('ads').find({ pageId, ins: { $exists: true } }).project({ startDate: 1, ins: 1 }).toArray();
-    if (!ads.length) continue;
+  if (!ids.length) return;
+  // all the pages' ads in one read, the updates in one call each
+  const all = await col('ads').find({ pageId: { $in: ids }, ins: { $exists: true } }).project({ pageId: 1, startDate: 1, ins: 1 }).toArray();
+  const byPage = new Map();
+  for (const a of all) {
+    if (!byPage.has(a.pageId)) byPage.set(a.pageId, []);
+    byPage.get(a.pageId).push(a);
+  }
+  const pageOps = [];
+  const leadOps = [];
+  for (const [pageId, ads] of byPage) {
     const withHook = ads.filter((a) => a.ins.hook);
     // the longest-running ad = the earliest start — an advertiser keeps paying only for an ad that works
     const best = withHook.sort((a, b) => String(a.startDate || '9').localeCompare(String(b.startDate || '9')))[0];
@@ -130,9 +138,10 @@ export async function refreshPageInsights(pageIds) {
       priceMin: prices[0] ?? null,
       priceMax: prices[prices.length - 1] ?? null,
     };
-    await col('pages').updateOne({ pageId }, { $set: { ins } });
-    await col('leads').updateMany({ pageId }, { $set: { ins } });
+    pageOps.push({ updateOne: { filter: { pageId }, update: { $set: { ins } } } });
+    leadOps.push({ updateMany: { filter: { pageId }, update: { $set: { ins } } } });
   }
+  if (pageOps.length) await Promise.all([col('pages').bulkWrite(pageOps, { ordered: false }), col('leads').bulkWrite(leadOps, { ordered: false })]);
 }
 
 /** The one entry point from the engine: never throws, does nothing when switched off. */
