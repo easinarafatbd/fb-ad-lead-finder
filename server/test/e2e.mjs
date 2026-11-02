@@ -132,6 +132,13 @@ try {
   ok(kRow && kRow.newPages === 0 && kRow.readSec === null && near(kRow.totalSec, 5 * 60) && kRow.running, 'a page read before the search started adds no time: Total 5 min, not 3 h');
   await col('jobs').deleteOne({ _id: known.insertedId });
   await col('pages').deleteOne({ pageId: P(7) });
+  // an older search whose start time was reset by a retry (2 min ago), though its page was read 25 min ago
+  const reset = await col('jobs').insertOne({ workspaceId: B.workspaceId, keyword: `e2e reset ${tag}`, country: 'BD', pageIds: [P(6), P(5)], phase: 'collected', createdAt: ago(30), startedAt: ago(2), collectedAt: ago(1), captured: 4 });
+  await col('pages').insertOne({ pageId: P(6), pageName: 'Reset shop', lastAttemptAt: ago(25), scrapeStatus: 'done', phones: ['+8801700000006'] });
+  const rRow = (await req('GET', '/api/stats/today?who=customers', { cookie: a.cookie })).json.keywords.find((k) => k.keyword === `e2e reset ${tag}`);
+  ok(rRow && near(rRow.totalSec, 24 * 60) && rRow.newPages === 1 && rRow.found === 2, 'a reset start time is taken back to its first page read: Total 24 min (25 min ago → ads done 1 min ago), not 1 min; 2 pages found, 1 read new');
+  await col('jobs').deleteOne({ _id: reset.insertedId });
+  await col('pages').deleteOne({ pageId: P(6) });
   ok(!(await req('GET', '/api/stats/today', { cookie: b.cookie })).json.sides, 'a customer sees only their own pages (no team/customer split)');
   await col('pages').deleteMany({ pageId: { $in: [P(8), P(9)] } });
   await col('jobs').deleteMany({ _id: { $in: Object.values(statJobs.insertedIds) } });

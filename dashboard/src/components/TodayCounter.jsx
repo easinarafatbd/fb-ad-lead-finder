@@ -128,7 +128,7 @@ export default function TodayCounter({ stats, onNavigate }) {
               )}
               <div className="flex justify-between px-1.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                 <span>{admin && who === 'customers' ? 'Keyword · account' : 'Keyword'}</span>
-                <span>Pages · contacts</span>
+                <span>{admin ? 'Read today · contacts' : 'Pages · contacts'}</span>
               </div>
               {!data ? (
                 <p className="px-1.5 py-2 text-xs text-slate-400">Loading…</p>
@@ -164,6 +164,11 @@ export default function TodayCounter({ stats, onNavigate }) {
                           </span>
                         </div>
                         {k.account && <div className="mt-0.5 truncate text-[10px] text-slate-400">{k.account}</div>}
+                        {k.found != null && (
+                          <div className="mt-0.5 text-[10px] tabular-nums text-slate-400">
+                            {formatNumber(k.found)} pages found · {formatNumber(k.newPages ?? 0)} read new for it
+                          </div>
+                        )}
                         {k.waiting && k.totalSec == null && <div className="mt-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">Waiting to start</div>}
                         {k.totalSec != null && (
                           <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[10px] tabular-nums text-slate-400">
@@ -172,11 +177,7 @@ export default function TodayCounter({ stats, onNavigate }) {
                               Total {duration(k.totalSec)}
                             </span>
                             {k.collectSec != null && <span>· Ad Library {duration(k.collectSec)}</span>}
-                            {k.readSec != null && (
-                              <span>
-                                · Reading {duration(k.readSec)} ({formatNumber(k.newPages)} new)
-                              </span>
-                            )}
+                            {k.readSec != null && <span>· Reading {duration(k.readSec)}</span>}
                           </div>
                         )}
                         <div className="mt-0.5 h-1 overflow-hidden rounded-full bg-slate-200/70 dark:bg-white/10">

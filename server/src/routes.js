@@ -183,7 +183,11 @@ r.get('/stats/today', ah(async (req) => {
       const starts = all.map((j) => t(j.startedAt || (j.phase !== 'queued' ? j.createdAt : null))).filter(Boolean);
       const latest = Math.max(...all.map((j) => t(j.startedAt || j.createdAt) || 0));
       const ends = all.map((j) => t(j.collectedAt || j.stoppedAt) ?? (j.phase === 'collecting' ? now : null)).filter(Boolean);
-      const start = starts.length ? Math.min(...starts) : null;
+      // An older search's start time could be reset when it went back to the queue (a retry, a restart). Its
+      // own pages being read after it was created, but before that start, show it really ran from then.
+      const created = Math.min(...all.map((j) => t(j.createdAt) || Infinity));
+      const earlyRead = readTimes.filter((r) => r >= created);
+      const start = starts.length ? Math.min(...starts, ...earlyRead) : null;
       const collectEnd = ends.length ? Math.max(...ends) : null;
       const own = start ? readTimes.filter((r) => r >= start) : [];
       const firstRead = own.length ? Math.min(...own) : null;
@@ -195,6 +199,7 @@ r.get('/stats/today', ah(async (req) => {
         ...x,
         account: who === 'customers' ? names.get(String(workspaceId)) || '—' : undefined,
         searches: all.length,
+        found: new Set(all.flatMap((j) => j.pageIds || [])).size, // pages the search found (most already known)
         running: collecting || reading,
         waiting,
         latest,
