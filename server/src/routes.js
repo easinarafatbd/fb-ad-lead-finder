@@ -20,7 +20,7 @@ import { listInbox, markRead, unreadCount } from './inbox.js';
 import { getSmtp, parseRecipients, prefsOf, saveSmtp, sendTest, smtpPublic, smtpReady, vapidKeys } from './notify.js';
 import { MIN_COLLECT_VERSION, canCollect, serverReads } from './worker.js';
 import { engineLive } from './engineLive.js';
-import { END_REASONS, kickAdlibCollector, serverCollectsFor } from './adlibCollector.js';
+import { END_REASONS, kickAdlibCollector, serverCollectsFor, teamWorkspaceIds } from './adlibCollector.js';
 import { engineHealth } from './health.js';
 import { adLibraryUrl, cleanAdFilters, cleanEmails, startOfToday, uniq, uniqPhones } from './util.js';
 
@@ -109,36 +109,81 @@ r.get('/stats/today', ah(async (req) => {
       other: null,
     };
   }
-  const pages = await col('pages')
-    .find({ lastAttemptAt: { $gte: today } })
-    .project({ pageId: 1, scrapeStatus: 1, phones: 1, emails: 1, whatsapp: 1 })
-    .toArray();
-  const jobs = await col('jobs')
-    .find({ createdAt: { $gte: new Date(today.getTime() - 14 * 86400e3) }, ...(isAdmin(req) ? {} : { workspaceId: req.ws }) })
-    .sort({ createdAt: 1 })
-    .project({ keyword: 1, country: 1, pageIds: 1, workspaceId: 1, projectId: 1 })
-    .toArray();
+  // the admin: split into the team's searches (plan "internal") and the customers', one side at a time (?who=)
+  const who = req.query.who === 'customers' ? 'customers' : 'team';
+  const [pages, jobs, team] = await Promise.all([
+    col('pages')
+      .find({ lastAttemptAt: { $gte: today } })
+      .project({ pageId: 1, scrapeStatus: 1, phones: 1, emails: 1, whatsapp: 1, lastAttemptAt: 1 })
+      .toArray(),
+    col('jobs')
+      .find({ createdAt: { $gte: new Date(today.getTime() - 14 * 86400e3) } })
+      .sort({ createdAt: 1 })
+      .project({ keyword: 1, country: 1, pageIds: 1, workspaceId: 1, projectId: 1, phase: 1, createdAt: 1, startedAt: 1, collectedAt: 1, stoppedAt: 1, captured: 1, adsSeen: 1 })
+      .toArray(),
+    teamWorkspaceIds(),
+  ]);
+  const teamSet = new Set(team.map(String));
+  const sideOf = (j) => (teamSet.has(String(j.workspaceId)) ? 'team' : 'customers');
   const owner = new Map(); // pageId → job (the newest one wins)
   for (const j of jobs) for (const p of j.pageIds || []) owner.set(p, j);
+  const sides = { team: { pages: 0, contacts: 0 }, customers: { pages: 0, contacts: 0 } };
   const rows = new Map();
   const other = { pages: 0, contacts: 0 };
   for (const p of pages) {
     const has = (p.phones?.length || p.emails?.length || p.whatsapp?.length) ? 1 : 0;
     const j = owner.get(p.pageId);
+    // a page no recent search owns: counted with the team (the admin's own older searches, mostly)
+    const side = j ? sideOf(j) : 'team';
+    sides[side].pages++;
+    sides[side].contacts += has;
+    if (side !== who) continue;
     if (!j) {
       other.pages++;
       other.contacts += has;
       continue;
     }
-    const key = `${j.keyword.trim().toLowerCase()}|${j.country}`;
-    if (!rows.has(key)) rows.set(key, { keyword: j.keyword.trim(), country: j.country, projectId: j.projectId ? String(j.projectId) : null, pages: 0, contacts: 0, failed: 0 });
+    // a customer's keyword is kept apart per account; the team's keywords are added up across the team
+    const key = `${who === 'customers' ? String(j.workspaceId) : ''}|${j.keyword.trim().toLowerCase()}|${j.country}`;
+    if (!rows.has(key)) rows.set(key, { keyword: j.keyword.trim(), country: j.country, projectId: j.projectId ? String(j.projectId) : null, workspaceId: j.workspaceId, job: j, pages: 0, contacts: 0, failed: 0, firstRead: null, lastRead: null });
     const r2 = rows.get(key);
+    if (j.createdAt > r2.job.createdAt) r2.job = j;
     r2.pages++;
     r2.contacts += has;
     if (p.scrapeStatus === 'failed') r2.failed++;
+    const at = p.lastAttemptAt;
+    if (at && (!r2.firstRead || at < r2.firstRead)) r2.firstRead = at;
+    if (at && (!r2.lastRead || at > r2.lastRead)) r2.lastRead = at;
   }
-  const list = [...rows.values()].sort((a, b) => b.pages - a.pages);
-  return { total: pages.length, keywords: list, other: other.pages ? other : null };
+  const names = new Map();
+  if (who === 'customers') {
+    const ids = [...new Set([...rows.values()].map((x) => String(x.workspaceId)))].map(oid).filter(Boolean);
+    for (const w of await col('workspaces').find({ _id: { $in: ids } }).project({ name: 1 }).toArray()) names.set(String(w._id), w.name);
+  }
+  const now = Date.now();
+  const sec = (a, b) => (a && b ? Math.max(0, Math.round((new Date(b) - new Date(a)) / 1000)) : null);
+  const list = [...rows.values()]
+    .sort((a, b) => b.pages - a.pages)
+    .map(({ job: j, workspaceId, firstRead, lastRead, ...x }) => {
+      // how long the search took: collecting the ads (Ad Library), reading its pages (today), and start → last page
+      const collecting = j.phase === 'collecting' || j.phase === 'queued';
+      const collectEnd = j.collectedAt || j.stoppedAt || (j.phase === 'collecting' ? new Date(now) : null);
+      const reading = !!lastRead && now - new Date(lastRead).getTime() < 3 * 60e3;
+      const start = j.startedAt || j.createdAt;
+      const end = Math.max(collectEnd ? new Date(collectEnd).getTime() : 0, lastRead ? new Date(lastRead).getTime() : 0, reading || collecting ? now : 0);
+      return {
+        ...x,
+        account: who === 'customers' ? names.get(String(workspaceId)) || '—' : undefined,
+        phase: j.phase,
+        running: collecting || reading,
+        startedAt: start || null,
+        ads: j.captured ?? j.adsSeen ?? null,
+        collectSec: sec(j.startedAt, collectEnd),
+        readSec: sec(firstRead, reading ? new Date(now) : lastRead),
+        totalSec: start && end ? sec(start, new Date(end)) : null,
+      };
+    });
+  return { who, sides, total: sides[who].pages, keywords: list, other: other.pages ? other : null };
 }));
 
 // The big totals (all leads, with email, with phone, contacted) read every lead of the account. The dashboard

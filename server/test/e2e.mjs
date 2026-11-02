@@ -96,6 +96,24 @@ try {
   ok((await req('POST', '/api/jobs', { cookie: b.cookie, body: { keywords: 'x3', country: 'BD' } })).status === 429, 'deleting a search does not reset the daily limit');
   ok((await req('GET', '/api/jobs', { cookie: a.cookie })).json.every((j) => !j.keyword.startsWith('e2e b')), "admin's search list doesn't show the member's search");
 
+  // ---------- "Pages read today": the admin sees the team's and the customers' pages apart, with the time taken ----------
+  const aPlan = (await col('workspaces').findOne({ _id: A.workspaceId }))?.plan;
+  await col('workspaces').updateOne({ _id: A.workspaceId }, { $set: { plan: 'internal' } });
+  const startedAt = new Date(Date.now() - 30 * 60e3);
+  const statJob = await col('jobs').insertOne({ workspaceId: B.workspaceId, keyword: `e2e stat ${tag}`, country: 'BD', pageIds: [P(9)], phase: 'collected', createdAt: startedAt, startedAt, collectedAt: new Date(startedAt.getTime() + 5 * 60e3), captured: 7 });
+  await col('pages').insertOne({ pageId: P(9), pageName: 'Cust shop', lastAttemptAt: new Date(Date.now() - 10 * 60e3), scrapeStatus: 'done', phones: ['+8801700000009'] });
+  const teamT = (await req('GET', '/api/stats/today?who=team', { cookie: a.cookie })).json;
+  const custT = (await req('GET', '/api/stats/today?who=customers', { cookie: a.cookie })).json;
+  ok(teamT.who === 'team' && custT.who === 'customers', 'stats/today: the admin picks team or customers');
+  ok(custT.sides.customers.pages >= 1 && teamT.keywords.every((k) => k.keyword !== `e2e stat ${tag}`), "the customer's pages are not in the team's list");
+  const cRow = custT.keywords.find((k) => k.keyword === `e2e stat ${tag}`);
+  ok(cRow && cRow.pages === 1 && cRow.contacts === 1 && cRow.account && cRow.account !== '—', "the customers' list shows the keyword with its account");
+  ok(cRow && cRow.collectSec === 300 && cRow.totalSec >= 1190 && cRow.totalSec <= 1210 && cRow.ads === 7 && !cRow.running, 'time taken: ads in 5 min, start → last page 20 min');
+  ok(!(await req('GET', '/api/stats/today', { cookie: b.cookie })).json.sides, 'a customer sees only their own pages (no team/customer split)');
+  await col('pages').deleteOne({ pageId: P(9) });
+  await col('jobs').deleteOne({ _id: statJob.insertedId });
+  await col('workspaces').updateOne({ _id: A.workspaceId }, aPlan === undefined ? { $unset: { plan: '' } } : { $set: { plan: aPlan } });
+
   // ---------- worker ----------
   ok((await req('GET', '/api/worker/status')).status === 401, 'worker API without key → 401');
   // move other queued jobs out of the way is not needed: oldest first; ours may not be first on a busy server
