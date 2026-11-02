@@ -52,9 +52,10 @@ const isTemplate = (s) => /\{\{[^}]+\}\}/.test(s);
 
 /** Build the proxy list for Ad Library collection: Rotating Residential first, then Static IPs. */
 export function adlibProxyPool(s) {
-  if (!s) return [];
-  const resi = proxyLines(s.resiList).map(parseProxyLine).filter(Boolean).map((p) => ({ ...p, group: 'rotating', id: `${p.host}:${p.port}:${p.user}` }));
-  const stat = proxyLines(s.proxyList).map(parseProxyLine).filter(Boolean).map((p) => ({ ...p, group: 'static', id: `${p.host}:${p.port}:${p.user}` }));
+  if (!s || !s.proxyEnabled) return [];
+  // the same on/off switches as page reading (Settings → Proxy): a group that is off is never used
+  const resi = !s.resiOn ? [] : proxyLines(s.resiList).map(parseProxyLine).filter(Boolean).map((p) => ({ ...p, group: 'rotating', id: `${p.host}:${p.port}:${p.user}` }));
+  const stat = s.proxyStaticOn === false ? [] : proxyLines(s.proxyList).map(parseProxyLine).filter(Boolean).map((p) => ({ ...p, group: 'static', id: `${p.host}:${p.port}:${p.user}` }));
   // Always prefer rotating residential proxies for Ad Library (they don't get datacenter rate-limits),
   // followed by static proxies as fallback.
   return [...resi, ...stat];

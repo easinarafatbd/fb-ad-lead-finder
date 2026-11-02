@@ -814,7 +814,7 @@ test("Server collector on: the team's searches run on the server (no tab, no ext
   const { default: workerRoutes } = await import('../src/worker.js');
   const { createExtensionKey, requireWorker } = await import('../src/auth.js');
   const AC = await import('../src/adlibCollector.js');
-  await settings({ serverCollector: true, resiList: 'resi.test:80:u:p' });
+  await settings({ serverCollector: true, resiOn: true, resiList: 'resi.test:80:u:p' });
   assert.ok(AC.serverCollects(await getSettings()), 'the server collector is on');
   const a = await customer(50);
   const b = await customer(50);
@@ -858,7 +858,13 @@ test("Server collector on: the team's searches run on the server (no tab, no ext
 
 test("Server searches run side by side: one account's long searches never make another team account wait", async () => {
   const AC = await import('../src/adlibCollector.js');
-  await settings({ serverCollector: true, resiList: Array.from({ length: 120 }, (_, i) => `resi${i}.test:80:u:p`).join('\n') });
+  const resi = Array.from({ length: 120 }, (_, i) => `resi${i}.test:80:u:p`).join('\n');
+  // Rotating switched off in Settings (its data ran out) → the search collector must not use those lines either
+  await settings({ serverCollector: true, resiOn: false, resiList: resi, proxyList: 'static.test:80:u:p' });
+  assert.deepEqual(AC.adlibProxyPool(await getSettings()).map((p) => p.group), ['static'], 'Rotating off → only the static IPs');
+  await settings({ serverCollector: true, resiOn: true, proxyStaticOn: false, resiList: resi });
+  assert.ok(AC.adlibProxyPool(await getSettings()).every((p) => p.group === 'rotating'), 'Static off → only the rotating lines');
+  await settings({ serverCollector: true, resiOn: true, proxyStaticOn: true, proxyList: '', resiList: resi });
   assert.equal(AC.lanesFor(await getSettings()), 20, '120 proxy lines → 20 searches at the same time');
   const boss = (await col('workspaces').insertOne({ name: 'boss', plan: 'internal', credits: 0 })).insertedId;
   const shibli = (await col('workspaces').insertOne({ name: 'shibli', plan: 'internal', credits: 0 })).insertedId;
