@@ -565,7 +565,8 @@ r.post('/jobs/:id/requeue', ah(async (req) => {
     { _id: j._id },
     {
       $set: { phase: 'queued', createdAt: new Date(), adsSeen: 0, versionsSeen: 0 },
-      $unset: { collectedAt: '', stoppedAt: '', note: '', notifiedAt: '', collectCursor: '', totalResults: '', pagesFetched: '', endReason: '', repeatPages: '' },
+      // searched again from the start → its time starts again too
+      $unset: { startedAt: '', collectedAt: '', stoppedAt: '', note: '', notifiedAt: '', collectCursor: '', totalResults: '', pagesFetched: '', endReason: '', repeatPages: '' },
     },
   );
   kickAdlibCollector().catch(() => {});

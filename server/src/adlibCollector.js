@@ -757,7 +757,8 @@ export async function claimServerJob() {
     const full = running.filter((r) => r.n > tier).map((r) => r._id);
     const job = await col('jobs').findOneAndUpdate(
       { phase: 'queued', workspaceId: { $in: team, ...(full.length ? { $nin: full } : {}) } },
-      { $set: { phase: 'collecting', startedAt: now, lastActivity: now, collector: 'server', stuckNote: '' } },
+      // a search that went back to the queue (server restart, a retry) keeps its first start: its time counts from there
+      [{ $set: { phase: 'collecting', startedAt: { $ifNull: ['$startedAt', now] }, lastActivity: now, collector: 'server', stuckNote: '' } }],
       { sort: { createdAt: 1 }, returnDocument: 'after' },
     );
     if (job) return job;

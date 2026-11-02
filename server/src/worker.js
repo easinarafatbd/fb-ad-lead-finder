@@ -178,7 +178,8 @@ r.get('/next-collect', ah(async (req) => {
   if (req.pcId) await noteWait(req.pcId, null, null); // free to start: no wait to show
   const j = await col('jobs').findOneAndUpdate(
     { phase: 'queued', ...scope },
-    { $set: { phase: 'collecting', startedAt: now, lastActivity: now, collector: req.pcId || null } },
+    // back in the queue after a restart → it keeps its first start time
+    [{ $set: { phase: 'collecting', startedAt: { $ifNull: ['$startedAt', now] }, lastActivity: now, collector: req.pcId || null } }],
     { sort: { createdAt: 1 }, returnDocument: 'after' },
   );
   if (!j) return { job: null, reason: 'no-jobs' };

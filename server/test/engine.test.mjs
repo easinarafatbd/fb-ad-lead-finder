@@ -880,6 +880,19 @@ test("Server searches run side by side: one account's long searches never make a
   // one of the boss's ends → the boss's next one may start
   await col('jobs').updateOne({ keyword: 'boss-1' }, { $set: { phase: 'collected' } });
   assert.equal((await AC.claimServerJob()).keyword, 'boss-4');
+  assert.ok((await col('jobs').findOne({ keyword: 'boss-4' })).startedAt, 'a new search gets its start time when it starts');
+
+  // a server restart puts a running search back in the queue; started again, it keeps its FIRST start time
+  const first = new Date(Date.now() - 8 * 60e3);
+  await col('jobs').updateOne({ keyword: 'Kids Winter Collection' }, { $set: { startedAt: first } });
+  await col('jobs').updateMany({ phase: 'collecting' }, { $set: { collector: 'server' } });
+  assert.ok((await AC.resetServerCollects()) >= 1);
+  const again = [];
+  for (let i = 0; i < 6; i++) again.push((await AC.claimServerJob())?.keyword);
+  assert.ok(again.includes('Kids Winter Collection'));
+  const kids = await col('jobs').findOne({ keyword: 'Kids Winter Collection' });
+  assert.equal(kids.phase, 'collecting');
+  assert.equal(kids.startedAt.getTime(), first.getTime(), 'the time counts from the first start (8 min ago), not from the restart');
 });
 
 test('Sign-up: name, country, valid phone; nothing opens until the 6-digit email code is entered', async () => {
