@@ -99,19 +99,30 @@ try {
   // ---------- "Pages read today": the admin sees the team's and the customers' pages apart, with the time taken ----------
   const aPlan = (await col('workspaces').findOne({ _id: A.workspaceId }))?.plan;
   await col('workspaces').updateOne({ _id: A.workspaceId }, { $set: { plan: 'internal' } });
-  const startedAt = new Date(Date.now() - 30 * 60e3);
-  const statJob = await col('jobs').insertOne({ workspaceId: B.workspaceId, keyword: `e2e stat ${tag}`, country: 'BD', pageIds: [P(9)], phase: 'collected', createdAt: startedAt, startedAt, collectedAt: new Date(startedAt.getTime() + 5 * 60e3), captured: 7 });
-  await col('pages').insertOne({ pageId: P(9), pageName: 'Cust shop', lastAttemptAt: new Date(Date.now() - 10 * 60e3), scrapeStatus: 'done', phones: ['+8801700000009'] });
+  // the same keyword searched twice: 50 min ago (ads until 45 min ago, its page read 40 min ago) and
+  // 20 min ago (ads until 15 min ago, its page read 10 min ago)
+  const ago = (m) => new Date(Date.now() - m * 60e3);
+  const statJobs = await col('jobs').insertMany([
+    { workspaceId: B.workspaceId, keyword: `e2e stat ${tag}`, country: 'BD', pageIds: [P(8)], phase: 'collected', createdAt: ago(50), startedAt: ago(50), collectedAt: ago(45), captured: 5 },
+    { workspaceId: B.workspaceId, keyword: `e2e stat ${tag}`, country: 'BD', pageIds: [P(9)], phase: 'collected', createdAt: ago(20), startedAt: ago(20), collectedAt: ago(15), captured: 7 },
+  ]);
+  await col('pages').insertMany([
+    { pageId: P(8), pageName: 'Cust shop 8', lastAttemptAt: ago(40), scrapeStatus: 'done', emails: [] },
+    { pageId: P(9), pageName: 'Cust shop 9', lastAttemptAt: ago(10), scrapeStatus: 'done', phones: ['+8801700000009'] },
+  ]);
   const teamT = (await req('GET', '/api/stats/today?who=team', { cookie: a.cookie })).json;
   const custT = (await req('GET', '/api/stats/today?who=customers', { cookie: a.cookie })).json;
   ok(teamT.who === 'team' && custT.who === 'customers', 'stats/today: the admin picks team or customers');
   ok(custT.sides.customers.pages >= 1 && teamT.keywords.every((k) => k.keyword !== `e2e stat ${tag}`), "the customer's pages are not in the team's list");
   const cRow = custT.keywords.find((k) => k.keyword === `e2e stat ${tag}`);
-  ok(cRow && cRow.pages === 1 && cRow.contacts === 1 && cRow.account && cRow.account !== '—', "the customers' list shows the keyword with its account");
-  ok(cRow && cRow.collectSec === 300 && cRow.totalSec >= 1190 && cRow.totalSec <= 1210 && cRow.ads === 7 && !cRow.running, 'time taken: ads in 5 min, start → last page 20 min');
+  ok(cRow && cRow.pages === 2 && cRow.contacts === 1 && cRow.account && cRow.account !== '—', "the customers' list shows the keyword with its account");
+  const near = (v, s) => v != null && Math.abs(v - s) <= 10;
+  ok(cRow && cRow.searches === 2 && cRow.ads === 12 && !cRow.running, 'both searches of the keyword count (12 ads)');
+  ok(cRow && near(cRow.collectSec, 35 * 60) && near(cRow.readSec, 30 * 60) && near(cRow.totalSec, 40 * 60), 'time: Ad Library 35 min, Reading 30 min, Total 40 min (first start → last page)');
+  ok(cRow && cRow.totalSec >= cRow.readSec && cRow.totalSec >= cRow.collectSec, 'Total is never shorter than either part');
   ok(!(await req('GET', '/api/stats/today', { cookie: b.cookie })).json.sides, 'a customer sees only their own pages (no team/customer split)');
-  await col('pages').deleteOne({ pageId: P(9) });
-  await col('jobs').deleteOne({ _id: statJob.insertedId });
+  await col('pages').deleteMany({ pageId: { $in: [P(8), P(9)] } });
+  await col('jobs').deleteMany({ _id: { $in: Object.values(statJobs.insertedIds) } });
   await col('workspaces').updateOne({ _id: A.workspaceId }, aPlan === undefined ? { $unset: { plan: '' } } : { $set: { plan: aPlan } });
 
   // ---------- worker ----------

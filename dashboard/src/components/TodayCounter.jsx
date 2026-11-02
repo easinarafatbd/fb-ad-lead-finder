@@ -145,7 +145,9 @@ export default function TodayCounter({ stats, onNavigate }) {
                         title={[
                           `${k.keyword}${k.country ? ` (${k.country})` : ''}${k.account ? ` — ${k.account}` : ''}`,
                           `${k.pages} pages read today, ${k.contacts} with a phone or email${k.failed ? `, ${k.failed} could not be read` : ''}`,
-                          k.totalSec != null && `Time: ${duration(k.totalSec)} in all${k.running ? ' so far' : ''} — ads collected in ${duration(k.collectSec)}${k.ads != null ? ` (${k.ads} ads)` : ''}, pages read in ${duration(k.readSec)}`,
+                          k.totalSec != null && `Total ${duration(k.totalSec)}${k.running ? ' so far' : ''}: from the search's start to its last page`,
+                          k.collectSec != null && `Ad Library ${duration(k.collectSec)}: collecting ${formatNumber(k.ads || 0)} ads${k.searches > 1 ? ` (${k.searches} searches of this keyword)` : ''}`,
+                          k.readSec != null && `Reading ${duration(k.readSec)}: first page read → last page read today`,
                         ]
                           .filter(Boolean)
                           .join('\n')}
@@ -160,16 +162,15 @@ export default function TodayCounter({ stats, onNavigate }) {
                             <span className="text-emerald-600 dark:text-emerald-400"> · {formatNumber(k.contacts)}</span>
                           </span>
                         </div>
-                        {(k.account || k.totalSec != null) && (
-                          <div className="mt-0.5 flex items-center justify-between gap-2 text-[10px] text-slate-400">
-                            <span className="min-w-0 truncate">{k.account || ''}</span>
-                            {k.totalSec != null && (
-                              <span className={cn('flex shrink-0 items-center gap-0.5 tabular-nums', k.running && 'text-emerald-600 dark:text-emerald-400')}>
-                                <Clock className="h-2.5 w-2.5" aria-hidden="true" />
-                                {duration(k.totalSec)}
-                                <span className="text-slate-400"> · ads {duration(k.collectSec)} · pages {duration(k.readSec)}</span>
-                              </span>
-                            )}
+                        {k.account && <div className="mt-0.5 truncate text-[10px] text-slate-400">{k.account}</div>}
+                        {k.totalSec != null && (
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[10px] tabular-nums text-slate-400">
+                            <span className={cn('flex items-center gap-0.5 font-semibold text-slate-500 dark:text-slate-300', k.running && 'text-emerald-600 dark:text-emerald-400')}>
+                              <Clock className="h-2.5 w-2.5" aria-hidden="true" />
+                              Total {duration(k.totalSec)}
+                            </span>
+                            {k.collectSec != null && <span>· Ad Library {duration(k.collectSec)}</span>}
+                            {k.readSec != null && <span>· Reading {duration(k.readSec)}</span>}
                           </div>
                         )}
                         <div className="mt-0.5 h-1 overflow-hidden rounded-full bg-slate-200/70 dark:bg-white/10">
@@ -204,7 +205,7 @@ export default function TodayCounter({ stats, onNavigate }) {
                 {admin && (
                   <>
                     {' '}
-                    · <Clock className="inline h-2.5 w-2.5 align-[-1px]" aria-hidden="true" /> start → last page
+                    · <Clock className="inline h-2.5 w-2.5 align-[-1px]" aria-hidden="true" /> Total = start → last page
                   </>
                 )}
               </p>
