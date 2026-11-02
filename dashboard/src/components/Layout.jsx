@@ -3,7 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import {
-  BadgeDollarSign, Coins, Megaphone, CreditCard, FolderOpen, Gauge, KeyRound, LayoutDashboard, Link2, LogOut, Radio, MailCheck, Menu, Moon, Pause, Play, Plus, Receipt, Search, ScrollText, Settings, Square, Sun, UserCog, Users, X, MessageSquareQuote,
+  BadgeDollarSign, ChevronLeft, Coins, Megaphone, CreditCard, FolderOpen, Gauge, KeyRound, LayoutDashboard, Link2, LogOut, Radio, MailCheck, Menu, Moon, Pause, Play, Plus, Receipt, Search, ScrollText, Settings, Square, Sun, UserCog, Users, X, MessageSquareQuote,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -114,22 +114,39 @@ function VerifyBanner() {
   );
 }
 
-function Sidebar({ open, onClose }) {
+/**
+ * The left menu. On a computer screen the arrow on its edge makes it slim (icons only) or wide again;
+ * `mini` only applies there — on a phone it is always the full slide-in menu.
+ */
+function Sidebar({ open, onClose, mini, onToggleMini }) {
   const navigate = useNavigate();
   const { stats } = useStats();
   const { me } = useAuth();
   const NAV = navFor(me?.user.role === 'admin');
+  const hideMini = mini && 'lg:hidden'; // text that the slim menu leaves out
   return (
     <aside
       className={cn(
-        'fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col border-r border-slate-200 bg-white shadow-lg transition-transform duration-300 dark:border-white/10 dark:bg-slate-900 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 lg:shadow-none',
+        'fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col border-r border-slate-200 bg-white shadow-lg transition-[transform,width] duration-300 dark:border-white/10 dark:bg-slate-900 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 lg:shadow-none',
         open ? 'translate-x-0' : '-translate-x-full',
+        mini && 'lg:w-[76px]',
       )}
     >
-      <div className="flex h-16 items-center justify-between border-b border-slate-100 px-5 dark:border-white/10">
-        <NavLink to="/dashboard" className="flex items-center gap-3" onClick={onClose}>
+      <button
+        type="button"
+        onClick={onToggleMini}
+        aria-label={mini ? 'Expand the menu' : 'Collapse the menu'}
+        aria-expanded={!mini}
+        title={mini ? 'Expand the menu' : 'Collapse the menu'}
+        className="absolute -right-3.5 top-[76px] z-10 hidden h-7 w-7 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-md transition hover:scale-110 hover:border-indigo-300 hover:text-indigo-600 dark:border-white/15 dark:bg-slate-800 dark:text-slate-300 dark:hover:text-indigo-300 lg:flex"
+      >
+        <ChevronLeft className={cn('h-4 w-4 transition-transform duration-300', mini && 'rotate-180')} aria-hidden="true" />
+      </button>
+
+      <div className={cn('flex h-16 items-center justify-between border-b border-slate-100 px-5 dark:border-white/10', mini && 'lg:justify-center lg:px-0')}>
+        <NavLink to="/dashboard" className="flex items-center gap-3" onClick={onClose} title={mini ? 'FB Lead Finder' : undefined}>
           <Logo />
-          <div className="leading-tight">
+          <div className={cn('leading-tight', hideMini)}>
             <div className="font-display text-[15px] font-extrabold tracking-tight">FB Lead Finder</div>
             <div className="text-[11px] font-medium text-slate-400">Meta Ad Library</div>
           </div>
@@ -139,32 +156,36 @@ function Sidebar({ open, onClose }) {
         </button>
       </div>
 
-      <div className="px-4 pt-4">
+      <div className={cn('px-4 pt-4', mini && 'lg:px-3')}>
         <button
           onClick={() => {
             navigate('/search?new=1');
             onClose();
           }}
+          title={mini ? 'New search' : undefined}
+          aria-label="New search"
           className="group relative flex h-11 w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 text-sm font-semibold text-white shadow-md shadow-indigo-600/30 transition-all hover:-translate-y-0.5 hover:shadow-lg active:scale-[0.98]"
         >
           <span aria-hidden="true" className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/25 to-transparent motion-safe:animate-shimmer" />
-          <Plus className="relative h-4 w-4" aria-hidden="true" />
-          <span className="relative">New search</span>
+          <Plus className={cn('relative h-4 w-4', mini && 'lg:h-5 lg:w-5')} aria-hidden="true" />
+          <span className={cn('relative', hideMini)}>New search</span>
         </button>
       </div>
 
-      <nav aria-label="Main" className="flex-1 space-y-5 overflow-y-auto px-3 py-5">
+      <nav aria-label="Main" className={cn('flex-1 space-y-5 overflow-y-auto overflow-x-hidden px-3 py-5', mini && 'lg:space-y-3')}>
         {NAV.map((group, gi) => (
           <div key={gi}>
-            {group.label && <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">{group.label}</p>}
+            {group.label && <p className={cn('px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500', hideMini)}>{group.label}</p>}
+            {group.label && mini && <div aria-hidden="true" className="mx-3 mb-2 hidden h-px bg-slate-100 dark:bg-white/10 lg:block" />}
             <ul className="space-y-0.5">
               {group.items.map((item) => (
                 <li key={item.to}>
-                  <NavLink to={item.to} end={item.end} onClick={onClose}>
+                  <NavLink to={item.to} end={item.end} onClick={onClose} title={mini ? item.label : undefined} aria-label={item.label}>
                     {({ isActive }) => (
                       <span
                         className={cn(
                           'relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors',
+                          mini && 'lg:justify-center lg:px-0',
                           isActive ? 'text-indigo-700 dark:text-indigo-300' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/5 dark:hover:text-slate-100',
                         )}
                       >
@@ -173,12 +194,15 @@ function Sidebar({ open, onClose }) {
                         )}
                         {isActive && <span aria-hidden="true" className="absolute bottom-2 left-0 top-2 w-[3px] rounded-full bg-gradient-to-b from-indigo-500 to-cyan-400" />}
                         <item.icon className={cn('relative h-[18px] w-[18px]', isActive ? 'text-indigo-600 dark:text-indigo-300' : 'text-slate-400')} aria-hidden="true" />
-                        <span className="relative">{item.label}</span>
-                        {item.to === '/leads' && stats?.pending > 0 && (
-                          <span className="relative ml-auto rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-700 dark:bg-amber-500/15 dark:text-amber-300" title="Pages in the queue">
-                            {stats.pending}
-                          </span>
-                        )}
+                        <span className={cn('relative whitespace-nowrap', hideMini)}>{item.label}</span>
+                        {item.to === '/leads' && stats?.pending > 0 &&
+                          (mini ? (
+                            <span className="absolute right-3 top-1.5 hidden h-2 w-2 rounded-full bg-amber-400 lg:block" title={`${stats.pending} pages in the queue`} />
+                          ) : (
+                            <span className="relative ml-auto rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-700 dark:bg-amber-500/15 dark:text-amber-300" title="Pages in the queue">
+                              {stats.pending}
+                            </span>
+                          ))}
                       </span>
                     )}
                   </NavLink>
@@ -189,7 +213,26 @@ function Sidebar({ open, onClose }) {
         ))}
       </nav>
 
-      {stats && <TodayCounter stats={stats} onNavigate={onClose} />}
+      {stats && (
+        <div className={cn(hideMini)}>
+          <TodayCounter stats={stats} onNavigate={onClose} />
+        </div>
+      )}
+      {stats && mini && (
+        <button
+          type="button"
+          onClick={onToggleMini}
+          title={`Pages read today: ${stats.workerVisitsToday}${stats.dailyLimit != null ? `/${stats.dailyLimit}` : ''} — click to open the menu`}
+          className="mx-3 mb-3 hidden flex-col items-center gap-1 rounded-xl bg-slate-50 py-2 text-[10px] font-bold tabular-nums text-slate-500 hover:bg-slate-100 dark:bg-white/5 dark:text-slate-300 lg:flex"
+        >
+          {stats.workerVisitsToday >= 1000 ? `${(stats.workerVisitsToday / 1000).toFixed(1)}k` : stats.workerVisitsToday}
+          {stats.dailyLimit != null && (
+            <span className="h-1 w-8 overflow-hidden rounded-full bg-slate-200 dark:bg-white/10">
+              <span className="block h-full rounded-full bg-gradient-to-r from-indigo-500 to-cyan-400" style={{ width: `${Math.min(100, (stats.workerVisitsToday / Math.max(1, stats.dailyLimit)) * 100)}%` }} />
+            </span>
+          )}
+        </button>
+      )}
     </aside>
   );
 }
@@ -438,6 +481,35 @@ export default function Layout() {
   const isAdmin = useAuth().me?.user.role === 'admin';
   const fullBleed = /\/s\//.test(location.pathname); // sheet view uses the whole width
 
+  // Slim menu: the user's own choice (remembered), but a project's sheet (its leads) folds it on its own
+  // for more room — the arrow still opens it there, and leaving the sheet brings back the user's choice.
+  const [miniPref, setMiniPref] = useState(() => {
+    try {
+      return localStorage.getItem('fblf_sidebar_mini') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [sheetOverride, setSheetOverride] = useState(null); // the arrow pressed while on a sheet
+  useEffect(() => setSheetOverride(null), [fullBleed]);
+  const mini = fullBleed ? (sheetOverride ?? true) : miniPref;
+  // the sheet grid sizes itself on window resize — tell it once the menu has finished sliding
+  useEffect(() => {
+    const t = setTimeout(() => window.dispatchEvent(new Event('resize')), 330);
+    return () => clearTimeout(t);
+  }, [mini]);
+  const toggleMini = () => {
+    if (fullBleed) return setSheetOverride(!mini);
+    setMiniPref((m) => {
+      try {
+        localStorage.setItem('fblf_sidebar_mini', m ? '0' : '1');
+      } catch {
+        /* ignore */
+      }
+      return !m;
+    });
+  };
+
   const refresh = useCallback(async () => {
     try {
       setStats(await api('/stats'));
@@ -462,7 +534,7 @@ export default function Layout() {
     <StatsCtx.Provider value={{ stats, refresh }}>
       <div className="flex min-h-screen">
         {open && <div className="fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-sm lg:hidden" onClick={() => setOpen(false)} aria-hidden="true" />}
-        <Sidebar open={open} onClose={() => setOpen(false)} />
+        <Sidebar open={open} onClose={() => setOpen(false)} mini={mini} onToggleMini={toggleMini} />
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white/80 px-4 backdrop-blur-md dark:border-white/10 dark:bg-slate-900/80 sm:px-6">
             <button onClick={() => setOpen(true)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 lg:hidden" aria-label="Open navigation">
