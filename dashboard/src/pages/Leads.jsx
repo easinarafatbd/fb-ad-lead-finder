@@ -187,6 +187,8 @@ export default function Leads() {
   const navigateTo = useNavigate();
   const locked = (what) => toast.message(` is not in your plan`, { description: 'CSV export works on every plan.', action: { label: 'See plans', onClick: () => navigateTo('/billing') } });
   const { stats, refresh: refreshStats } = useStats();
+  // which export is running ('csv' | 'xlsx' | 'sheet'): its button spins, the others wait
+  const [exporting, setExporting] = useState(null);
   const [meta, setMeta] = useState({ keywords: [], countries: [] });
   // the filters live in the address bar: a reload keeps them, and a shortlist can be shared as a link
   const [params, setParams] = useSearchParams();
@@ -319,6 +321,31 @@ export default function Leads() {
   const allSel = items.length > 0 && items.every((l) => selected.has(l.pageId));
   const today = new Date().toISOString().slice(0, 10);
 
+  /** CSV / Excel download with a visible "working" state: a spinning button and a toast that counts the seconds. */
+  const runExport = async (kind) => {
+    if (exporting) return;
+    const label = kind === 'xlsx' ? 'Excel' : 'CSV';
+    const what = `${formatNumber(total)} lead${total === 1 ? '' : 's'}`;
+    const started = Date.now();
+    const note = () => {
+      const s = Math.round((Date.now() - started) / 1000);
+      return `${s ? `${s}s · ` : ''}Big exports can take a minute — keep this tab open.`;
+    };
+    setExporting(kind);
+    const t = toast.loading(`Preparing ${label} of ${what}…`, { description: note() });
+    const tick = setInterval(() => toast.loading(`Preparing ${label} of ${what}…`, { id: t, description: note() }), 1000);
+    try {
+      await download(`/export.${kind}?${qs(query)}`, `fb-leads-${today}.${kind}`);
+      clearInterval(tick);
+      toast.success(`${label} downloaded ✓`, { id: t, description: `${what} · ${Math.max(1, Math.round((Date.now() - started) / 1000))}s` });
+    } catch (e) {
+      clearInterval(tick);
+      toast.error(e.message || 'Download failed', { id: t, description: undefined });
+    } finally {
+      setExporting(null);
+    }
+  };
+
   return (
     <div>
       <PageHeader
@@ -330,18 +357,23 @@ export default function Leads() {
             <Button onClick={() => setEdit(null)}><Plus className="h-4 w-4" /> Add lead</Button>
             <Button
               title={canSheet ? 'Send the leads to your Google Sheet' : 'Google Sheet sync is not in your plan'}
+              loading={exporting === 'sheet'}
+              disabled={!!exporting && exporting !== 'sheet'}
               onClick={async () => {
                 if (!canSheet) return locked('Google Sheet sync');
-                const t = toast.loading('Syncing to Google Sheet…');
+                setExporting('sheet');
+                const t = toast.loading('Syncing to Google Sheet…', { description: 'This can take a minute for many leads — keep this tab open.' });
                 try {
                   const r = await api('/sheet/sync', { method: 'POST', body: {} });
-                  toast.success(`Sheet sync ✓ ${r.inserted} new, ${r.updated} updated`, { id: t });
+                  toast.success(`Sheet sync ✓ ${r.inserted} new, ${r.updated} updated`, { id: t, description: undefined });
                 } catch (e) {
-                  toast.error(e.message, { id: t });
+                  toast.error(e.message, { id: t, description: undefined });
+                } finally {
+                  setExporting(null);
                 }
               }}
             >
-              {canSheet ? <CloudUpload className="h-4 w-4" /> : <Lock className="h-4 w-4 text-slate-400" />} Sheet
+              {exporting === 'sheet' ? 'Syncing…' : <>{canSheet ? <CloudUpload className="h-4 w-4" /> : <Lock className="h-4 w-4 text-slate-400" />} Sheet</>}
             </Button>
             <Button
               title="Hooks, offers, prices, formats and top advertisers of the leads in view (all leads when no filter is on)"
@@ -353,13 +385,22 @@ export default function Leads() {
             >
               <Lightbulb className="h-4 w-4 text-amber-500" /> Ad insights
             </Button>
-            <Button onClick={() => download(`/export.csv?${qs(query)}`, `fb-leads-${today}.csv`).catch((e) => toast.error(e.message))}>CSV</Button>
+            <Button
+              title="Download as CSV"
+              loading={exporting === 'csv'}
+              disabled={!!exporting && exporting !== 'csv'}
+              onClick={() => runExport('csv')}
+            >
+              {exporting === 'csv' ? 'Preparing…' : 'CSV'}
+            </Button>
             <Button
               variant={canExcel ? 'primary' : undefined}
               title={canExcel ? 'Download as Excel' : 'Excel export is not in your plan — CSV is'}
-              onClick={() => (canExcel ? download(`/export.xlsx?${qs(query)}`, `fb-leads-${today}.xlsx`).catch((e) => toast.error(e.message)) : locked('Excel export'))}
+              loading={exporting === 'xlsx'}
+              disabled={!!exporting && exporting !== 'xlsx'}
+              onClick={() => (canExcel ? runExport('xlsx') : locked('Excel export'))}
             >
-              {canExcel ? <Download className="h-4 w-4" /> : <Lock className="h-4 w-4 text-slate-400" />} Excel
+              {exporting === 'xlsx' ? 'Preparing…' : <>{canExcel ? <Download className="h-4 w-4" /> : <Lock className="h-4 w-4 text-slate-400" />} Excel</>}
             </Button>
           </>
         }
