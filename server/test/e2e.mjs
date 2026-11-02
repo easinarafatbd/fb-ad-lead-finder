@@ -110,10 +110,14 @@ try {
     { pageId: P(8), pageName: 'Cust shop 8', lastAttemptAt: ago(40), scrapeStatus: 'done', emails: [] },
     { pageId: P(9), pageName: 'Cust shop 9', lastAttemptAt: ago(10), scrapeStatus: 'done', phones: ['+8801700000009'] },
   ]);
-  const teamT = (await req('GET', '/api/stats/today?who=team', { cookie: a.cookie })).json;
+  // the admin's own search from just now, no page read for it yet — it must still be listed, on top
+  const fresh = await col('jobs').insertOne({ workspaceId: A.workspaceId, keyword: `e2e fresh ${tag}`, country: 'BD', pageIds: [], phase: 'collecting', createdAt: new Date(), startedAt: new Date() });
+  const teamT = (await req('GET', '/api/stats/today?who=admin', { cookie: a.cookie })).json;
   const custT = (await req('GET', '/api/stats/today?who=customers', { cookie: a.cookie })).json;
-  ok(teamT.who === 'team' && custT.who === 'customers', 'stats/today: the admin picks team or customers');
-  ok(custT.sides.customers.pages >= 1 && teamT.keywords.every((k) => k.keyword !== `e2e stat ${tag}`), "the customer's pages are not in the team's list");
+  ok(teamT.who === 'admin' && custT.who === 'customers', 'stats/today: the admin picks Admin (own account) or Customers (everyone else)');
+  ok(custT.sides.customers.pages >= 1 && teamT.keywords.every((k) => k.keyword !== `e2e stat ${tag}`), "a customer's pages are not in the admin's list");
+  ok(teamT.keywords[0]?.keyword === `e2e fresh ${tag}` && teamT.keywords[0].pages === 0 && teamT.keywords[0].running, "the admin's newest search is on top, even with no page read yet");
+  await col('jobs').deleteOne({ _id: fresh.insertedId });
   const cRow = custT.keywords.find((k) => k.keyword === `e2e stat ${tag}`);
   ok(cRow && cRow.pages === 2 && cRow.contacts === 1 && cRow.account && cRow.account !== '—', "the customers' list shows the keyword with its account");
   const near = (v, s) => v != null && Math.abs(v - s) <= 10;

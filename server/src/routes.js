@@ -20,7 +20,7 @@ import { listInbox, markRead, unreadCount } from './inbox.js';
 import { getSmtp, parseRecipients, prefsOf, saveSmtp, sendTest, smtpPublic, smtpReady, vapidKeys } from './notify.js';
 import { MIN_COLLECT_VERSION, canCollect, serverReads } from './worker.js';
 import { engineLive } from './engineLive.js';
-import { END_REASONS, kickAdlibCollector, serverCollectsFor, teamWorkspaceIds } from './adlibCollector.js';
+import { END_REASONS, kickAdlibCollector, serverCollectsFor } from './adlibCollector.js';
 import { engineHealth } from './health.js';
 import { adLibraryUrl, cleanAdFilters, cleanEmails, startOfToday, uniq, uniqPhones } from './util.js';
 
@@ -109,9 +109,9 @@ r.get('/stats/today', ah(async (req) => {
       other: null,
     };
   }
-  // the admin: split into the team's searches (plan "internal") and the customers', one side at a time (?who=)
-  const who = req.query.who === 'customers' ? 'customers' : 'team';
-  const [pages, jobs, team] = await Promise.all([
+  // the admin: their own account's searches ("admin"), or everybody else's ("customers"), one side at a time (?who=)
+  const who = req.query.who === 'customers' ? 'customers' : 'admin';
+  const [pages, jobs] = await Promise.all([
     col('pages')
       .find({ lastAttemptAt: { $gte: today } })
       .project({ pageId: 1, scrapeStatus: 1, phones: 1, emails: 1, whatsapp: 1, lastAttemptAt: 1 })
@@ -121,20 +121,32 @@ r.get('/stats/today', ah(async (req) => {
       .sort({ createdAt: 1 })
       .project({ keyword: 1, country: 1, pageIds: 1, workspaceId: 1, projectId: 1, phase: 1, createdAt: 1, startedAt: 1, collectedAt: 1, stoppedAt: 1, captured: 1, adsSeen: 1 })
       .toArray(),
-    teamWorkspaceIds(),
   ]);
-  const teamSet = new Set(team.map(String));
-  const sideOf = (j) => (teamSet.has(String(j.workspaceId)) ? 'team' : 'customers');
+  const mine = String(req.ws);
+  const sideOf = (j) => (String(j.workspaceId) === mine ? 'admin' : 'customers');
   const owner = new Map(); // pageId → job (the newest one wins)
   for (const j of jobs) for (const p of j.pageIds || []) owner.set(p, j);
-  const sides = { team: { pages: 0, contacts: 0 }, customers: { pages: 0, contacts: 0 } };
+  const sides = { admin: { pages: 0, contacts: 0 }, customers: { pages: 0, contacts: 0 } };
   const rows = new Map();
   const other = { pages: 0, contacts: 0 };
+  // a customer's keyword is kept apart per account; the admin's own keywords by keyword
+  const rowOf = (j) => {
+    const key = `${who === 'customers' ? String(j.workspaceId) : ''}|${j.keyword.trim().toLowerCase()}|${j.country}`;
+    if (!rows.has(key)) rows.set(key, { keyword: j.keyword.trim(), country: j.country, projectId: j.projectId ? String(j.projectId) : null, workspaceId: j.workspaceId, jobs: new Map(), pages: 0, contacts: 0, failed: 0, readTimes: [] });
+    const r2 = rows.get(key);
+    r2.jobs.set(String(j._id), j); // the same keyword searched again → every one of its searches counts for the time
+    return r2;
+  };
+  // every search of today (or still running) is listed, even before — or without — a new page read for it
+  for (const j of jobs) {
+    if (sideOf(j) !== who || !j.keyword) continue;
+    if (j.phase === 'collecting' || j.phase === 'queued' || j.createdAt >= today || (j.startedAt && j.startedAt >= today)) rowOf(j);
+  }
   for (const p of pages) {
     const has = (p.phones?.length || p.emails?.length || p.whatsapp?.length) ? 1 : 0;
     const j = owner.get(p.pageId);
-    // a page no recent search owns: counted with the team (the admin's own older searches, mostly)
-    const side = j ? sideOf(j) : 'team';
+    // a page no recent search owns: counted with the admin (their own older searches, mostly)
+    const side = j ? sideOf(j) : 'admin';
     sides[side].pages++;
     sides[side].contacts += has;
     if (side !== who) continue;
@@ -143,11 +155,7 @@ r.get('/stats/today', ah(async (req) => {
       other.contacts += has;
       continue;
     }
-    // a customer's keyword is kept apart per account; the team's keywords are added up across the team
-    const key = `${who === 'customers' ? String(j.workspaceId) : ''}|${j.keyword.trim().toLowerCase()}|${j.country}`;
-    if (!rows.has(key)) rows.set(key, { keyword: j.keyword.trim(), country: j.country, projectId: j.projectId ? String(j.projectId) : null, workspaceId: j.workspaceId, jobs: new Map(), pages: 0, contacts: 0, failed: 0, readTimes: [] });
-    const r2 = rows.get(key);
-    r2.jobs.set(String(j._id), j); // the same keyword searched again → every one of its searches counts for the time
+    const r2 = rowOf(j);
     r2.pages++;
     r2.contacts += has;
     if (p.scrapeStatus === 'failed') r2.failed++;
@@ -161,7 +169,6 @@ r.get('/stats/today', ah(async (req) => {
   const now = Date.now();
   const sec = (a, b) => (a && b ? Math.max(0, Math.round((new Date(b) - new Date(a)) / 1000)) : null);
   const list = [...rows.values()]
-    .sort((a, b) => b.pages - a.pages)
     .map(({ jobs: js, workspaceId, readTimes, ...x }) => {
       // The real time the keyword's own searches took (one keyword can be searched more than once):
       //   ads     = first search started → last search finished collecting in the Ad Library
@@ -170,8 +177,11 @@ r.get('/stats/today', ah(async (req) => {
       //   total   = first search started → whichever ended last (now, while it still runs)
       const all = [...js.values()];
       const t = (d) => (d ? new Date(d).getTime() : null);
-      const collecting = all.some((j) => j.phase === 'collecting' || j.phase === 'queued');
-      const starts = all.map((j) => t(j.startedAt || j.createdAt)).filter(Boolean);
+      const collecting = all.some((j) => j.phase === 'collecting');
+      const waiting = !collecting && all.some((j) => j.phase === 'queued');
+      // a search still waiting in the queue has not started: its time starts when it does
+      const starts = all.map((j) => t(j.startedAt || (j.phase !== 'queued' ? j.createdAt : null))).filter(Boolean);
+      const latest = Math.max(...all.map((j) => t(j.startedAt || j.createdAt) || 0));
       const ends = all.map((j) => t(j.collectedAt || j.stoppedAt) ?? (j.phase === 'collecting' ? now : null)).filter(Boolean);
       const start = starts.length ? Math.min(...starts) : null;
       const collectEnd = ends.length ? Math.max(...ends) : null;
@@ -186,6 +196,8 @@ r.get('/stats/today', ah(async (req) => {
         account: who === 'customers' ? names.get(String(workspaceId)) || '—' : undefined,
         searches: all.length,
         running: collecting || reading,
+        waiting,
+        latest,
         startedAt: start ? new Date(start) : null,
         ads: all.reduce((a, j) => a + (j.captured ?? j.adsSeen ?? 0), 0),
         collectSec: start && collectEnd ? sec(start, collectEnd) : null,
@@ -193,7 +205,10 @@ r.get('/stats/today', ah(async (req) => {
         newPages: own.length, // read for this search; the rest were already known
         totalSec: start && end ? sec(start, end) : null,
       };
-    });
+    })
+    // the newest search on top: running ones first, then by when they started (most recent first)
+    .sort((a, b) => b.running - a.running || b.latest - a.latest)
+    .map(({ latest, ...x }) => x);
   return { who, sides, total: sides[who].pages, keywords: list, other: other.pages ? other : null };
 }));
 

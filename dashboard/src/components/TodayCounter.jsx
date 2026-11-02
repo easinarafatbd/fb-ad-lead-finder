@@ -36,7 +36,7 @@ export function duration(sec) {
 export default function TodayCounter({ stats, onNavigate }) {
   const admin = stats.dailyLimit != null;
   const [open, setOpen] = useState(() => store(OPEN_KEY) === '1');
-  const [who, setWho] = useState(() => (store(WHO_KEY) === 'customers' ? 'customers' : 'team'));
+  const [who, setWho] = useState(() => (store(WHO_KEY) === 'customers' ? 'customers' : 'admin'));
   const [data, setData] = useState(null);
 
   useEffect(() => {
@@ -75,7 +75,7 @@ export default function TodayCounter({ stats, onNavigate }) {
         type="button"
         onClick={toggle}
         aria-expanded={open}
-        title={admin ? "Pages the server read today — click to see them by keyword, for the team or the customers" : 'Pages read for you today — click to see them by keyword'}
+        title={admin ? "Pages the server read today — click to see them by keyword: your own searches (Admin) or everyone else's (Customers)" : 'Pages read for you today — click to see them by keyword'}
         className="w-full rounded-2xl p-3.5 text-left transition hover:bg-slate-100/70 dark:hover:bg-white/5"
       >
         <div className="flex items-center justify-between gap-2 text-xs font-semibold">
@@ -106,7 +106,7 @@ export default function TodayCounter({ stats, onNavigate }) {
               {admin && (
                 <div role="tablist" aria-label="Whose pages" className="mb-2 grid grid-cols-2 gap-1 rounded-xl bg-slate-200/70 p-1 dark:bg-white/10">
                   {[
-                    ['team', 'Team'],
+                    ['admin', 'Admin'],
                     ['customers', 'Customers'],
                   ].map(([w, label]) => (
                     <button
@@ -121,7 +121,7 @@ export default function TodayCounter({ stats, onNavigate }) {
                       )}
                     >
                       {label}
-                      {data?.sides && <span className="ml-1 font-normal tabular-nums opacity-70">{formatNumber(data.sides[w].pages)}</span>}
+                      {data?.sides?.[w] && <span className="ml-1 font-normal tabular-nums opacity-70">{formatNumber(data.sides[w].pages)}</span>}
                     </button>
                   ))}
                 </div>
@@ -132,8 +132,8 @@ export default function TodayCounter({ stats, onNavigate }) {
               </div>
               {!data ? (
                 <p className="px-1.5 py-2 text-xs text-slate-400">Loading…</p>
-              ) : !data.total ? (
-                <p className="px-1.5 py-2 text-xs text-slate-400">{admin && who === 'customers' ? 'No customer page read yet today.' : 'No page read yet today.'}</p>
+              ) : !data.total && !rows.length ? (
+                <p className="px-1.5 py-2 text-xs text-slate-400">{admin && who === 'customers' ? 'No customer search or page today.' : 'No search or page read yet today.'}</p>
               ) : (
                 <ul className="max-h-80 space-y-0.5 overflow-y-auto pr-0.5">
                   {rows.map((k) => (
@@ -164,6 +164,7 @@ export default function TodayCounter({ stats, onNavigate }) {
                           </span>
                         </div>
                         {k.account && <div className="mt-0.5 truncate text-[10px] text-slate-400">{k.account}</div>}
+                        {k.waiting && k.totalSec == null && <div className="mt-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">Waiting to start</div>}
                         {k.totalSec != null && (
                           <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[10px] tabular-nums text-slate-400">
                             <span className={cn('flex items-center gap-0.5 font-semibold text-slate-500 dark:text-slate-300', k.running && 'text-emerald-600 dark:text-emerald-400')}>
@@ -198,7 +199,7 @@ export default function TodayCounter({ stats, onNavigate }) {
               )}
               {data?.total > 0 && (
                 <div className="mt-1.5 flex items-center justify-between rounded-lg bg-white px-1.5 py-1.5 text-xs font-bold shadow-sm dark:bg-slate-900">
-                  <span>{admin ? (who === 'customers' ? 'Customers total' : 'Team total') : 'Total'}</span>
+                  <span>{admin ? (who === 'customers' ? 'Customers total' : 'Admin total') : 'Total'}</span>
                   <span className="tabular-nums">
                     {formatNumber(data.total)}
                     <span className="text-emerald-600 dark:text-emerald-400"> · {formatNumber(sumContacts)}</span>
