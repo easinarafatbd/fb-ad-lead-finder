@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { api, kickExtension } from '../lib/api';
 import { useFolderNav } from '../lib/nav';
-import { cn, formatNumber, PHASE, timeAgo } from '../lib/utils';
+import { clockTime, cn, fmtDate, formatNumber, PHASE, timeAgo } from '../lib/utils';
 import { Badge, Button, EmptyState, Modal, Progress, PromptModal, Skeleton } from '../components/ui';
 import { FolderIcon, SheetIcon } from '../components/FileIcons';
 
@@ -324,7 +324,7 @@ function ProjectDetails({ project, onCollect, onDelete, onContinue }) {
             View in the Ad Library <ExternalLink className="h-3.5 w-3.5" />
           </a>
         )}
-        <p className="text-center text-[11px] text-slate-400">Created {timeAgo(project.createdAt)}</p>
+        <p className="text-center text-[11px] text-slate-400">Created {clockTime(project.createdAt)} · {timeAgo(project.createdAt)}</p>
       </div>
     </div>
   );
@@ -815,7 +815,10 @@ export default function Explorer() {
                     </td>
                     <td className="px-3 py-2 text-slate-500">{item.type === 'sheet' ? 'Sheet' : item.type === 'project' ? (item.source === 'links' ? 'Pasted links' : 'Search') : 'Folder'}</td>
                     <td className="px-3 py-2 tabular-nums text-slate-500">{subtitle(item)}</td>
-                    <td className="hidden px-3 py-2 text-slate-500 sm:table-cell">{timeAgo(item.createdAt)}</td>
+                    <td className="hidden whitespace-nowrap px-3 py-2 sm:table-cell" title={fmtDate(item.createdAt)}>
+                      <span className="block tabular-nums text-slate-600 dark:text-slate-300">{clockTime(item.createdAt)}</span>
+                      <span className="block text-[11px] text-slate-400">{timeAgo(item.createdAt)}</span>
+                    </td>
                   </tr>
                 ))}
               </tbody>
