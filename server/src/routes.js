@@ -145,15 +145,13 @@ r.get('/stats/today', ah(async (req) => {
     }
     // a customer's keyword is kept apart per account; the team's keywords are added up across the team
     const key = `${who === 'customers' ? String(j.workspaceId) : ''}|${j.keyword.trim().toLowerCase()}|${j.country}`;
-    if (!rows.has(key)) rows.set(key, { keyword: j.keyword.trim(), country: j.country, projectId: j.projectId ? String(j.projectId) : null, workspaceId: j.workspaceId, jobs: new Map(), pages: 0, contacts: 0, failed: 0, firstRead: null, lastRead: null });
+    if (!rows.has(key)) rows.set(key, { keyword: j.keyword.trim(), country: j.country, projectId: j.projectId ? String(j.projectId) : null, workspaceId: j.workspaceId, jobs: new Map(), pages: 0, contacts: 0, failed: 0, readTimes: [] });
     const r2 = rows.get(key);
     r2.jobs.set(String(j._id), j); // the same keyword searched again → every one of its searches counts for the time
     r2.pages++;
     r2.contacts += has;
     if (p.scrapeStatus === 'failed') r2.failed++;
-    const at = p.lastAttemptAt;
-    if (at && (!r2.firstRead || at < r2.firstRead)) r2.firstRead = at;
-    if (at && (!r2.lastRead || at > r2.lastRead)) r2.lastRead = at;
+    if (p.lastAttemptAt) r2.readTimes.push(new Date(p.lastAttemptAt).getTime());
   }
   const names = new Map();
   if (who === 'customers') {
@@ -164,11 +162,12 @@ r.get('/stats/today', ah(async (req) => {
   const sec = (a, b) => (a && b ? Math.max(0, Math.round((new Date(b) - new Date(a)) / 1000)) : null);
   const list = [...rows.values()]
     .sort((a, b) => b.pages - a.pages)
-    .map(({ jobs: js, workspaceId, firstRead, lastRead, ...x }) => {
-      // How long the keyword took, over all its searches (one keyword can be searched more than once):
-      //   ads   = first search started → last search finished collecting in the Ad Library
-      //   pages = first page read → last page read (today)
-      //   total = first search started → whichever ended last; so total is never shorter than either part
+    .map(({ jobs: js, workspaceId, readTimes, ...x }) => {
+      // The real time the keyword's own searches took (one keyword can be searched more than once):
+      //   ads     = first search started → last search finished collecting in the Ad Library
+      //   reading = first → last page read AFTER the search started. A page read earlier (for another keyword,
+      //             or before) is already known: it cost this search no time, so it is not counted.
+      //   total   = first search started → whichever ended last (now, while it still runs)
       const all = [...js.values()];
       const t = (d) => (d ? new Date(d).getTime() : null);
       const collecting = all.some((j) => j.phase === 'collecting' || j.phase === 'queued');
@@ -176,8 +175,11 @@ r.get('/stats/today', ah(async (req) => {
       const ends = all.map((j) => t(j.collectedAt || j.stoppedAt) ?? (j.phase === 'collecting' ? now : null)).filter(Boolean);
       const start = starts.length ? Math.min(...starts) : null;
       const collectEnd = ends.length ? Math.max(...ends) : null;
-      const reading = !!lastRead && now - t(lastRead) < 3 * 60e3;
-      const readEnd = reading ? now : t(lastRead);
+      const own = start ? readTimes.filter((r) => r >= start) : [];
+      const firstRead = own.length ? Math.min(...own) : null;
+      const lastRead = own.length ? Math.max(...own) : null;
+      const reading = !!lastRead && now - lastRead < 3 * 60e3;
+      const readEnd = reading ? now : lastRead;
       const end = Math.max(collectEnd || 0, readEnd || 0, collecting ? now : 0);
       return {
         ...x,
@@ -188,8 +190,8 @@ r.get('/stats/today', ah(async (req) => {
         ads: all.reduce((a, j) => a + (j.captured ?? j.adsSeen ?? 0), 0),
         collectSec: start && collectEnd ? sec(start, collectEnd) : null,
         readSec: firstRead ? sec(firstRead, readEnd) : null,
-        // a page may have been read before (for another keyword) → the earlier of the two starts the total
-        totalSec: start && end ? sec(Math.min(start, t(firstRead) ?? start), end) : null,
+        newPages: own.length, // read for this search; the rest were already known
+        totalSec: start && end ? sec(start, end) : null,
       };
     });
   return { who, sides, total: sides[who].pages, keywords: list, other: other.pages ? other : null };

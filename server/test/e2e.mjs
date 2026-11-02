@@ -120,6 +120,14 @@ try {
   ok(cRow && cRow.searches === 2 && cRow.ads === 12 && !cRow.running, 'both searches of the keyword count (12 ads)');
   ok(cRow && near(cRow.collectSec, 35 * 60) && near(cRow.readSec, 30 * 60) && near(cRow.totalSec, 40 * 60), 'time: Ad Library 35 min, Reading 30 min, Total 40 min (first start → last page)');
   ok(cRow && cRow.totalSec >= cRow.readSec && cRow.totalSec >= cRow.collectSec, 'Total is never shorter than either part');
+  ok(cRow && cRow.newPages === 2, 'both pages were read after the search started → 2 new');
+  // a page read 3 h ago for another keyword, now also found by a search that started 5 min ago: no time for it
+  const known = await col('jobs').insertOne({ workspaceId: B.workspaceId, keyword: `e2e known ${tag}`, country: 'BD', pageIds: [P(7)], phase: 'collecting', createdAt: ago(5), startedAt: ago(5) });
+  await col('pages').insertOne({ pageId: P(7), pageName: 'Known shop', lastAttemptAt: ago(Math.min(180, (Date.now() - new Date().setHours(0, 0, 0, 0)) / 60e3 - 1)), scrapeStatus: 'done' });
+  const kRow = (await req('GET', '/api/stats/today?who=customers', { cookie: a.cookie })).json.keywords.find((k) => k.keyword === `e2e known ${tag}`);
+  ok(kRow && kRow.newPages === 0 && kRow.readSec === null && near(kRow.totalSec, 5 * 60) && kRow.running, 'a page read before the search started adds no time: Total 5 min, not 3 h');
+  await col('jobs').deleteOne({ _id: known.insertedId });
+  await col('pages').deleteOne({ pageId: P(7) });
   ok(!(await req('GET', '/api/stats/today', { cookie: b.cookie })).json.sides, 'a customer sees only their own pages (no team/customer split)');
   await col('pages').deleteMany({ pageId: { $in: [P(8), P(9)] } });
   await col('jobs').deleteMany({ _id: { $in: Object.values(statJobs.insertedIds) } });

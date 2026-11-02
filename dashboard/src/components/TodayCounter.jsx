@@ -147,7 +147,8 @@ export default function TodayCounter({ stats, onNavigate }) {
                           `${k.pages} pages read today, ${k.contacts} with a phone or email${k.failed ? `, ${k.failed} could not be read` : ''}`,
                           k.totalSec != null && `Total ${duration(k.totalSec)}${k.running ? ' so far' : ''}: from the search's start to its last page`,
                           k.collectSec != null && `Ad Library ${duration(k.collectSec)}: collecting ${formatNumber(k.ads || 0)} ads${k.searches > 1 ? ` (${k.searches} searches of this keyword)` : ''}`,
-                          k.readSec != null && `Reading ${duration(k.readSec)}: first page read → last page read today`,
+                          k.newPages != null && (k.readSec != null ? `Reading ${duration(k.readSec)}: ${formatNumber(k.newPages)} new pages read for this search` : 'Reading: no new page yet'),
+                          k.newPages != null && k.pages > k.newPages && `${formatNumber(k.pages - k.newPages)} pages were already read before this search (no time spent on them)`,
                         ]
                           .filter(Boolean)
                           .join('\n')}
@@ -170,7 +171,11 @@ export default function TodayCounter({ stats, onNavigate }) {
                               Total {duration(k.totalSec)}
                             </span>
                             {k.collectSec != null && <span>· Ad Library {duration(k.collectSec)}</span>}
-                            {k.readSec != null && <span>· Reading {duration(k.readSec)}</span>}
+                            {k.readSec != null && (
+                              <span>
+                                · Reading {duration(k.readSec)} ({formatNumber(k.newPages)} new)
+                              </span>
+                            )}
                           </div>
                         )}
                         <div className="mt-0.5 h-1 overflow-hidden rounded-full bg-slate-200/70 dark:bg-white/10">
