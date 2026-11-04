@@ -347,6 +347,139 @@ function Board({ jobs, onStop, onRemove, admin, server }) {
   );
 }
 
+// ---------------- batches: the keywords started together ----------------
+const CHIP = {
+  done: { icon: CheckCircle2, cls: 'bg-emerald-50 text-emerald-800 ring-emerald-200 hover:bg-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-200 dark:ring-emerald-500/25', label: 'done' },
+  running: { icon: Loader2, spin: true, cls: 'bg-indigo-50 text-indigo-800 ring-indigo-200 hover:bg-indigo-100 dark:bg-indigo-500/10 dark:text-indigo-200 dark:ring-indigo-500/25', label: 'collecting ads' },
+  waiting: { icon: Clock, cls: 'bg-slate-50 text-slate-700 ring-slate-200 hover:bg-slate-100 dark:bg-white/5 dark:text-slate-300 dark:ring-white/10', label: 'waiting' },
+  stopped: { icon: CircleStop, cls: 'bg-rose-50 text-rose-800 ring-rose-200 hover:bg-rose-100 dark:bg-rose-500/10 dark:text-rose-200 dark:ring-rose-500/25', label: 'stopped' },
+};
+const chipState = (phase) => (phase === 'queued' ? 'waiting' : phase === 'collecting' ? 'running' : phase === 'stopped' ? 'stopped' : 'done');
+const SHOW_CHIPS = 8;
+
+/** A ring that fills with the share of keywords done — the number in the middle is that share. */
+function BatchRing({ done, running, stopped, total }) {
+  const r = 20;
+  const c = 2 * Math.PI * r;
+  const seg = (n) => (n / total) * c;
+  const arcs = [
+    [done, 'stroke-emerald-500'],
+    [running, 'stroke-indigo-500'],
+    [stopped, 'stroke-rose-400'],
+  ];
+  let offset = 0;
+  const pct = Math.round((done / total) * 100);
+  return (
+    <div className="relative h-14 w-14 shrink-0" role="img" aria-label={`${pct}% done`}>
+      <svg viewBox="0 0 48 48" className="h-full w-full -rotate-90">
+        <circle cx="24" cy="24" r={r} fill="none" strokeWidth="5" className="stroke-slate-100 dark:stroke-white/10" />
+        {arcs.map(([n, cls]) => {
+          if (!n) return null;
+          const el = <circle key={cls} cx="24" cy="24" r={r} fill="none" strokeWidth="5" strokeLinecap="butt" className={cls} strokeDasharray={`${seg(n)} ${c}`} strokeDashoffset={-offset} />;
+          offset += seg(n);
+          return el;
+        })}
+      </svg>
+      <span className="absolute inset-0 flex items-center justify-center font-display text-[13px] font-extrabold tabular-nums">{pct}%</span>
+    </div>
+  );
+}
+
+function BatchCard({ b, onRestart }) {
+  const [open, setOpen] = useState(false);
+  const running = b.waiting + b.collecting;
+  const items = b.items || b.keywords.map((keyword) => ({ keyword, phase: 'collected' }));
+  // stopped first, then running, waiting, done — what needs attention is in front
+  const order = { stopped: 0, running: 1, waiting: 2, done: 3 };
+  const sorted = [...items].sort((x, y) => order[chipState(x.phase)] - order[chipState(y.phase)]);
+  const shown = open ? sorted : sorted.slice(0, SHOW_CHIPS);
+  const allDone = b.done === b.total;
+  return (
+    <li
+      className={cn(
+        'card relative flex flex-col gap-3 overflow-hidden p-4 transition-shadow hover:shadow-md',
+        b.stopped > 0 && 'ring-1 ring-rose-200 dark:ring-rose-500/30',
+        running > 0 && 'ring-1 ring-indigo-200 dark:ring-indigo-500/30',
+      )}
+    >
+      {running > 0 && <span aria-hidden="true" className="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-indigo-500 via-cyan-400 to-indigo-500 motion-safe:animate-pulse" />}
+      <div className="flex items-center gap-3">
+        <BatchRing done={b.done} running={running} stopped={b.stopped} total={b.total} />
+        <div className="min-w-0 flex-1">
+          <p className="font-display text-base font-bold leading-tight">
+            {b.total} keywords
+            {allDone && <CheckCircle2 className="ml-1.5 inline h-4 w-4 align-[-2px] text-emerald-500" aria-label="all done" />}
+          </p>
+          <p className="mt-0.5 text-xs text-slate-500">
+            {clockTime(b.at)} <span className="text-slate-300 dark:text-slate-600">·</span> {timeAgo(b.at)}
+          </p>
+          <p className="mt-1 flex flex-wrap gap-x-2.5 text-[11px] font-semibold tabular-nums">
+            {b.done > 0 && <span className="text-emerald-600 dark:text-emerald-400">● {b.done} done</span>}
+            {b.collecting > 0 && <span className="text-indigo-600 dark:text-indigo-300">● {b.collecting} collecting</span>}
+            {b.waiting > 0 && <span className="text-slate-500">● {b.waiting} waiting</span>}
+            {b.stopped > 0 && <span className="text-rose-600 dark:text-rose-300">● {b.stopped} stopped</span>}
+          </p>
+        </div>
+      </div>
+
+      <ul className="flex flex-wrap gap-1.5" aria-label="Keywords of this batch">
+        {shown.map((it, i) => {
+          const st = chipState(it.phase);
+          const C = CHIP[st];
+          const inner = (
+            <>
+              <C.icon className={cn('h-3 w-3 shrink-0', C.spin && 'animate-spin')} aria-hidden="true" />
+              <span className="max-w-[180px] truncate">{it.keyword}</span>
+            </>
+          );
+          const cls = cn('inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset transition', C.cls);
+          return (
+            <li key={it.id || i}>
+              {it.projectId ? (
+                <Link to={`/projects/${it.projectId}`} className={cls} title={`${it.keyword} — ${C.label} · open its project`}>
+                  {inner}
+                </Link>
+              ) : (
+                <span className={cls} title={`${it.keyword} — ${C.label}`}>{inner}</span>
+              )}
+            </li>
+          );
+        })}
+        {sorted.length > SHOW_CHIPS && (
+          <li>
+            <button
+              type="button"
+              onClick={() => setOpen((v) => !v)}
+              aria-expanded={open}
+              className="inline-flex items-center rounded-full border border-dashed border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-500 transition hover:border-indigo-300 hover:text-indigo-600 dark:border-white/15"
+            >
+              {open ? 'Show less' : `+${sorted.length - SHOW_CHIPS} more`}
+            </button>
+          </li>
+        )}
+      </ul>
+
+      {b.stopped > 0 && (
+        <div className="mt-auto flex items-center justify-between gap-2 rounded-xl bg-rose-50/70 px-3 py-2 dark:bg-rose-500/10">
+          <span className="text-xs text-rose-700 dark:text-rose-200">
+            <b>{b.stopped}</b> stopped in this batch
+          </span>
+          <Button size="sm" variant="primary" onClick={() => onRestart(b)}>
+            <RotateCw className="h-3.5 w-3.5" /> Start again
+          </Button>
+        </div>
+      )}
+    </li>
+  );
+}
+
+const BATCH_TABS = [
+  ['all', 'All'],
+  ['running', 'Running'],
+  ['stopped', 'Has stopped'],
+  ['done', 'All done'],
+];
+
 // ---------------- the page ----------------
 const FILTERS = [
   ['all', 'All'],
@@ -476,6 +609,7 @@ export default function Searches() {
   const [batches, setBatches] = useState(null);
   const [askBatch, setAskBatch] = useState(null);
   const [showAllBatches, setShowAllBatches] = useState(false);
+  const [batchTab, setBatchTab] = useState('all');
   const [restarting, setRestarting] = useState(false);
   // asked again only when a search changes phase (the list itself reloads every few seconds)
   const phaseKey = jobs ? jobs.map((j) => j.phase[0]).join('') : '';
@@ -695,59 +829,50 @@ export default function Searches() {
       <div ref={boardRef} className="scroll-mt-24">{jobs && <Board jobs={jobs} onStop={stop} onRemove={removeQueued} admin={admin} server={!!stats?.serverCollector} />}</div>
 
       {/* ---------- batches: the keywords started together ---------- */}
-      {batches?.length > 0 && (
-        <section className="mt-10" aria-labelledby="batches-h">
-          <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h2 id="batches-h" className="font-display text-lg font-bold">Batches</h2>
-            <p className="text-xs text-slate-500">Keywords you started together. A batch you stopped can be started again in one click.</p>
-          </div>
-          <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {(showAllBatches ? batches : batches.slice(0, 6)).map((b) => {
-              const running = b.waiting + b.collecting;
-              return (
-                <li key={b.id} className="card flex flex-col gap-2.5 p-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-display text-sm font-bold">
-                        {b.total} keywords
-                        {running > 0 && <span className="ml-2 inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-500 align-middle" aria-label="running" />}
-                      </p>
-                      <p className="text-[11px] text-slate-400" title={timeAgo(b.at)}>Started {clockTime(b.at)}</p>
-                    </div>
-                    <div className="flex flex-wrap justify-end gap-1 text-[11px] font-semibold">
-                      {b.done > 0 && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">{b.done} done</span>}
-                      {running > 0 && <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">{running} running</span>}
-                      {b.stopped > 0 && <span className="rounded-full bg-rose-100 px-2 py-0.5 text-rose-700 dark:bg-rose-500/15 dark:text-rose-200">{b.stopped} stopped</span>}
-                    </div>
-                  </div>
-                  <div className="h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-white/10" aria-hidden="true">
-                    <div className="flex h-full">
-                      <span className="bg-emerald-500" style={{ width: `${(b.done / b.total) * 100}%` }} />
-                      <span className="bg-indigo-500" style={{ width: `${(running / b.total) * 100}%` }} />
-                      <span className="bg-rose-400" style={{ width: `${(b.stopped / b.total) * 100}%` }} />
-                    </div>
-                  </div>
-                  <p className="line-clamp-2 text-xs text-slate-500" title={b.keywords.join(', ')}>{b.keywords.join(' · ')}</p>
-                  {b.stopped > 0 && (
-                    <Button
-                      size="sm"
-                      onClick={() => setAskBatch(b)}
-                      className="mt-auto self-start border-emerald-200 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-500/30 dark:text-emerald-300 dark:hover:bg-emerald-500/10"
-                    >
-                      <RotateCw className="h-3.5 w-3.5" /> Start {b.stopped} stopped again
-                    </Button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-          {batches.length > 6 && (
-            <button type="button" onClick={() => setShowAllBatches((v) => !v)} className="mt-2 text-xs font-semibold text-indigo-600 hover:underline">
-              {showAllBatches ? 'Show fewer' : `Show all ${batches.length} batches`}
-            </button>
-          )}
-        </section>
-      )}
+      {batches?.length > 0 && (() => {
+        const running = (b) => b.waiting + b.collecting > 0;
+        const tabCount = { all: batches.length, running: batches.filter(running).length, stopped: batches.filter((b) => b.stopped > 0).length, done: batches.filter((b) => b.done === b.total).length };
+        const list = batches.filter((b) => (batchTab === 'running' ? running(b) : batchTab === 'stopped' ? b.stopped > 0 : batchTab === 'done' ? b.done === b.total : true));
+        const visible = showAllBatches ? list : list.slice(0, 6);
+        return (
+          <section className="mt-10" aria-labelledby="batches-h">
+            <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h2 id="batches-h" className="font-display text-lg font-bold">Batches</h2>
+                <p className="text-xs text-slate-500">Keywords you started together. Stopped ones start again with one click · click a keyword to open it.</p>
+              </div>
+              <div className="flex rounded-xl border border-slate-200 bg-white p-0.5 dark:border-white/10 dark:bg-slate-900" role="tablist" aria-label="Show batches">
+                {BATCH_TABS.map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    role="tab"
+                    aria-selected={batchTab === k}
+                    onClick={() => setBatchTab(k)}
+                    className={cn('rounded-lg px-3 py-1 text-xs font-semibold transition', batchTab === k ? 'bg-indigo-600 text-white' : 'text-slate-500 hover:text-slate-800 dark:hover:text-white')}
+                  >
+                    {label} <span className="tabular-nums opacity-70">{tabCount[k]}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+            {!list.length ? (
+              <p className="card px-4 py-6 text-center text-sm text-slate-500">No batch here.</p>
+            ) : (
+              <ul className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+                {visible.map((b) => (
+                  <BatchCard key={b.id} b={b} onRestart={setAskBatch} />
+                ))}
+              </ul>
+            )}
+            {list.length > 6 && (
+              <button type="button" onClick={() => setShowAllBatches((v) => !v)} className="mt-3 text-xs font-semibold text-indigo-600 hover:underline">
+                {showAllBatches ? 'Show fewer' : `Show all ${list.length} batches`}
+              </button>
+            )}
+          </section>
+        );
+      })()}
 
       {/* ---------- history ---------- */}
       <div className="mb-3 mt-10 flex flex-wrap items-center gap-3">

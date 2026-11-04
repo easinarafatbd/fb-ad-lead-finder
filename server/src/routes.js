@@ -605,7 +605,7 @@ async function listBatches(ws) {
   const since = new Date(Date.now() - BATCH_DAYS * 86400e3);
   const jobs = await col('jobs')
     .find({ workspaceId: ws, kind: { $ne: 'links' }, $or: [{ batchAt: { $gte: since } }, { batchAt: { $exists: false }, createdAt: { $gte: since } }] })
-    .project({ keyword: 1, phase: 1, createdAt: 1, batchId: 1, batchAt: 1, userId: 1 })
+    .project({ keyword: 1, phase: 1, createdAt: 1, batchId: 1, batchAt: 1, userId: 1, projectId: 1 })
     .sort({ createdAt: 1 })
     .toArray();
   const groups = new Map();
@@ -635,6 +635,8 @@ async function listBatches(ws) {
         stopped: n('stopped'),
         done: g.jobs.length - n('queued') - n('collecting') - n('stopped'),
         keywords: g.jobs.map((j) => j.keyword),
+        // each keyword with where it is, for the chips (done / running / waiting / stopped) — a click opens its project
+        items: g.jobs.map((j) => ({ id: String(j._id), keyword: j.keyword, phase: j.phase, projectId: j.projectId ? String(j.projectId) : null })),
         ids: g.jobs.map((j) => String(j._id)),
       };
     })
