@@ -3,6 +3,7 @@
 //   /api/auth/*    login / logout / me
 //   /api/admin/*   admins only
 //   /api/*         logged-in users, limited to their own workspace
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -14,6 +15,7 @@ import commentRoutes from './commentRoutes.js';
 import adminRoutes from './admin.js';
 import workerRoutes from './worker.js';
 import { touchPc } from './pcs.js';
+import { cachedLlms } from './llms.js';
 import { publicRoutes, userRoutes as billingUserRoutes } from './billingRoutes.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -153,6 +155,18 @@ export function createApp() {
     res.sendFile(path.join(distDir, 'robots.txt'));
   });
 
+  // the site explained for AI assistants and AI search (llms.js) — live plans and prices
+  app.get(['/llms.txt', '/llms-full.txt'], dbReady, async (req, res, next) => {
+    try {
+      const text = await cachedLlms(req.path === '/llms-full.txt');
+      res.removeHeader('Content-Security-Policy');
+      res.setHeader('Cache-Control', 'public, max-age=600');
+      res.type('text/markdown; charset=utf-8').send(text);
+    } catch (e) {
+      next(e);
+    }
+  });
+
   // the Chrome extension
   app.use('/api/worker', requireWorker, dbReady, rememberWorker, workerRoutes);
 
@@ -196,9 +210,20 @@ export function createApp() {
       },
     }),
   );
-  app.get(/^(?!\/api).*/, (_req, res) => {
+  // public pages were pre-rendered at build time (dashboard/scripts/prerender.mjs → dist/_pre/<page>.html):
+  // they go out as full HTML for search engines and first visits; the app's own pages get the empty shell
+  const preFile = (p) => {
+    const clean = p.replace(/\/+$/, '') || '/';
+    if (!/^\/[a-z0-9\-/]*$/.test(clean) || clean.includes('..')) return null;
+    const file = path.join(dist, '_pre', clean === '/' ? 'index.html' : `${clean.slice(1)}.html`);
+    return fs.existsSync(file) ? file : null;
+  };
+  app.get(/^(?!\/api).*/, (req, res) => {
+    const pre = preFile(req.path);
+    // "/pricing/" → "/pricing": one address per page for search engines
+    if (pre && req.path.length > 1 && req.path.endsWith('/')) return res.redirect(301, req.path.replace(/\/+$/, '') + (req.url.slice(req.path.length) || ''));
     res.setHeader('Cache-Control', 'no-cache');
-    res.sendFile(path.join(dist, 'index.html'));
+    res.sendFile(pre || path.join(dist, 'index.html'));
   });
   return app;
 }

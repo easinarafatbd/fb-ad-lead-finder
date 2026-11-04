@@ -34,6 +34,19 @@ publicRoutes.get('/plans', ah(async (req) => {
 }));
 // the extension to download (until it is in the Chrome Web Store): version + file
 // (?v= makes every new version a new address — Cloudflare caches files, it must never hand out an old one)
+// real totals for the home page (no invented numbers): businesses found and how many show a phone or email.
+// Counting is not free on a big collection, so the numbers are kept for 30 minutes.
+let publicStats = { at: 0, data: null };
+publicRoutes.get('/stats', ah(async () => {
+  if (publicStats.data && Date.now() - publicStats.at < 30 * 60e3) return publicStats.data;
+  const [businesses, withContact] = await Promise.all([
+    col('pages').estimatedDocumentCount(),
+    col('pages').countDocuments({ $or: [{ 'phones.0': { $exists: true } }, { 'emails.0': { $exists: true } }, { 'whatsapp.0': { $exists: true } }] }),
+  ]);
+  publicStats = { at: Date.now(), data: { businesses, withContact } };
+  return publicStats.data;
+}));
+
 publicRoutes.get('/extension', ah(async () => ({ version: latestExtension(), url: `/downloads/fb-lead-finder-extension.zip?v=${latestExtension()}`, storeUrl: process.env.EXTENSION_STORE_URL || null })));
 
 publicRoutes.post('/payments/webhook/:provider', express.raw({ type: '*/*', limit: '1mb' }), ah(async (req) => {

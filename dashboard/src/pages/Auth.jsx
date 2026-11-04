@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { CheckCircle2, Eye, EyeOff, Gift, Lock, Mail, User } from 'lucide-react';
+import { AtSign, CheckCircle2, Eye, EyeOff, Gift, Lock, Mail, MessageCircle, Phone, User } from 'lucide-react';
+import { ContactChip, DEMO_ROWS } from '../marketing/HeroDemo';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { ShimmerButton } from '../components/ui';
@@ -79,14 +80,17 @@ export default function Auth({ mode, onLogin }) {
   const needsPassword = mode !== 'forgot';
   const needsEmail = mode !== 'reset';
   return (
-    <div className="relative flex min-h-dvh flex-col items-center justify-center overflow-hidden bg-slate-50 p-4 dark:bg-slate-950">
-      <div aria-hidden="true" className="pointer-events-none absolute -left-32 -top-32 h-96 w-96 rounded-full bg-indigo-400/25 blur-3xl" />
-      <div aria-hidden="true" className="pointer-events-none absolute -bottom-40 -right-24 h-[28rem] w-[28rem] rounded-full bg-cyan-400/20 blur-3xl" />
+    // the account pages always use the website's dark look (the "dark" class switches the inputs too)
+    <div className="dark grid min-h-dvh bg-[#060816] text-slate-200 lg:grid-cols-[1.05fr_1fr]">
+      <AuthStory mode={mode} freeCredits={freeCredits} />
 
+      <div className="relative flex flex-col items-center justify-center overflow-hidden px-4 py-12 sm:px-8">
+        <div aria-hidden="true" className="pointer-events-none absolute -right-32 -top-32 h-96 w-96 rounded-full bg-indigo-500/15 blur-3xl" />
+        <div aria-hidden="true" className="pointer-events-none absolute -bottom-40 -left-24 h-[26rem] w-[26rem] rounded-full bg-cyan-400/10 blur-3xl lg:hidden" />
       <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 26 }} className="relative w-full max-w-md">
-        <Link to="/" className="mb-6 flex items-center justify-center gap-3">
-          <BrandMark size={44} />
-          <span className="font-display text-xl font-extrabold tracking-tight">FB Lead Finder</span>
+        <Link to="/" className="mb-8 flex items-center justify-center gap-3 lg:hidden">
+          <BrandMark size={40} />
+          <span className="font-display text-xl font-extrabold tracking-tight text-white">FB Lead Finder</span>
         </Link>
 
         {mode === 'signup' && signupOpen === false ? (
@@ -96,8 +100,8 @@ export default function Auth({ mode, onLogin }) {
             <Link to="/login" className="mt-5 inline-block font-semibold text-indigo-600 hover:underline">Log in</Link>
           </div>
         ) : (
-          <form onSubmit={submit} className="card p-7">
-            <h1 className="font-display text-2xl font-extrabold tracking-tight">{title}</h1>
+          <form onSubmit={submit} className="rounded-3xl border border-white/10 bg-white/[0.03] p-7 shadow-2xl shadow-black/40 backdrop-blur-xl sm:p-8">
+            <h1 className="font-display text-2xl font-extrabold tracking-tight text-white sm:text-3xl">{title}</h1>
             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{sub}</p>
 
             {mode === 'signup' && freeCredits > 0 && (
@@ -194,7 +198,74 @@ export default function Auth({ mode, onLogin }) {
             </p>
           </form>
         )}
+        <p className="mt-6 text-center text-xs text-slate-500">
+          <Link to="/" className="hover:text-slate-300">← Back to the website</Link>
+        </p>
       </motion.div>
+      </div>
     </div>
+  );
+}
+
+const STORY = {
+  login: ['Welcome back.', 'Your searches kept running while you were away — your leads are waiting.'],
+  signup: ['Your next clients are already advertising.', 'Type a keyword, pick a country, and get every business running ads for it — with the contacts they publish.'],
+  forgot: ['It happens to everyone.', "We'll email you a link to choose a new password."],
+  reset: ['Almost there.', 'Choose a new password and you are back in.'],
+};
+
+/** The left half on a wide screen: the brand, one line of the story and a small live preview. */
+function AuthStory({ mode, freeCredits }) {
+  const [title, sub] = STORY[mode];
+  return (
+    <aside className="relative hidden overflow-hidden border-r border-white/10 lg:flex lg:flex-col">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+        <div className="absolute -left-40 -top-40 h-[36rem] w-[36rem] rounded-full bg-[radial-gradient(closest-side,rgba(99,102,241,0.35),transparent)]" />
+        <div className="absolute -bottom-48 right-[-10rem] h-[32rem] w-[32rem] rounded-full bg-[radial-gradient(closest-side,rgba(34,211,238,0.18),transparent)]" />
+        <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.04)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.04)_1px,transparent_1px)] bg-[size:56px_56px] [mask-image:radial-gradient(ellipse_at_30%_40%,#000_30%,transparent_75%)]" />
+      </div>
+      <div className="relative flex flex-1 flex-col px-12 py-10 xl:px-16">
+        <Link to="/" className="flex items-center gap-3">
+          <BrandMark size={36} />
+          <span className="font-display text-lg font-extrabold tracking-tight text-white">FB Lead Finder</span>
+        </Link>
+        <div className="my-auto max-w-lg py-12">
+          <motion.h2 key={title} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }} className="font-display text-4xl font-extrabold leading-[1.1] tracking-tight text-white xl:text-5xl">
+            {title}
+          </motion.h2>
+          <motion.p key={sub} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.15 }} className="mt-5 text-lg leading-relaxed text-slate-400">{sub}</motion.p>
+          <ul className="mt-10 space-y-2.5">
+            {DEMO_ROWS.slice(0, 4).map((r, i) => (
+              <motion.li
+                key={r.name}
+                initial={{ opacity: 0, x: -16 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay: 0.25 + i * 0.12, duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+                className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3 backdrop-blur"
+              >
+                <span className={`flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br text-sm font-bold text-white ${r.tone}`}>{r.name[0]}</span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-white">{r.name}</p>
+                  <p className="text-xs text-slate-500">{r.cat} · <span className="text-emerald-400/90">Active {r.days} days</span></p>
+                </div>
+                <div className="flex gap-1">
+                  <ContactChip icon={Phone} on={r.phone} lit label="Phone" />
+                  <ContactChip icon={MessageCircle} on={r.wa} lit label="WhatsApp" />
+                  <ContactChip icon={AtSign} on={r.mail} lit label="Email" />
+                </div>
+              </motion.li>
+            ))}
+          </ul>
+        </div>
+        <ul className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-slate-400">
+          {[mode === 'signup' && freeCredits > 0 ? `${freeCredits} free credits` : 'Free credits to start', 'No card needed', 'Cancel any time'].map((x) => (
+            <li key={x} className="flex items-center gap-1.5">
+              <CheckCircle2 className="h-4 w-4 text-emerald-400" aria-hidden="true" /> {x}
+            </li>
+          ))}
+        </ul>
+        <p className="mt-6 text-[11px] text-slate-600">Example businesses shown. Not affiliated with Meta Platforms, Inc.</p>
+      </div>
+    </aside>
   );
 }
