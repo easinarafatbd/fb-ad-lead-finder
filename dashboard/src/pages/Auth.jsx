@@ -80,17 +80,17 @@ export default function Auth({ mode, onLogin }) {
   const needsPassword = mode !== 'forgot';
   const needsEmail = mode !== 'reset';
   return (
-    // the account pages always use the website's dark look (the "dark" class switches the inputs too)
-    <div className="dark grid min-h-dvh bg-[#060816] text-slate-200 lg:grid-cols-[1.05fr_1fr]">
+    // the form side follows light / dark like the website; the story panel on the left is dark in both
+    <div className="grid min-h-dvh bg-slate-50 text-slate-700 dark:bg-[#060816] dark:text-slate-200 lg:grid-cols-[1.05fr_1fr]">
       <AuthStory mode={mode} freeCredits={freeCredits} />
 
       <div className="relative flex flex-col items-center justify-center overflow-hidden px-4 py-12 sm:px-8">
-        <div aria-hidden="true" className="pointer-events-none absolute -right-32 -top-32 h-96 w-96 rounded-full bg-indigo-500/15 blur-3xl" />
+        <div aria-hidden="true" className="pointer-events-none absolute -right-32 -top-32 h-96 w-96 rounded-full bg-indigo-400/20 blur-3xl dark:bg-indigo-500/15" />
         <div aria-hidden="true" className="pointer-events-none absolute -bottom-40 -left-24 h-[26rem] w-[26rem] rounded-full bg-cyan-400/10 blur-3xl lg:hidden" />
       <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 26 }} className="relative w-full max-w-md">
         <Link to="/" className="mb-8 flex items-center justify-center gap-3 lg:hidden">
           <BrandMark size={40} />
-          <span className="font-display text-xl font-extrabold tracking-tight text-white">FB Lead Finder</span>
+          <span className="font-display text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">FB Lead Finder</span>
         </Link>
 
         {mode === 'signup' && signupOpen === false ? (
@@ -100,8 +100,8 @@ export default function Auth({ mode, onLogin }) {
             <Link to="/login" className="mt-5 inline-block font-semibold text-indigo-600 hover:underline">Log in</Link>
           </div>
         ) : (
-          <form onSubmit={submit} className="rounded-3xl border border-white/10 bg-white/[0.03] p-7 shadow-2xl shadow-black/40 backdrop-blur-xl sm:p-8">
-            <h1 className="font-display text-2xl font-extrabold tracking-tight text-white sm:text-3xl">{title}</h1>
+          <form onSubmit={submit} className="rounded-3xl border border-slate-200 bg-white p-7 shadow-xl shadow-slate-200/60 backdrop-blur-xl dark:border-white/10 dark:bg-white/[0.03] dark:shadow-2xl dark:shadow-black/40 sm:p-8">
+            <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-3xl">{title}</h1>
             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{sub}</p>
 
             {mode === 'signup' && freeCredits > 0 && (
@@ -199,7 +199,7 @@ export default function Auth({ mode, onLogin }) {
           </form>
         )}
         <p className="mt-6 text-center text-xs text-slate-500">
-          <Link to="/" className="hover:text-slate-300">← Back to the website</Link>
+          <Link to="/" className="hover:text-slate-700 dark:hover:text-slate-300">← Back to the website</Link>
         </p>
       </motion.div>
       </div>
@@ -218,7 +218,7 @@ const STORY = {
 function AuthStory({ mode, freeCredits }) {
   const [title, sub] = STORY[mode];
   return (
-    <aside className="relative hidden overflow-hidden border-r border-white/10 lg:flex lg:flex-col">
+    <aside className="dark relative hidden overflow-hidden border-r border-white/10 bg-[#060816] text-slate-200 lg:flex lg:flex-col">
       <div aria-hidden="true" className="pointer-events-none absolute inset-0">
         <div className="absolute -left-40 -top-40 h-[36rem] w-[36rem] rounded-full bg-[radial-gradient(closest-side,rgba(99,102,241,0.35),transparent)]" />
         <div className="absolute -bottom-48 right-[-10rem] h-[32rem] w-[32rem] rounded-full bg-[radial-gradient(closest-side,rgba(34,211,238,0.18),transparent)]" />

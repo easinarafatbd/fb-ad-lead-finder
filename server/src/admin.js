@@ -10,6 +10,7 @@ import { announce, notifyWorkspace } from './inbox.js';
 import { providerList } from './payments.js';
 import { deleteWorkspaceData, oid } from './projects.js';
 import { startOfToday } from './util.js';
+import { onboardingMany } from './onboarding.js';
 import { OUTDATED_LIST_DAYS, isOutdated, outdatedExtensions, worker as workerState } from './worker-state.js';
 import liveRoutes from './adminLive.js';
 import { fbAccountPublic, openFbSession, removeFbAccount, saveFbCookies } from './fbAccount.js';
@@ -38,7 +39,9 @@ const activeAdmins = (exceptId) => col('users').countDocuments({ role: 'admin', 
 
 r.get('/users', ah(async () => {
   const users = await col('users').find({}).sort({ createdAt: 1 }).toArray();
-  return Promise.all(users.map(userRow));
+  // getting started (onboarding.js): how far each account has come — a few queries for everybody at once
+  const onb = await onboardingMany(users);
+  return Promise.all(users.map(async (u) => ({ ...(await userRow(u)), onboarding: onb.get(String(u._id)) || null })));
 }));
 
 r.post('/users', ah(async (req) => {

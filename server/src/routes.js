@@ -22,6 +22,7 @@ import { MIN_COLLECT_VERSION, canCollect, serverReads } from './worker.js';
 import { engineLive } from './engineLive.js';
 import { END_REASONS, kickAdlibCollector, serverCollectsFor } from './adlibCollector.js';
 import { engineHealth } from './health.js';
+import { markExport, myOnboarding, recordOnboarding } from './onboarding.js';
 import { adLibraryUrl, cleanAdFilters, cleanEmails, startOfToday, uniq, uniqPhones } from './util.js';
 
 const r = express.Router();
@@ -300,6 +301,10 @@ r.post('/runner/stop', ah(async (req) => {
   await activity('stopped', `Stopped — ${jobs.modifiedCount} searches and ${pages} pages cancelled. Everything found so far is kept.`, { workspaceId: req.ws });
   return { searches: jobs.modifiedCount, pages };
 }));
+
+// ---------------- getting started (onboarding.js): the welcome tour and the checklist ----------------
+r.get('/onboarding', ah(async (req) => myOnboarding(req.user)));
+r.post('/onboarding', ah(async (req) => recordOnboarding(req.user, { action: String(req.body?.action || ''), step: req.body?.step })));
 
 r.get('/meta', ah(async (req) => ({
   keywords: (await col('leads').distinct('keywords', { workspaceId: req.ws })).filter(Boolean).sort(),
@@ -944,6 +949,7 @@ const stamp = () => new Date().toISOString().slice(0, 10);
 
 r.get('/export.xlsx', ah(async (req, res) => {
   await requirePerk(req.ws, 'excelExport'); // CSV is for every plan, Excel for the paid ones
+  markExport(req.ws);
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', `attachment; filename="fb-leads-${stamp()}.xlsx"`);
   const wb = new ExcelJS.stream.xlsx.WorkbookWriter({ stream: res, useStyles: true });
@@ -993,6 +999,7 @@ const csvCell = (v) => {
 };
 
 r.get('/export.csv', ah(async (req, res) => {
+  markExport(req.ws);
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="fb-leads-${stamp()}.csv"`);
   const line = (row) => row.map(csvCell).join(',') + '\r\n';
@@ -1006,7 +1013,7 @@ r.get('/export.csv', ah(async (req, res) => {
 // ---------------- google sheet ----------------
 // Google Sheet sync — a perk of the bigger plans
 r.post('/sheet/test', ah(async (req) => (await requirePerk(req.ws, 'sheetSync'), testSheet(req.ws))));
-r.post('/sheet/sync', ah(async (req) => (await requirePerk(req.ws, 'sheetSync'), syncSheet(req.ws, Boolean(req.body?.all)))));
+r.post('/sheet/sync', ah(async (req) => (await requirePerk(req.ws, 'sheetSync'), markExport(req.ws), syncSheet(req.ws, Boolean(req.body?.all)))));
 r.post('/sheet/pull', ah(async (req) => (await requirePerk(req.ws, 'sheetSync'), pullSheet(req.ws))));
 
 // used by the dev tools only: ingest from a JSON file of ads (admin)

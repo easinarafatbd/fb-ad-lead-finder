@@ -5,6 +5,7 @@ import { ArrowLeft, AtSign, ChevronLeft, ChevronRight, Download, Eye, FolderOpen
 import { api, download, qs } from '../../lib/api';
 import { cn, formatNumber, PHASE, timeAgo } from '../../lib/utils';
 import { Badge, Button, PageHeader, Skeleton } from '../../components/ui';
+import { OnboardingTimeline } from '../../components/Onboarding';
 
 /**
  * Admin → one account: its projects and the leads it collected — read only (server: adminLive.js).
@@ -52,15 +53,23 @@ export default function AdminAccount() {
 
   return (
     <div className="space-y-6">
-      <Link to="/admin/live" className="inline-flex items-center gap-1 text-sm font-semibold text-indigo-600 hover:underline dark:text-indigo-400">
-        <ArrowLeft className="h-4 w-4" /> Live activity
-      </Link>
+      <div className="flex flex-wrap gap-4">
+        <Link to="/admin/users" className="inline-flex items-center gap-1 text-sm font-semibold text-indigo-600 hover:underline dark:text-indigo-400">
+          <ArrowLeft className="h-4 w-4" /> Customers
+        </Link>
+        <Link to="/admin/live" className="inline-flex items-center gap-1 text-sm font-semibold text-slate-500 hover:underline">
+          Live activity
+        </Link>
+      </div>
       <PageHeader
         icon={Eye}
         title={a.name || a.email}
         subtitle={`${a.email} · ${a.planName || a.plan}${a.unlimited ? '' : ` · ${formatNumber(a.credits)} credits`} · ${formatNumber(d.totals.leads)} leads (${formatNumber(d.totals.withContact)} with a contact) · ${formatNumber(d.totals.searches)} searches${a.lastLoginAt ? ` · last login ${timeAgo(a.lastLoginAt)}` : ''} — view only`}
         actions={<Button onClick={csv}><Download className="h-4 w-4" /> CSV{current ? ' (this project)' : ''}</Button>}
       />
+
+      {/* getting started: each step with when it happened, and how far the welcome tour was read */}
+      <OnboardingTimeline onboarding={d.onboarding} />
 
       <section className="card p-5">
         <h2 className="mb-3 flex items-center gap-2 font-display font-bold"><FolderOpen className="h-4 w-4 text-amber-500" /> Projects ({d.projects.length})</h2>

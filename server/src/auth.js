@@ -310,7 +310,7 @@ r.get('/auth/config', ah(async () => ({ signup: await signupOpen() })));
 r.get('/auth/verify', ah(async (req, res) => {
   const user = await useToken(req.query.token, 'verify');
   if (!user) return res.redirect('/login?verify=expired');
-  await col('users').updateOne({ _id: user._id }, { $set: { emailVerified: true } });
+  await col('users').updateOne({ _id: user._id }, { $set: { emailVerified: true }, $min: { emailVerifiedAt: new Date() } });
   return res.redirect('/dashboard?verified=1');
 }));
 

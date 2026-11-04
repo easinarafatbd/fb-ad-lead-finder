@@ -545,7 +545,10 @@ export default function Searches() {
     return () => clearInterval(t);
   }, [running]);
   useEffect(() => {
-    if (params.get('new')) {
+    // ?kw=skin care,gym — keywords handed over from a link (the welcome tour's examples)
+    const kw = (params.get('kw') || '').split(',').map((k) => k.trim().slice(0, 200)).filter(Boolean).slice(0, 50);
+    if (kw.length) setKeywords((v) => [...new Set([...v, ...kw])]);
+    if (params.get('new') || kw.length) {
       inputRef.current?.focus();
       setParams({}, { replace: true });
     }

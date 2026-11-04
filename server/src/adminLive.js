@@ -12,6 +12,7 @@ import { serverCollects } from './adlibCollector.js';
 import { engineLive } from './engineLive.js';
 import { pcName } from './pcs.js';
 import { accountOf } from './billing.js';
+import { onboardingOf } from './onboarding.js';
 
 const r = express.Router();
 const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).then((out) => out !== undefined && !res.headersSent && res.json(out)).catch(next);
@@ -139,7 +140,10 @@ async function accountWs(id) {
 
 r.get('/accounts/:ws', ah(async (req) => {
   const w = await accountWs(req.params.ws);
-  const owner = await col('users').findOne({ workspaceId: w._id }, { sort: { createdAt: 1 }, projection: { email: 1, name: 1, role: 1, createdAt: 1, lastLoginAt: 1 } });
+  const owner = await col('users').findOne(
+    { workspaceId: w._id },
+    { sort: { createdAt: 1 }, projection: { email: 1, name: 1, role: 1, createdAt: 1, lastLoginAt: 1, workspaceId: 1, emailVerified: 1, emailVerifiedAt: 1, onboarding: 1 } },
+  );
   const projects = await col('projects').find({ workspaceId: w._id }).sort({ createdAt: -1 }).toArray();
   return {
     account: { workspaceId: String(w._id), name: owner?.name || w.name, email: owner?.email || '', role: owner?.role || '', since: owner?.createdAt, lastLoginAt: owner?.lastLoginAt || null, ...(await accountOf(w._id)) },
@@ -148,6 +152,8 @@ r.get('/accounts/:ws', ah(async (req) => {
       withContact: await col('leads').countDocuments({ workspaceId: w._id, ...CONTACT }),
       searches: await col('jobs').countDocuments({ workspaceId: w._id }),
     },
+    // getting started (onboarding.js): each step with when it happened, and how far the welcome tour was read
+    onboarding: owner ? await onboardingOf(owner) : null,
     projects: await Promise.all(projects.map(async (p) => ({ id: String(p._id), name: p.name, country: p.country, source: p.source || 'search', createdAt: p.createdAt, ...(await projectStats(p)) }))),
   };
 }));

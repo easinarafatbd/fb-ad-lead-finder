@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Ban, CheckCircle2, KeyRound, Plus, Trash2, UserCog } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { formatNumber, timeAgo } from '../lib/utils';
 import { Badge, Button, EmptyState, Modal, PageHeader, Skeleton } from '../components/ui';
+import { OnboardingPill } from '../components/Onboarding';
 
 function NewUserModal({ open, onClose, onCreated }) {
   const empty = { name: '', email: '', password: '', role: 'member', searchesPerDay: '' };
@@ -220,6 +222,7 @@ export default function Users() {
                 <th className="px-4 py-3 text-right">Leads</th>
                 <th className="px-4 py-3">Searches today / limit</th>
                 <th className="px-4 py-3">Last login</th>
+                <th className="px-4 py-3" title="Getting started: account · email · extension · first search · first leads · first export">Getting started</th>
                 <th className="px-4 py-3" />
               </tr>
             </thead>
@@ -229,7 +232,10 @@ export default function Users() {
                 return (
                   <tr key={u.id} className="border-b border-slate-50 last:border-0 dark:border-white/5">
                     <td className="px-4 py-3">
-                      <div className="font-semibold">{u.name}{self && <span className="ml-1.5 text-xs font-normal text-slate-400">(you)</span>}</div>
+                      <Link to={`/admin/accounts/${u.workspaceId}`} className="font-semibold hover:text-indigo-600 hover:underline" title="Open this account: getting started, projects and leads">
+                        {u.name}
+                      </Link>
+                      {self && <span className="ml-1.5 text-xs font-normal text-slate-400">(you)</span>}
                       <div className="text-xs text-slate-500">{u.email}</div>
                       {u.phone && <div className="text-xs text-slate-500">{u.phone}{u.country ? ` · ${u.country}` : ''}</div>}
                       <div className="mt-1 flex gap-1">
@@ -285,6 +291,11 @@ export default function Users() {
                       </div>
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-500">{u.lastLoginAt ? timeAgo(u.lastLoginAt) : 'never'}</td>
+                    <td className="px-4 py-3">
+                      <Link to={`/admin/accounts/${u.workspaceId}`} className="block rounded-lg px-1 py-0.5 hover:bg-slate-50 dark:hover:bg-white/5" aria-label={`Getting started of ${u.email}`}>
+                        <OnboardingPill onboarding={u.onboarding} />
+                      </Link>
+                    </td>
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-1">
                         <Button size="sm" variant="ghost" onClick={() => setReset(u)} title="Set a new password"><KeyRound className="h-3.5 w-3.5" /></Button>

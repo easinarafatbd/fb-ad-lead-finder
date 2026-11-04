@@ -241,6 +241,40 @@ try {
     await col('jobs').deleteMany({ _id: { $in: [busyKw, srv, ext, dup, done, other] } });
   }
 
+  // ---------- getting started: the welcome tour and the checklist (onboarding.js) ----------
+  {
+    const C = await createUser({ email: `e2e-c-${tag}@test.local`, name: 'E2E Newbie', password: pw, role: 'member' });
+    created.push(C);
+    const c = await login(C.email, pw);
+    let o = (await req('GET', '/api/onboarding', { cookie: c.cookie })).json;
+    ok(o.showTour === true && o.showChecklist === true, 'a new account: the welcome tour opens and the checklist shows');
+    ok(o.steps.map((s) => s.key).join(',') === 'signup,email,extension,search,leads,export', 'a customer gets 6 steps (with the extension)');
+    ok(o.steps[0].done && !o.steps.find((s) => s.key === 'search').done && o.done === 2, 'signed up + email done, no search yet');
+    o = (await req('POST', '/api/onboarding', { cookie: c.cookie, body: { action: 'tour-step', step: 3 } })).json;
+    ok(o.tour.step === 3 && o.tour.startedAt && o.showTour === true, 'tour: step 3 read is recorded');
+    o = (await req('POST', '/api/onboarding', { cookie: c.cookie, body: { action: 'tour-step', step: 2 } })).json;
+    ok(o.tour.step === 3, 'going back does not lower the furthest step read');
+    o = (await req('POST', '/api/onboarding', { cookie: c.cookie, body: { action: 'tour-skip' } })).json;
+    ok(o.showTour === false && o.tour.skippedAt, 'closing the tour: it does not open again');
+    ok((await req('POST', '/api/onboarding', { cookie: c.cookie, body: { action: 'nope' } })).status === 400, 'unknown action → 400');
+    await fetch(`${BASE}/api/export.csv`, { headers: { cookie: c.cookie } }).then((r) => r.text());
+    o = (await req('GET', '/api/onboarding', { cookie: c.cookie })).json;
+    ok(o.steps.find((s) => s.key === 'export').done, 'a CSV export ticks "Exported leads"');
+    o = (await req('POST', '/api/onboarding', { cookie: c.cookie, body: { action: 'hide-checklist' } })).json;
+    ok(o.showChecklist === false, 'the checklist can be hidden');
+    // the member who already searched: no tour; the admin (team): no tour, no extension step
+    const ob = (await req('GET', '/api/onboarding', { cookie: b.cookie })).json;
+    ok(ob.showTour === false && ob.steps.find((s) => s.key === 'search').done, 'an account that already searched: no tour');
+    const oa = (await req('GET', '/api/onboarding', { cookie: a.cookie })).json;
+    ok(oa.showTour === false && oa.showChecklist === false && !oa.steps.some((s) => s.key === 'extension'), 'the admin: no tour, no checklist, no extension step');
+    // the admin sees it: in the customer list and on the account page
+    const row = (await req('GET', '/api/admin/users', { cookie: a.cookie })).json.find((u) => u.email === C.email);
+    ok(row?.onboarding?.done === 3 && row.onboarding.total === 6 && row.onboarding.tour.skippedAt && row.onboarding.tour.step === 3, 'admin customer list: 3/6 and "closed the tour at step 3"');
+    const acc = (await req('GET', `/api/admin/accounts/${C.workspaceId}`, { cookie: a.cookie })).json;
+    ok(acc.onboarding?.steps?.length === 6 && acc.onboarding.steps.find((s) => s.key === 'export').at, 'admin account page: the steps with their times');
+    ok((await req('GET', `/api/admin/accounts/${C.workspaceId}`, { cookie: b.cookie })).status === 403, "a member can't see another account's progress");
+  }
+
   // ---------- CSV ----------
   const csv = await fetch(`${BASE}/api/export.csv`, { headers: { cookie: a.cookie } }).then((r) => r.text());
   ok(csv.includes(`"'=HYPERLINK`) && !csv.includes('",=HYPERLINK') && !csv.includes(',"=HYPERLINK'), 'CSV: formula text is neutralised');

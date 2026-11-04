@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
@@ -10,6 +10,7 @@ import { Badge, EmptyState, KpiCard, PageHeader, Progress, ShimmerButton, Skelet
 import { FolderIcon } from '../components/FileIcons';
 import { ActivityFeed, HealthPanel, IP_HEALTH_KEYS, LiveBoard, NowLine, PipelineSteps, ProxyCard } from '../components/Pipeline';
 import { useStats } from '../components/Layout';
+import { GettingStarted, WelcomeTour, useOnboarding } from '../components/Onboarding';
 
 /** Something is moving: a search collecting, pages waiting or being read. */
 const isBusy = (p) => !!p && (!!p.collecting || p.pendingAll > 0 || (p.live?.lanes?.length || 0) > 0);
@@ -70,6 +71,26 @@ export default function Dashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // getting started (components/Onboarding.jsx): the tour opens by itself once, for a new account
+  const onb = useOnboarding();
+  const [tour, setTour] = useState(false);
+  const tourDone = useRef(false);
+  const autoOpened = useRef(false);
+  useEffect(() => {
+    if (onb.o?.showTour && !autoOpened.current) {
+      autoOpened.current = true;
+      setTour(true);
+    }
+  }, [onb.o?.showTour]);
+  // the checklist follows what happens (a search started, leads found) without reloading
+  useEffect(() => {
+    if (!onb.o?.showChecklist) return undefined;
+    const t = setInterval(() => !document.hidden && onb.load(), 30000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onb.o?.showChecklist]);
+  const credits = pipe?.account ? (pipe.account.unlimited ? null : pipe.account.credits) : stats?.account && !stats.account.unlimited ? stats.account.credits : null;
+
   const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
   // customers see what is found and how far it is; the engine's inner workings are for the team only
   const admin = me?.user.role === 'admin';
@@ -87,44 +108,24 @@ export default function Dashboard() {
         }
       />
 
-      {/* a new customer: three steps to the first leads */}
-      {pipe && me?.user.role !== 'admin' && (!pipe.extensionConnected || !stats?.total) && (
-        <section className="card overflow-hidden" aria-labelledby="start-h">
-          <div className="border-b border-slate-100 bg-gradient-to-r from-indigo-600 to-blue-600 px-6 py-4 text-white dark:border-white/10">
-            <h2 id="start-h" className="font-display text-lg font-bold">Get your first leads in 3 steps</h2>
-            <p className="text-sm text-white/80">You have {pipe.account?.unlimited ? 'unlimited' : formatNumber(pipe.account?.credits || 0)} credits — 1 credit = 1 Facebook Page read.</p>
-          </div>
-          <ol className="grid gap-px bg-slate-100 sm:grid-cols-3 dark:bg-white/10">
-            {(pipe.serverCollector
-              ? [
-                  [me?.user.emailVerified !== false, 'Confirm your email', 'Click the link we sent to your inbox.', null],
-                  [stats?.total > 0 || !!pipe.collecting || (pipe.queued?.length || 0) > 0, 'Start a keyword search', 'Type a keyword and pick a country — our cloud server collects the ads in the background.', '/search?new=1'],
-                  [stats?.withPhone > 0 || stats?.withEmail > 0, 'Export verified leads', 'Filter by phone, WhatsApp, or email and export to Excel, CSV, or Google Sheets.', '/leads'],
-                ]
-              : [
-                  [me?.user.emailVerified !== false, 'Confirm your email', 'Click the link we sent you.', null],
-                  [pipe.extensionConnected, 'Connect the Chrome extension', 'Your searches run in your own Chrome.', '/connect-extension'],
-                  [stats?.total > 0, 'Start a search', 'Type a keyword, pick a country.', '/search?new=1'],
-                ]
-            ).map(([done, title, text, to], i) => (
-              <li key={title} className="bg-white p-5 dark:bg-slate-900">
-                <div className="flex items-center gap-2">
-                  <span className={cn('flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold', done ? 'bg-emerald-500 text-white' : 'bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-200')}>
-                    {done ? <Check className="h-4 w-4" /> : i + 1}
-                  </span>
-                  <span className={cn('font-semibold', done && 'text-slate-400 line-through')}>{title}</span>
-                </div>
-                <p className="mt-1.5 text-sm text-slate-500">{text}</p>
-                {!done && to && (
-                  <Link to={to} className="mt-3 inline-flex items-center gap-1 text-sm font-bold text-indigo-600 hover:underline dark:text-indigo-400">
-                    {!pipe.serverCollector && i === 1 ? 'Connect now' : 'Start'} <ArrowRight className="h-4 w-4" />
-                  </Link>
-                )}
-              </li>
-            ))}
-          </ol>
-        </section>
-      )}
+      {/* a new account: the getting-started checklist (each step ticks itself) — and the welcome tour once */}
+      <GettingStarted onboarding={onb.o} credits={credits} onHide={() => onb.send('hide-checklist')} onTour={() => setTour(true)} />
+      <WelcomeTour
+        open={tour}
+        onboarding={onb.o}
+        credits={credits}
+        firstName={me?.user.firstName || (me?.user.name || '').split(' ')[0]}
+        onStep={(n) => onb.send('tour-step', n)}
+        onClose={() => {
+          setTour(false);
+          if (!tourDone.current) onb.send('tour-skip');
+        }}
+        onDone={() => {
+          tourDone.current = true;
+          setTour(false);
+          onb.send('tour-done');
+        }}
+      />
 
       {/* 1 — one line: what is happening right now, and anything that needs you */}
       <section aria-labelledby="now-h" className="-mt-2 space-y-3">
