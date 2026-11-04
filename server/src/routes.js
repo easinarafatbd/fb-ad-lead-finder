@@ -536,11 +536,13 @@ r.post('/jobs', ah(async (req) => {
   const minAds = acc.minAdsFilter ? Math.max(1, Math.round(Number(b.minAds) || 1)) : 1;
   const filters = cleanAdFilters(b.filters); // the Ad Library's own filters and sort — built into its link
   const now = Date.now();
+  // the keywords started together are one batch — they can be started again together (Searches → batches)
+  const batchId = crypto.randomBytes(8).toString('hex');
   const docs = [];
   for (const [i, keyword] of keywords.entries()) {
     docs.push({
       workspaceId: req.ws, userId: req.user._id, keyword, country, maxAds, minAds, filters, url: adLibraryUrl(keyword, country, filters), phase: 'queued', manual: false,
-      adsSeen: 0, pageIds: [], projectId: await ensureProject(req.ws, keyword, country), createdAt: new Date(now + i),
+      adsSeen: 0, pageIds: [], projectId: await ensureProject(req.ws, keyword, country), createdAt: new Date(now + i), batchId, batchAt: new Date(now),
     });
   }
   await col('jobs').insertMany(docs);
@@ -591,6 +593,106 @@ r.post('/jobs/:id/requeue', ah(async (req) => {
   );
   kickAdlibCollector().catch(() => {});
   return { ok: true };
+}));
+
+// ---------------- batches: the keywords that were started together ----------------
+// Each "Start searches" press is one batch (batchId). Searches from before batches existed are grouped by
+// the moment they were added (one press = createdAt a few ms apart, same person).
+const BATCH_DAYS = 30;
+const LEGACY_GAP_MS = 2000;
+
+async function listBatches(ws) {
+  const since = new Date(Date.now() - BATCH_DAYS * 86400e3);
+  const jobs = await col('jobs')
+    .find({ workspaceId: ws, kind: { $ne: 'links' }, $or: [{ batchAt: { $gte: since } }, { batchAt: { $exists: false }, createdAt: { $gte: since } }] })
+    .project({ keyword: 1, phase: 1, createdAt: 1, batchId: 1, batchAt: 1, userId: 1 })
+    .sort({ createdAt: 1 })
+    .toArray();
+  const groups = new Map();
+  let legacy = null; // the open group of old searches
+  for (const j of jobs) {
+    let key;
+    if (j.batchId) key = j.batchId;
+    else {
+      const t = new Date(j.createdAt).getTime();
+      if (!legacy || t - legacy.last > LEGACY_GAP_MS || String(legacy.user) !== String(j.userId)) legacy = { key: `old-${j._id}`, user: j.userId };
+      legacy.last = t;
+      key = legacy.key;
+    }
+    if (!groups.has(key)) groups.set(key, { id: key, at: j.batchAt || j.createdAt, jobs: [] });
+    groups.get(key).jobs.push(j);
+  }
+  return [...groups.values()]
+    .filter((g) => g.jobs.length > 1) // one keyword on its own has its own "Search again"
+    .map((g) => {
+      const n = (p) => g.jobs.filter((j) => j.phase === p).length;
+      return {
+        id: g.id,
+        at: g.jobs.reduce((m, j) => (new Date(j.createdAt) < new Date(m) ? j.createdAt : m), g.at),
+        total: g.jobs.length,
+        waiting: n('queued'),
+        collecting: n('collecting'),
+        stopped: n('stopped'),
+        done: g.jobs.length - n('queued') - n('collecting') - n('stopped'),
+        keywords: g.jobs.map((j) => j.keyword),
+        ids: g.jobs.map((j) => String(j._id)),
+      };
+    })
+    .sort((a, b) => new Date(b.at) - new Date(a.at))
+    .slice(0, 30);
+}
+r.get('/jobs/batches', ah(async (req) => listBatches(req.ws)));
+
+/**
+ * Start the stopped searches of one batch again, together. A search the server was collecting goes on
+ * where it stopped (its place in the Ad Library results is kept); the others start from the top, like
+ * "Search again". Their pages that Stop cancelled are queued again too. A keyword that is already waiting
+ * or collecting is skipped. The whole batch keeps belonging together (old searches get a batchId here).
+ */
+r.post('/jobs/batches/restart', ah(async (req) => {
+  const ids = (Array.isArray(req.body?.ids) ? req.body.ids : []).slice(0, 500).map(String).filter((x) => /^[0-9a-f]{24}$/.test(x)).map((x) => oid(x));
+  if (!ids.length) throw httpError(400, 'No searches given');
+  const all = await col('jobs').find({ _id: { $in: ids }, workspaceId: req.ws, kind: { $ne: 'links' } }).sort({ createdAt: 1 }).toArray();
+  const stopped = all.filter((j) => j.phase === 'stopped');
+  const busy = new Set(
+    (await col('jobs').find({ workspaceId: req.ws, phase: { $in: ['queued', 'collecting'] } }).project({ keyword: 1, country: 1 }).toArray()).map((j) => `${j.country}|${j.keyword.trim().toLowerCase()}`),
+  );
+  const todo = [];
+  for (const j of stopped) {
+    const key = `${j.country}|${j.keyword.trim().toLowerCase()}`;
+    if (busy.has(key)) continue; // already running, or the same keyword twice
+    busy.add(key);
+    todo.push(j);
+  }
+  const projectIds = [...new Set(todo.map((j) => j.projectId).filter(Boolean).map(String))].map((id) => oid(id));
+  const pageIds = projectIds.length ? await col('leads').distinct('pageId', { workspaceId: req.ws, projectIds: { $in: projectIds }, scrapeStatus: 'stopped' }) : [];
+  if (!todo.length && !pageIds.length) return { searches: 0, pages: 0, skipped: stopped.length - todo.length };
+  if (todo.length) await checkSearchQuota(req, todo.length);
+
+  // old searches: tie the whole group together first, so it stays one batch after the restart
+  const untagged = all.filter((j) => !j.batchId);
+  if (untagged.length) {
+    const batchAt = all.reduce((m, j) => (new Date(j.createdAt) < m ? new Date(j.createdAt) : m), new Date());
+    await col('jobs').updateMany({ _id: { $in: untagged.map((j) => j._id) } }, { $set: { batchId: crypto.randomBytes(8).toString('hex'), batchAt } });
+  }
+  const now = Date.now();
+  for (const [i, j] of todo.entries()) {
+    // the server collector can continue from its saved place; anything else starts from the first result
+    const resume = j.collector === 'server' && j.collectCursor && j.adsSeen > 0 && (j.minAds || 1) <= 1;
+    await col('jobs').updateOne(
+      { _id: j._id, phase: 'stopped' },
+      resume
+        ? { $set: { phase: 'queued', createdAt: new Date(now + i) }, $unset: { collectedAt: '', stoppedAt: '', note: '', notifiedAt: '', endReason: '' } }
+        : {
+            $set: { phase: 'queued', createdAt: new Date(now + i), adsSeen: 0, versionsSeen: 0 },
+            $unset: { startedAt: '', collectedAt: '', stoppedAt: '', note: '', notifiedAt: '', collectCursor: '', totalResults: '', pagesFetched: '', endReason: '', repeatPages: '' },
+          },
+    );
+  }
+  const pages = await queuePages(req.ws, pageIds);
+  await activity('resumed', `Started again: ${todo.length} stopped searches of a batch${pages ? ` and ${pages} stopped pages` : ''}`, { workspaceId: req.ws });
+  kickAdlibCollector().catch(() => {});
+  return { searches: todo.length, pages, skipped: stopped.length - todo.length };
 }));
 
 // ---------------- settings ----------------

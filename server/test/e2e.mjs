@@ -202,6 +202,45 @@ try {
   ok((await col('pages').findOne({ pageId: P(3) })).scrapeStatus === 'stopped', 'page only the member wanted → stopped');
   ok((await col('pages').findOne({ pageId: P(2) })).scrapeStatus === 'pending', "admin's pending page is NOT stopped by the member");
 
+  // ---------- batches: the keywords started together, and starting a stopped batch again ----------
+  {
+    const kws = [`e2e bt one ${tag}`, `e2e bt two ${tag}`, `e2e bt three ${tag}`];
+    const made = await req('POST', '/api/jobs', { cookie: a.cookie, body: { keywords: kws, country: 'BD' } });
+    ok(made.status === 200 && made.json.created === 3, 'three keywords started together');
+    const batchJobs = await col('jobs').find({ workspaceId: A.workspaceId, keyword: { $in: kws } }).toArray();
+    ok(new Set(batchJobs.map((j) => j.batchId)).size === 1 && batchJobs[0].batchId && batchJobs[0].batchAt, 'they share one batchId');
+    let list = (await req('GET', '/api/jobs/batches', { cookie: a.cookie })).json;
+    const nb = list.find((x) => x.id === batchJobs[0].batchId);
+    ok(nb && nb.total === 3 && nb.ids.length === 3, 'the batch is listed with its 3 searches');
+    ok(!(await req('GET', '/api/jobs/batches', { cookie: b.cookie })).json.some((x) => x.id === nb?.id), "a member doesn't see the admin's batches");
+    await col('jobs').deleteMany({ _id: { $in: batchJobs.map((j) => j._id) } });
+
+    // searches from before batches existed: grouped by the moment they were added (a few ms apart, same person)
+    const t0 = Date.now() - 86400e3;
+    const base = { workspaceId: A.workspaceId, userId: A._id, country: 'BD', pageIds: [], phase: 'stopped', stoppedAt: new Date() };
+    const ins = async (d) => (await col('jobs').insertOne({ ...base, ...d })).insertedId;
+    const busyKw = await ins({ keyword: `e2e lg busy ${tag}`, phase: 'queued', createdAt: new Date(t0 - 3600e3) });
+    const srv = await ins({ keyword: `e2e lg server ${tag}`, createdAt: new Date(t0), collector: 'server', collectCursor: 'CURSOR1', adsSeen: 40, startedAt: new Date(t0) });
+    const ext = await ins({ keyword: `e2e lg ext ${tag}`, createdAt: new Date(t0 + 1), collector: 'pc-1', adsSeen: 25, collectCursor: 'X', startedAt: new Date(t0) });
+    const dup = await ins({ keyword: `E2E LG BUSY ${tag}`, createdAt: new Date(t0 + 2) }); // the same keyword is already waiting
+    const done = await ins({ keyword: `e2e lg done ${tag}`, createdAt: new Date(t0 + 3), phase: 'collected', stoppedAt: undefined });
+    const other = await ins({ keyword: `e2e lg later ${tag}`, createdAt: new Date(t0 + 60e3) }); // a minute later: another press
+    list = (await req('GET', '/api/jobs/batches', { cookie: a.cookie })).json;
+    const lg = list.find((x) => x.ids.includes(String(srv)));
+    ok(lg && lg.total === 4 && lg.stopped === 3 && lg.done === 1 && !lg.ids.includes(String(other)), 'old searches added together form one batch (4), a later one is not in it');
+    const rs = await req('POST', '/api/jobs/batches/restart', { cookie: a.cookie, body: { ids: lg.ids } });
+    ok(rs.status === 200 && rs.json.searches === 2 && rs.json.skipped === 1, 'Start stopped again → 2 started, 1 skipped (its keyword is already waiting)');
+    const [jS, jE, jD, jDone, jO] = await Promise.all([srv, ext, dup, done, other].map((id) => col('jobs').findOne({ _id: id })));
+    ok(['queued', 'collecting'].includes(jS.phase) && jS.collectCursor === 'CURSOR1' && jS.adsSeen === 40 && jS.startedAt && !jS.stoppedAt, 'a server search continues where it stopped (place + ads + start time kept)');
+    ok(['queued', 'collecting'].includes(jE.phase) && !jE.collectCursor && jE.adsSeen === 0 && !jE.startedAt, "an extension's search starts again from the top");
+    ok(jD.phase === 'stopped' && jDone.phase === 'collected' && jO.phase === 'stopped', 'the skipped one, the done one and the other batch are left alone');
+    ok(jS.batchId && [jE, jD, jDone].every((j) => j.batchId === jS.batchId) && !jO.batchId, 'the old group now has one batchId, so it stays together after the restart');
+    list = (await req('GET', '/api/jobs/batches', { cookie: a.cookie })).json;
+    ok(list.find((x) => x.id === jS.batchId)?.total === 4, 'still one batch of 4 after the restart');
+    ok((await req('POST', '/api/jobs/batches/restart', { cookie: b.cookie, body: { ids: lg.ids } })).json.searches === 0, "a member can't start the admin's searches");
+    await col('jobs').deleteMany({ _id: { $in: [busyKw, srv, ext, dup, done, other] } });
+  }
+
   // ---------- CSV ----------
   const csv = await fetch(`${BASE}/api/export.csv`, { headers: { cookie: a.cookie } }).then((r) => r.text());
   ok(csv.includes(`"'=HYPERLINK`) && !csv.includes('",=HYPERLINK') && !csv.includes(',"=HYPERLINK'), 'CSV: formula text is neutralised');

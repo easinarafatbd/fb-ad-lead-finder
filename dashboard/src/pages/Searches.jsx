@@ -6,7 +6,7 @@ import {
   CheckCircle2, CircleStop, Clock, ExternalLink, FileSearch, FolderOpen, Hourglass, Link2, Loader2, Lock, RotateCw, Search, Sparkles, Trash2, X,
 } from 'lucide-react';
 import { api, extensionHere, kickExtension } from '../lib/api';
-import { COUNTRIES, cn, formatNumber, timeAgo } from '../lib/utils';
+import { COUNTRIES, clockTime, cn, formatNumber, timeAgo } from '../lib/utils';
 import { Button, EmptyState, Modal, PageHeader, Progress, ShimmerButton, Skeleton } from '../components/ui';
 import { useStats } from '../components/Layout';
 import { useAuth } from '../lib/auth';
@@ -472,6 +472,38 @@ export default function Searches() {
       toast.error(e.message);
     }
   };
+  // batches: the keywords started together (10 at once, then 15 at once …) — a stopped batch starts again together
+  const [batches, setBatches] = useState(null);
+  const [askBatch, setAskBatch] = useState(null);
+  const [showAllBatches, setShowAllBatches] = useState(false);
+  const [restarting, setRestarting] = useState(false);
+  // asked again only when a search changes phase (the list itself reloads every few seconds)
+  const phaseKey = jobs ? jobs.map((j) => j.phase[0]).join('') : '';
+  useEffect(() => {
+    if (!jobs) return;
+    api('/jobs/batches')
+      .then(setBatches)
+      .catch(() => setBatches([]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phaseKey]);
+  const restartBatch = async (b) => {
+    setRestarting(true);
+    try {
+      const r = await api('/jobs/batches/restart', { method: 'POST', body: { ids: b.ids } });
+      setAskBatch(null);
+      toast.success(`${formatNumber(r.searches)} search${r.searches === 1 ? '' : 'es'} of this batch started again`, {
+        description: [r.pages && `${formatNumber(r.pages)} stopped pages queued again too.`, r.skipped && `${r.skipped} skipped — the same keyword is already running.`, 'They run one after another; pages already read are not read again.']
+          .filter(Boolean)
+          .join(' '),
+      });
+      load();
+      refresh();
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setRestarting(false);
+    }
+  };
   const removeQueued = async (j) => {
     try {
       await api(`/jobs/${j.id}`, { method: 'DELETE' });
@@ -662,6 +694,61 @@ export default function Searches() {
       {/* ---------- the board ---------- */}
       <div ref={boardRef} className="scroll-mt-24">{jobs && <Board jobs={jobs} onStop={stop} onRemove={removeQueued} admin={admin} server={!!stats?.serverCollector} />}</div>
 
+      {/* ---------- batches: the keywords started together ---------- */}
+      {batches?.length > 0 && (
+        <section className="mt-10" aria-labelledby="batches-h">
+          <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h2 id="batches-h" className="font-display text-lg font-bold">Batches</h2>
+            <p className="text-xs text-slate-500">Keywords you started together. A batch you stopped can be started again in one click.</p>
+          </div>
+          <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {(showAllBatches ? batches : batches.slice(0, 6)).map((b) => {
+              const running = b.waiting + b.collecting;
+              return (
+                <li key={b.id} className="card flex flex-col gap-2.5 p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="font-display text-sm font-bold">
+                        {b.total} keywords
+                        {running > 0 && <span className="ml-2 inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-500 align-middle" aria-label="running" />}
+                      </p>
+                      <p className="text-[11px] text-slate-400" title={timeAgo(b.at)}>Started {clockTime(b.at)}</p>
+                    </div>
+                    <div className="flex flex-wrap justify-end gap-1 text-[11px] font-semibold">
+                      {b.done > 0 && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">{b.done} done</span>}
+                      {running > 0 && <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">{running} running</span>}
+                      {b.stopped > 0 && <span className="rounded-full bg-rose-100 px-2 py-0.5 text-rose-700 dark:bg-rose-500/15 dark:text-rose-200">{b.stopped} stopped</span>}
+                    </div>
+                  </div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-white/10" aria-hidden="true">
+                    <div className="flex h-full">
+                      <span className="bg-emerald-500" style={{ width: `${(b.done / b.total) * 100}%` }} />
+                      <span className="bg-indigo-500" style={{ width: `${(running / b.total) * 100}%` }} />
+                      <span className="bg-rose-400" style={{ width: `${(b.stopped / b.total) * 100}%` }} />
+                    </div>
+                  </div>
+                  <p className="line-clamp-2 text-xs text-slate-500" title={b.keywords.join(', ')}>{b.keywords.join(' · ')}</p>
+                  {b.stopped > 0 && (
+                    <Button
+                      size="sm"
+                      onClick={() => setAskBatch(b)}
+                      className="mt-auto self-start border-emerald-200 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-500/30 dark:text-emerald-300 dark:hover:bg-emerald-500/10"
+                    >
+                      <RotateCw className="h-3.5 w-3.5" /> Start {b.stopped} stopped again
+                    </Button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {batches.length > 6 && (
+            <button type="button" onClick={() => setShowAllBatches((v) => !v)} className="mt-2 text-xs font-semibold text-indigo-600 hover:underline">
+              {showAllBatches ? 'Show fewer' : `Show all ${batches.length} batches`}
+            </button>
+          )}
+        </section>
+      )}
+
       {/* ---------- history ---------- */}
       <div className="mb-3 mt-10 flex flex-wrap items-center gap-3">
         <h2 className="font-display text-lg font-bold">Search history</h2>
@@ -849,6 +936,34 @@ export default function Searches() {
           </table>
         </div>
       )}
+
+      <Modal
+        open={!!askBatch}
+        onClose={() => setAskBatch(null)}
+        title="Start this batch again?"
+        width="max-w-md"
+        footer={
+          <>
+            <Button onClick={() => setAskBatch(null)}>Cancel</Button>
+            <Button variant="primary" loading={restarting} onClick={() => restartBatch(askBatch)}>
+              {!restarting && <RotateCw className="h-4 w-4" />} Start {askBatch?.stopped} search{askBatch?.stopped === 1 ? '' : 'es'}
+            </Button>
+          </>
+        }
+      >
+        {askBatch && (
+          <div className="space-y-3 text-sm text-slate-600 dark:text-slate-300">
+            <p>
+              The batch of <b>{askBatch.total} keywords</b> started {clockTime(askBatch.at)}: its <b className="text-rose-600">{askBatch.stopped} stopped</b> searches go back into the
+              queue together{askBatch.done ? ` (the ${askBatch.done} done ones are left as they are)` : ''}.
+            </p>
+            <p className="text-xs text-slate-500">
+              A search the server was collecting continues where it stopped; the others start from the top. Pages already read are not read again, and pages
+              that Stop cancelled are queued again. You can stop them again any time.
+            </p>
+          </div>
+        )}
+      </Modal>
 
       <Modal
         open={!!del}
