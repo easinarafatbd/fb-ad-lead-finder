@@ -895,6 +895,26 @@ test("Server searches run side by side: one account's long searches never make a
   assert.equal(kids.startedAt.getTime(), first.getTime(), 'the time counts from the first start (8 min ago), not from the restart');
 });
 
+test('Spare lanes: an account alone in the queue uses every free lane; another account queuing still goes next', async () => {
+  const AC = await import('../src/adlibCollector.js');
+  await col('jobs').updateMany({ phase: { $in: ['queued', 'collecting'] } }, { $set: { phase: 'collected' } });
+  const solo = (await col('workspaces').insertOne({ name: 'solo', plan: 'internal', credits: 0 })).insertedId;
+  const other = (await col('workspaces').insertOne({ name: 'other', plan: 'internal', credits: 0 })).insertedId;
+  const job = (ws, keyword, t) => col('jobs').insertOne({ workspaceId: ws, keyword, country: 'BD', phase: 'queued', maxAds: 100, pageIds: [], createdAt: new Date(t) });
+  for (let i = 1; i <= 12; i++) await job(solo, `solo-${i}`, i);
+  const lanes = 8;
+  const got = [];
+  for (let i = 0; i < lanes; i++) got.push((await AC.claimServerJob(lanes))?.keyword);
+  assert.equal(got.filter(Boolean).length, 8, '12 queued and nobody else waiting → all 8 lanes run, not just 3');
+  assert.equal(await AC.claimServerJob(lanes), null, 'never more than the lanes');
+  // somebody else queues one while solo holds 8: theirs is the next to start, before solo-9
+  await job(other, 'other-1', 100);
+  await col('jobs').updateOne({ keyword: 'solo-1' }, { $set: { phase: 'collected' } });
+  assert.equal((await AC.claimServerJob(lanes)).keyword, 'other-1');
+  assert.equal((await AC.claimServerJob(lanes))?.keyword, 'solo-9');
+  await col('jobs').updateMany({ phase: { $in: ['queued', 'collecting'] } }, { $set: { phase: 'collected' } });
+});
+
 test('Sign-up: name, country, valid phone; nothing opens until the 6-digit email code is entered', async () => {
   const { createApp } = await import('../src/app.js');
   await B.ensurePlans();

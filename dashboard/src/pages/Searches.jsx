@@ -299,7 +299,7 @@ function Board({ jobs, onStop, onRemove, admin, server }) {
   const order = ['waiting', 'collecting', 'reading', 'done'];
   const hint = {
     waiting: server
-      ? 'Starts on the server within seconds — searches run side by side (up to 3 of yours at once)'
+      ? 'Starts on the server within seconds — many run side by side; when others are waiting too, everyone takes turns'
       : 'Your Chrome extension takes them one after the other, in this order',
     collecting: server ? 'Cloud engine scanning the Meta Ad Library in background' : 'Your Chrome extension is collecting in the Ad Library',
     reading: "Server reading each advertiser's page for phone, WhatsApp & email",

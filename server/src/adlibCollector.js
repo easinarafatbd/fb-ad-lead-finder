@@ -39,9 +39,13 @@ const PAGES_PER_SESSION = 5; // rotate to a fresh proxy session every 5 GraphQL 
 const LANES_MIN = 4;
 const LANES_MAX = 30;
 const LINES_PER_LANE = 6;
-// one account may run this many of its own searches at once; every account's first search starts before
-// anybody's second one
+// every account is sure of this many of its own searches at once; every account's first search starts before
+// anybody's second one. Lanes nobody else is waiting for go to whoever still has searches queued
 export const PER_ACCOUNT = 3;
+// Facebook refusing 10 times in a row: the search rests (3 min, 6 min, 9 min) and goes on from the same page,
+// and only after the last rest does it end with what it has
+const REST_MS = Number(process.env.COLLECT_REST_MS) || 3 * 60e3;
+const RESTS = 3;
 export const lanesFor = (s) => Math.min(LANES_MAX, Math.max(LANES_MIN, Math.floor(adlibProxyPool(s).length / LINES_PER_LANE)));
 let lastLanes = LANES_MIN;
 const activeJobs = new Set();
@@ -436,7 +440,7 @@ export const END_REASONS = {
   'fb-end': 'Facebook had no more pages for this search',
   'no-new-ads': 'Facebook kept sending ads already collected (10 pages in a row with nothing new)',
   'max-ads': 'Reached the max ads set for this search',
-  failures: 'Facebook kept refusing (10 tries in a row through different IPs)',
+  failures: `Facebook kept refusing (10 tries in a row through different IPs, ${RESTS} rests in between)`,
 };
 
 /** Flush newly collected ads to MongoDB (`ingestAds`) and update job progress. */
@@ -555,6 +559,7 @@ export async function runServerCollectJob(job) {
     let emptyPages = 0;
     let repeatPages = 0; // pages that brought no new ad at all (Facebook repeating itself)
     let consecutiveFailures = 0;
+    let rests = 0;
     let endReason = null;
     const totalCollectedSoFar = () => (resuming ? alreadyFlushedCount + Math.max(0, sentAdIds.size - adsMap.size) : adsMap.size);
 
@@ -589,8 +594,32 @@ export async function runServerCollectJob(job) {
         } catch {
           await sleep(2000);
         }
+        if (consecutiveFailures >= 10 && rests < RESTS) {
+          rests++;
+          const wait = REST_MS * rests;
+          const so = totalCollectedSoFar();
+          await log('warn', `Ad Library collector: Facebook refused "${job.keyword}" 10 times in a row (${res.error}) — resting ${Math.round(wait / 60e3)} min, then going on from ad ${so}`);
+          const until = Date.now() + wait;
+          while (Date.now() < until) {
+            const st = await col('jobs').findOneAndUpdate(
+              { _id: job._id },
+              { $set: { lastActivity: new Date(), stuckNote: `Facebook is slowing this search down — resting ${Math.max(1, Math.ceil((until - Date.now()) / 60e3))} min, then going on (${so} ads so far)` } },
+              { projection: { phase: 1 } },
+            );
+            if (!st || st.phase === 'stopped') return;
+            await sleep(Math.min(15000, until - Date.now()));
+          }
+          await col('jobs').updateOne({ _id: job._id, phase: 'collecting' }, { $set: { lastActivity: new Date(), stuckNote: '' } });
+          consecutiveFailures = 0;
+          try {
+            sess = await acquireSession(pool, job.url, 8);
+          } catch {
+            /* the next page asks again */
+          }
+          continue;
+        }
         if (consecutiveFailures >= 10) {
-          await log('warn', `Ad Library collector stopped after 10 retries on "${job.keyword}" (${adsMap.size} ads collected): ${res.error}`);
+          await log('warn', `Ad Library collector stopped after 10 retries and ${RESTS} rests on "${job.keyword}" (${adsMap.size} ads collected): ${res.error}`);
           endReason = 'failures';
           break;
         }
@@ -744,16 +773,17 @@ export async function resetServerCollects() {
 /**
  * Takes the next search the server should collect: only the team's; a customer's runs in their own extension.
  * Fair: an account with no search running goes first (oldest search first), then accounts with one running,
- * and so on up to PER_ACCOUNT — so one account's long search never makes another account wait.
+ * and so on up to `perAccount` — so one account's long search never makes another account wait. The engine passes
+ * all its lanes: past PER_ACCOUNT an account only gets lanes nobody else is queued for (lower tiers go first).
  */
-export async function claimServerJob() {
+export async function claimServerJob(perAccount = PER_ACCOUNT) {
   const team = await teamWorkspaceIds();
   if (!team.length) return null;
   const running = await col('jobs')
     .aggregate([{ $match: { phase: 'collecting', collector: 'server' } }, { $group: { _id: '$workspaceId', n: { $sum: 1 } } }])
     .toArray();
   const now = new Date();
-  for (let tier = 0; tier < PER_ACCOUNT; tier++) {
+  for (let tier = 0; tier < perAccount; tier++) {
     const full = running.filter((r) => r.n > tier).map((r) => r._id);
     const job = await col('jobs').findOneAndUpdate(
       { phase: 'queued', workspaceId: { $in: team, ...(full.length ? { $nin: full } : {}) } },
@@ -775,7 +805,7 @@ export async function kickAdlibCollector() {
   const lanes = (lastLanes = lanesFor(s));
 
   while (activeJobs.size < lanes) {
-    const picked = await claimServerJob();
+    const picked = await claimServerJob(lanes);
     if (!picked) break;
 
     await activity('collect', `Collecting from the Ad Library on the server: "${picked.keyword}"`, {

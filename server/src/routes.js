@@ -444,7 +444,17 @@ r.post('/leads/bulk', ah(async (req) => {
 
 // ---------------- searches (jobs) ----------------
 r.get('/jobs', ah(async (req) => {
-  const jobs = await col('jobs').find({ workspaceId: req.ws }).sort({ createdAt: -1 }).limit(200).toArray();
+  // the newest 200, plus every search still waiting or running and every one active in the last 6 hours — with
+  // hundreds queued, the running ones (queued first, so older) must not drop off the board
+  const since = new Date(Date.now() - 6 * 3600e3);
+  const lists = await Promise.all([
+    col('jobs').find({ workspaceId: req.ws }).sort({ createdAt: -1 }).limit(200).toArray(),
+    col('jobs').find({ workspaceId: req.ws, phase: { $in: ['queued', 'collecting'] } }).limit(3000).toArray(),
+    col('jobs').find({ workspaceId: req.ws, lastActivity: { $gte: since } }).sort({ lastActivity: -1 }).limit(1000).toArray(),
+  ]);
+  const byId = new Map();
+  for (const j of lists.flat()) byId.set(String(j._id), j);
+  const jobs = [...byId.values()].sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0));
   // one query for the numbers of every job (instead of three per job)
   const ids = jobs.map((j) => String(j._id));
   const counts = new Map();
