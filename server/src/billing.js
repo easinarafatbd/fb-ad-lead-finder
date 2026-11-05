@@ -21,6 +21,7 @@ export const PERKS = {
   notifications: 'Email & phone alerts',
   minAdsFilter: 'Bigger-advertisers filter (2+, 5+ ads)',
   sheetSync: 'Google Sheet sync',
+  aiConnect: 'AI Connect (Claude, ChatGPT … via MCP)',
 };
 const ALL_PERKS = Object.fromEntries(Object.keys(PERKS).map((k) => [k, true]));
 const DEFAULT_PERKS = {
@@ -35,8 +36,17 @@ export function perksOf(plan) {
   const base = DEFAULT_PERKS[plan?._id] || {};
   const legacy = plan?.minAdsFilter === undefined ? {} : { minAdsFilter: plan.minAdsFilter };
   const set = { ...base, ...legacy, ...(plan?.perks || {}) };
-  return Object.fromEntries(Object.keys(PERKS).map((k) => [k, !!set[k]]));
+  const out = Object.fromEntries(Object.keys(PERKS).map((k) => [k, !!set[k]]));
+  // AI Connect is for paying customers only: never on the free trial, whatever is ticked
+  if (plan?._id === 'free' || (!(Number(plan?.price) > 0) && !plan?.unlimited)) out.aiConnect = false;
+  return out;
 }
+/** AI calls a day (MCP tool calls) per plan — the admin sets it on the plan; 0 = no limit. */
+const DEFAULT_AI_CALLS = { starter: 300, pro: 1500, agency: 5000 };
+export const aiCallsOf = (plan) => {
+  const v = Number(plan?.aiCallsPerDay);
+  return Number.isFinite(v) && v >= 0 && plan?.aiCallsPerDay !== '' && plan?.aiCallsPerDay != null ? v : DEFAULT_AI_CALLS[plan?._id] ?? 1000;
+};
 
 export const DEFAULT_PLANS = [
   { _id: 'free', name: 'Free trial', price: 0, credits: 50, searchesPerDay: 3, maxAdsPerSearch: 500, seats: 1, order: 0, public: true, perks: DEFAULT_PERKS.free, features: ['50 pages, once'] },
@@ -117,6 +127,7 @@ export async function accountOf(workspaceId) {
     // what the plan includes (an ended plan: the free plan's) — the team has everything
     perks: unlimited ? { ...ALL_PERKS } : perksOf(limits),
     minAdsFilter: unlimited || perksOf(limits).minAdsFilter,
+    aiCallsPerDay: unlimited ? 0 : aiCallsOf(limits),
   };
 }
 export const hasCredits = (acc) => acc.unlimited || acc.credits > 0;

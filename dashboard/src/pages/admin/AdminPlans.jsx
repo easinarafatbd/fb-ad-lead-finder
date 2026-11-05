@@ -29,6 +29,7 @@ function PlanCard({ plan, perkNames = {}, onSave }) {
         {field('maxAdsPerSearch', 'Max ads per search', { type: 'number', min: 10, max: 50000 })}
         {field('seats', 'Team members', { type: 'number', min: 1 })}
         {field('queueShare', 'Pages per turn in the queue (1–10)', { type: 'number', min: 1, max: 10 })}
+        {plan._id !== 'free' && !plan.unlimited && field('aiCallsPerDay', 'AI Connect calls per day (0 = no limit)', { type: 'number', min: 0 })}
       </div>
       <p className="mt-1 text-[11px] text-slate-500">
         Customers take turns while pages are read. With 2 here a customer on this plan gets 2 pages read for every 1 of a
@@ -39,8 +40,8 @@ function PlanCard({ plan, perkNames = {}, onSave }) {
           <p className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">Included in this plan</p>
           <div className="grid gap-2 sm:grid-cols-2">
             {Object.entries(perkNames).map(([k, label]) => (
-              <label key={k} className="flex items-center gap-2 text-sm">
-                <input type="checkbox" className="h-4 w-4 accent-indigo-600" checked={!!f.perks?.[k]} onChange={(e) => setF((x) => ({ ...x, perks: { ...x.perks, [k]: e.target.checked } }))} />
+              <label key={k} className={cn('flex items-center gap-2 text-sm', k === 'aiConnect' && plan._id === 'free' && 'opacity-50')} title={k === 'aiConnect' && plan._id === 'free' ? 'Paid plans only' : undefined}>
+                <input type="checkbox" className="h-4 w-4 accent-indigo-600" disabled={k === 'aiConnect' && plan._id === 'free'} checked={!!f.perks?.[k] && !(k === 'aiConnect' && plan._id === 'free')} onChange={(e) => setF((x) => ({ ...x, perks: { ...x.perks, [k]: e.target.checked } }))} />
                 {label}
               </label>
             ))}

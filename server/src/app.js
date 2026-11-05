@@ -17,6 +17,7 @@ import workerRoutes from './worker.js';
 import { touchPc } from './pcs.js';
 import { cachedLlms } from './llms.js';
 import { publicRoutes, userRoutes as billingUserRoutes } from './billingRoutes.js';
+import { aiPublicRoutes, aiUserRoutes } from './aiConnect.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -172,6 +173,8 @@ export function createApp() {
 
   // anybody: the plans for the pricing page, payment webhooks
   app.use('/api/public', dbReady, publicRoutes);
+  // AI Connect (aiConnect.js): the MCP endpoint and its OAuth — Bearer tokens, not the login cookie
+  app.use(aiPublicRoutes);
 
   // people
   app.use('/api', dbReady, loadUser, sameOrigin);
@@ -180,6 +183,7 @@ export function createApp() {
   app.use('/api', requireVerified); // a new account: only the code page until the email is confirmed
   app.use('/api/admin', requireAdmin, adminRoutes);
   app.use('/api', billingUserRoutes);
+  app.use('/api', aiUserRoutes);
   // reads comments with the team's own Facebook account — the team only
   app.use('/api/comments', requireAdmin, commentRoutes);
   app.use('/api', routes);

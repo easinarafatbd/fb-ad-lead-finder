@@ -15,6 +15,8 @@ import Leads from './pages/Leads';
 import Settings from './pages/Settings';
 import Billing from './pages/Billing';
 import ConnectExtension from './pages/ConnectExtension';
+import AiConnect from './pages/AiConnect';
+import AiAuthorize from './pages/AiAuthorize';
 import VerifyEmail from './pages/VerifyEmail';
 import Logs from './pages/Logs';
 import Users from './pages/Users';
@@ -97,6 +99,8 @@ function App() {
         <Route path="/forgot" element={<Auth mode="forgot" onLogin={setMe} />} />
         <Route path="/reset-password" element={<Auth mode="reset" onLogin={setMe} />} />
         <Route path="/verify-email" element={<VerifyEmail />} />
+        {/* an AI app asks to connect (OAuth): its own page, without the sidebar */}
+        <Route path="/ai/authorize" element={!me ? <NeedLogin /> : me.user.emailVerified === false ? <Navigate to="/verify-email" replace /> : <AiAuthorize />} />
 
         {/* the app */}
         <Route element={app}>
@@ -121,6 +125,7 @@ function App() {
           <Route path="settings" element={<Settings />} />
           <Route path="billing" element={<Billing />} />
           <Route path="connect-extension" element={<ConnectExtension />} />
+          <Route path="ai-connect" element={<AiConnect />} />
 
           {/* the admin panel — the team only */}
           {admin && <Route path="admin" element={<AdminOverview />} />}

@@ -7,6 +7,7 @@ export const PERK_TEXT = {
   notifications: ['Email & phone alerts', 'Get an email and a phone notification the moment a search is done.'],
   minAdsFilter: ['Bigger-advertisers filter', 'Collect only pages running 2+, 5+ or 10+ ads.'],
   sheetSync: ['Google Sheet sync', 'Keep a Google Sheet in sync with your leads, for your whole team.'],
+  aiConnect: ['AI Connect', 'Connect Claude, ChatGPT or Cursor to your leads: ask questions, find the best leads, get market reports and write messages — in plain words.'],
 };
 
 /** Does the plan include this? (true while the plan is still loading — the server checks anyway) */

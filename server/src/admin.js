@@ -4,7 +4,7 @@ import tlsLib from 'node:tls';
 import express from 'express';
 import { col, httpError, log } from './db.js';
 import { ROLES, checkPasswordRules, createUser, hashPassword, userDTO } from './auth.js';
-import { PERIOD_DAYS, PERKS, accountOf, billingSettings, changeCredits, forgetFunded, forgetOverdraft, listPlans, markOrderPaid, perksOf, queueShareOf } from './billing.js';
+import { PERIOD_DAYS, PERKS, accountOf, billingSettings, changeCredits, forgetFunded, forgetOverdraft, aiCallsOf, listPlans, markOrderPaid, perksOf, queueShareOf } from './billing.js';
 import { orderDTO } from './billingRoutes.js';
 import { announce, notifyWorkspace } from './inbox.js';
 import { providerList } from './payments.js';
@@ -160,7 +160,7 @@ r.post('/orders/:id/cancel', ah(async (req) => {
   return { ok: true };
 }));
 
-r.get('/plans', ah(async () => ({ plans: (await listPlans()).map((p) => ({ ...p, perks: perksOf(p), queueShare: queueShareOf(p) })), perkNames: PERKS, ...(await billingSettings()), providers: providerList() })));
+r.get('/plans', ah(async () => ({ plans: (await listPlans()).map((p) => ({ ...p, perks: perksOf(p), queueShare: queueShareOf(p), aiCallsPerDay: aiCallsOf(p) })), perkNames: PERKS, ...(await billingSettings()), providers: providerList() })));
 
 r.put('/plans/:id', ah(async (req) => {
   const p = await col('plans').findOne({ _id: req.params.id });
@@ -178,6 +178,8 @@ r.put('/plans/:id', ah(async (req) => {
   if ('popular' in b) set.popular = Boolean(b.popular);
   // pages read per turn in the shared queue (pageQueue.js) — free 1, paid 2 by default
   if ('queueShare' in b) set.queueShare = Math.max(1, Math.min(10, Math.round(Number(b.queueShare) || 1)));
+  // AI Connect: MCP tool calls a day for one account on this plan (0 = no limit)
+  if ('aiCallsPerDay' in b) set.aiCallsPerDay = num(b.aiCallsPerDay, 1000000);
   if (b.perks && typeof b.perks === 'object') set.perks = Object.fromEntries(Object.keys(PERKS).map((k) => [k, Boolean(b.perks[k])]));
   if ('features' in b) set.features = (Array.isArray(b.features) ? b.features : String(b.features).split('\n')).map((x) => String(x).trim()).filter(Boolean).slice(0, 10);
   await col('plans').updateOne({ _id: p._id }, { $set: set });

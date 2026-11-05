@@ -320,6 +320,112 @@ try {
   const anonSheet = await fetch(`${BASE}/api/sheets/000000000000000000000000`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{not json' + ' '.repeat(2_000_000) });
   ok(anonSheet.status === 401, 'sheet save without login is refused before the body is read');
 
+  // ---------- AI Connect (MCP): paid plans only, own data only, OAuth with PKCE ----------
+  {
+    const rpc = (token, method, params = {}, id = 1) => req('POST', '/mcp', { body: { jsonrpc: '2.0', id, method, params }, headers: token ? { authorization: `Bearer ${token}` } : {} });
+    const tool = async (token, name, args = {}) => (await rpc(token, 'tools/call', { name, arguments: args })).json.result;
+    const noAuth = await req('POST', '/mcp', { body: { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} } });
+    ok(noAuth.status === 401, 'MCP without a token → 401');
+    const wwwAuth = (await fetch(`${BASE}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).headers.get('www-authenticate') || '';
+    ok(/resource_metadata=".*\/\.well-known\/oauth-protected-resource/.test(wwwAuth), 'MCP 401 points to the OAuth discovery');
+    const meta = (await req('GET', '/.well-known/oauth-authorization-server')).json;
+    ok(meta.token_endpoint?.endsWith('/oauth/token') && meta.code_challenge_methods_supported?.includes('S256'), 'OAuth server metadata with PKCE');
+    ok((await req('GET', '/.well-known/oauth-protected-resource/mcp')).json.resource?.endsWith('/mcp'), 'protected resource metadata');
+    ok((await rpc('fblf_not-a-real-key-000000000000', 'tools/list')).status === 401, 'a made-up key → 401');
+
+    const wsB = await col('workspaces').findOne({ _id: B.workspaceId });
+    await col('workspaces').updateOne({ _id: B.workspaceId }, { $set: { plan: 'free' }, $unset: { periodEnd: '' } });
+    ok((await req('GET', '/api/ai', { cookie: b.cookie })).json.allowed === false, 'free trial: AI Connect locked');
+    ok((await req('POST', '/api/ai/keys', { cookie: b.cookie, body: { label: 'x' } })).status === 402, 'free trial: no API key');
+    await col('plans').updateOne({ _id: 'free' }, { $set: { 'perks.aiConnect': true } });
+    ok((await req('GET', '/api/ai', { cookie: b.cookie })).json.allowed === false, 'free trial stays locked even if ticked');
+    await col('plans').updateOne({ _id: 'free' }, { $unset: { 'perks.aiConnect': '' } });
+
+    await col('workspaces').updateOne({ _id: B.workspaceId }, { $set: { plan: 'pro', periodEnd: new Date(Date.now() + 86400e3) } });
+    ok((await req('GET', '/api/ai', { cookie: b.cookie })).json.allowed === true, 'Pro: AI Connect open');
+    const mk = await req('POST', '/api/ai/keys', { cookie: b.cookie, body: { label: 'e2e' } });
+    const key = mk.json.key;
+    ok(mk.status === 200 && /^fblf_/.test(key), 'Pro: API key made (shown once)');
+    const init = await rpc(key, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } });
+    ok(init.json.result?.protocolVersion === '2025-06-18' && init.json.result?.capabilities?.tools, 'MCP initialize');
+    ok((await req('POST', '/mcp', { body: { jsonrpc: '2.0', method: 'notifications/initialized' }, headers: { authorization: `Bearer ${key}` } })).status === 202, 'MCP notification → 202');
+    const names = ((await rpc(key, 'tools/list')).json.result?.tools || []).map((t) => t.name);
+    ok(['account_overview', 'search_leads', 'get_lead', 'count_leads', 'ad_insights', 'list_projects', 'list_searches', 'list_keywords'].every((n) => names.includes(n)), 'MCP tools listed');
+    const bLeads = (await req('GET', '/api/leads', { cookie: b.cookie })).json.items;
+    const over = await tool(key, 'account_overview');
+    ok(!over.isError && over.structuredContent.leads.total === bLeads.length, "account_overview: only this account's leads");
+    const found = await tool(key, 'search_leads', { per_page: 50 });
+    ok(found.structuredContent.total === bLeads.length && found.structuredContent.leads.every((l) => bLeads.some((x) => x.pageId === l.page_id)), 'search_leads: own leads only');
+    ok((await tool(key, 'get_lead', { page_id: bLeads[0].pageId })).structuredContent?.page_id === bLeads[0].pageId, 'get_lead: own lead');
+    const aOnly = (await req('GET', '/api/leads', { cookie: a.cookie })).json.items.map((l) => l.pageId).filter((id) => !bLeads.some((x) => x.pageId === id));
+    if (aOnly.length) ok((await tool(key, 'get_lead', { page_id: aOnly[0] })).isError === true, "get_lead: another account's lead is not found");
+    const byContact = await tool(key, 'count_leads', { group_by: 'contact' });
+    ok(byContact.structuredContent.total === bLeads.length && byContact.structuredContent.groups.length === 5, 'count_leads by contact');
+    ok(!(await tool(key, 'count_leads', { group_by: 'category' })).isError, 'count_leads by category');
+    ok(!(await tool(key, 'ad_insights', {})).isError, 'ad_insights runs');
+    ok((await tool(key, 'search_leads', { project_id: 'nope' })).isError === true, 'a bad project id is a clear error, not every lead');
+    ok(Array.isArray((await tool(key, 'list_searches')).structuredContent.searches), 'list_searches');
+    const prompts = (await rpc(key, 'prompts/list')).json.result?.prompts || [];
+    ok(prompts.length >= 4, 'MCP prompts listed');
+    ok((await rpc(key, 'prompts/get', { name: 'find_best_leads', arguments: {} })).json.error, 'prompt without its required argument → error');
+    ok((await rpc(key, 'prompts/get', { name: 'find_best_leads', arguments: { what_i_sell: 'ads' } })).json.result?.messages?.length === 1, 'prompt text');
+
+    // the daily limit of the plan
+    const used = (await req('GET', '/api/ai', { cookie: b.cookie })).json.usage.today;
+    ok(used >= 7, 'AI calls counted for today');
+    await col('plans').updateOne({ _id: 'pro' }, { $set: { aiCallsPerDay: used + 1 } });
+    ok(!(await tool(key, 'list_keywords')).isError, 'call within the daily limit');
+    const over2 = await tool(key, 'list_keywords');
+    ok(over2.isError === true && /AI calls for today/.test(over2.content[0].text), 'over the daily limit → clear message');
+    await col('plans').updateOne({ _id: 'pro' }, { $unset: { aiCallsPerDay: '' } });
+
+    // OAuth: the AI app registers, the user allows, the code becomes tokens (PKCE)
+    const reg = await req('POST', '/oauth/register', { body: { client_name: 'E2E AI', redirect_uris: ['https://ai.example.test/callback'] } });
+    ok(reg.status === 201 && reg.json.client_id, 'OAuth: client registers itself');
+    ok((await req('POST', '/oauth/register', { body: { client_name: 'bad', redirect_uris: ['javascript:alert(1)'] } })).status === 400, 'OAuth: a javascript: return address is refused');
+    const verifier = crypto.randomBytes(32).toString('base64url');
+    const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+    const q = { client_id: reg.json.client_id, redirect_uri: 'https://ai.example.test/callback', response_type: 'code', code_challenge: challenge, code_challenge_method: 'S256', state: 'st8' };
+    const az = await fetch(`${BASE}/oauth/authorize?${new URLSearchParams(q)}`, { redirect: 'manual' });
+    ok(az.status === 302 && (az.headers.get('location') || '').startsWith('/ai/authorize?'), 'OAuth: authorize → the Allow page');
+    ok((await fetch(`${BASE}/oauth/authorize?${new URLSearchParams({ ...q, redirect_uri: 'https://evil.example/cb' })}`, { redirect: 'manual' })).status === 400, 'OAuth: another return address is refused');
+    ok((await req('GET', `/api/ai/oauth/client?${new URLSearchParams(q)}`, { cookie: b.cookie })).json.name === 'E2E AI', 'Allow page knows the app');
+    const ap = await req('POST', '/api/ai/oauth/approve', { cookie: b.cookie, body: q });
+    const back = new URL(ap.json.redirect);
+    ok(back.origin === 'https://ai.example.test' && back.searchParams.get('state') === 'st8' && back.searchParams.get('code'), 'Allow → code back to the app with its state');
+    const tokenCall = async (o) => {
+      const r = await fetch(`${BASE}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(o) });
+      return { status: r.status, json: await r.json() };
+    };
+    const code = back.searchParams.get('code');
+    ok((await tokenCall({ grant_type: 'authorization_code', code, redirect_uri: q.redirect_uri, client_id: q.client_id, code_verifier: 'wrong' })).status === 400, 'OAuth: wrong PKCE verifier refused');
+    const ap2 = await req('POST', '/api/ai/oauth/approve', { cookie: b.cookie, body: q });
+    const code2 = new URL(ap2.json.redirect).searchParams.get('code');
+    const tk = await tokenCall({ grant_type: 'authorization_code', code: code2, redirect_uri: q.redirect_uri, client_id: q.client_id, code_verifier: verifier });
+    ok(tk.status === 200 && /^fbat_/.test(tk.json.access_token) && tk.json.refresh_token, 'OAuth: code + verifier → tokens');
+    ok((await tokenCall({ grant_type: 'authorization_code', code: code2, redirect_uri: q.redirect_uri, client_id: q.client_id, code_verifier: verifier })).status === 400, 'OAuth: a code works only once');
+    ok(!(await tool(tk.json.access_token, 'account_overview')).isError, 'MCP with the OAuth access token');
+    const rf = await tokenCall({ grant_type: 'refresh_token', refresh_token: tk.json.refresh_token, client_id: q.client_id });
+    ok(rf.status === 200 && rf.json.access_token !== tk.json.access_token, 'OAuth: refresh gives new tokens');
+    ok((await tokenCall({ grant_type: 'refresh_token', refresh_token: tk.json.refresh_token, client_id: q.client_id })).status === 400, 'OAuth: an old refresh token is dead');
+    const conns = (await req('GET', '/api/ai', { cookie: b.cookie })).json.connections;
+    ok(conns.length === 1 && conns[0].name === 'E2E AI', 'connected app listed once (connecting again replaces it)');
+    await req('DELETE', `/api/ai/connections/${conns[0].id}`, { cookie: b.cookie });
+    ok((await rpc(rf.json.access_token, 'tools/list')).status === 401, 'disconnect → its tokens stop at once');
+
+    // the plan ends → the key stays, but the tools say why they stopped
+    await col('workspaces').updateOne({ _id: B.workspaceId }, { $set: { periodEnd: new Date(Date.now() - 1000) } });
+    const locked = await tool(key, 'account_overview');
+    ok(locked.isError === true && /not in this account's plan/.test(locked.content[0].text), 'plan ended → tools explain the upgrade');
+    const kid = (await req('GET', '/api/ai', { cookie: b.cookie })).json.keys[0].id;
+    await req('DELETE', `/api/ai/keys/${kid}`, { cookie: b.cookie });
+    ok((await rpc(key, 'tools/list')).status === 401, 'removed key → 401');
+
+    await col('workspaces').updateOne({ _id: B.workspaceId }, wsB.periodEnd ? { $set: { plan: wsB.plan, periodEnd: wsB.periodEnd } } : { $set: { plan: wsB.plan }, $unset: { periodEnd: '' } });
+    await col('aiclients').deleteMany({ name: 'E2E AI' });
+    await col('aiusage').deleteMany({ workspaceId: B.workspaceId });
+  }
+
   // ---------- logout ----------
   await req('POST', '/api/auth/logout', { cookie: b.cookie });
   ok((await req('GET', '/api/stats', { cookie: b.cookie })).status === 401, 'after logout the old cookie is dead');
@@ -331,6 +437,8 @@ try {
   for (const u of created) {
     await deleteWorkspaceData(u.workspaceId);
     await col('sessions').deleteMany({ userId: u._id });
+    await col('aitokens').deleteMany({ userId: u._id });
+    await col('aigrants').deleteMany({ userId: u._id });
     await col('users').deleteOne({ _id: u._id });
   }
   await col('pages').deleteMany({ pageId: { $regex: `^e2e${tag}` } });

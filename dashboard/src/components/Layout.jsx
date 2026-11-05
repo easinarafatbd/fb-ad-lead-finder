@@ -3,7 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import {
-  BadgeDollarSign, ChevronLeft, Coins, Megaphone, CreditCard, FolderOpen, Gauge, KeyRound, LayoutDashboard, Link2, LogOut, Radio, MailCheck, Menu, Moon, Pause, Play, Plus, Receipt, Search, ScrollText, Settings, Square, Sun, UserCog, Users, X, MessageSquareQuote,
+  BadgeDollarSign, Bot, ChevronLeft, Coins, Megaphone, CreditCard, FolderOpen, Gauge, KeyRound, LayoutDashboard, Link2, LogOut, Radio, MailCheck, Menu, Moon, Pause, Play, Plus, Receipt, Search, ScrollText, Settings, Square, Sun, UserCog, Users, X, MessageSquareQuote,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -37,6 +37,7 @@ const navFor = (admin) => [
   {
     label: 'Account',
     items: [
+      { to: '/ai-connect', label: 'AI Connect', icon: Bot },
       { to: '/billing', label: 'Billing & credits', icon: CreditCard },
       { to: '/settings', label: 'Settings', icon: Settings },
     ],
