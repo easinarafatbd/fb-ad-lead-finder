@@ -76,15 +76,15 @@ function CreditsPill() {
       to="/billing"
       title={a.unlimited ? 'Unlimited (team account)' : `${a.credits} credits left · ${a.planName} plan — 1 credit = 1 page read`}
       className={cn(
-        'inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-bold ring-1 ring-inset transition',
+        'inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-xs font-bold ring-1 ring-inset transition',
         empty
           ? 'bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-500/30'
           : low
             ? 'bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-200 dark:ring-amber-500/30'
-            : 'bg-white text-slate-700 ring-slate-200 hover:ring-indigo-300 dark:bg-slate-900 dark:text-slate-200 dark:ring-white/10',
+            : 'bg-white text-slate-700 shadow-[0_1px_2px_rgba(24,22,42,0.05)] ring-slate-200 hover:ring-indigo-300 dark:bg-white/5 dark:text-slate-200 dark:ring-white/10',
       )}
     >
-      <Coins className="h-3.5 w-3.5" aria-hidden="true" />
+      <Coins className="h-3.5 w-3.5 text-indigo-500" aria-hidden="true" />
       <span className="tabular-nums">{a.unlimited ? '∞' : a.credits.toLocaleString()}</span>
       <span className="hidden font-medium opacity-70 sm:inline">credits</span>
       {(empty || low) && <span className="hidden sm:inline">· Buy</span>}
@@ -128,28 +128,29 @@ function Sidebar({ open, onClose, mini, onToggleMini }) {
   return (
     <aside
       className={cn(
-        'fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col border-r border-slate-200 bg-white shadow-lg transition-[transform,width] duration-300 dark:border-white/10 dark:bg-slate-900 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 lg:shadow-none',
+        'fixed inset-y-0 left-0 z-50 w-[272px] shrink-0 transition-[transform,width] duration-300 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 lg:p-3 lg:pr-0',
         open ? 'translate-x-0' : '-translate-x-full',
-        mini && 'lg:w-[76px]',
+        mini && 'lg:w-[88px]',
       )}
     >
+      <div className="flex h-full flex-col overflow-hidden border-r border-slate-200/80 bg-white shadow-dropdown dark:border-white/10 dark:bg-slate-900 lg:rounded-[24px] lg:border lg:bg-white/80 lg:shadow-card lg:backdrop-blur-xl lg:dark:bg-slate-900/70">
       <button
         type="button"
         onClick={onToggleMini}
         aria-label={mini ? 'Expand the menu' : 'Collapse the menu'}
         aria-expanded={!mini}
         title={mini ? 'Expand the menu' : 'Collapse the menu'}
-        className="absolute -right-3.5 top-[76px] z-10 hidden h-7 w-7 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-md transition hover:scale-110 hover:border-indigo-300 hover:text-indigo-600 dark:border-white/15 dark:bg-slate-800 dark:text-slate-300 dark:hover:text-indigo-300 lg:flex"
+        className="absolute -right-3.5 top-[84px] z-10 hidden h-7 w-7 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-dropdown transition hover:scale-110 hover:border-indigo-300 hover:text-indigo-600 dark:border-white/15 dark:bg-slate-800 dark:text-slate-300 dark:hover:text-indigo-300 lg:flex"
       >
         <ChevronLeft className={cn('h-4 w-4 transition-transform duration-300', mini && 'rotate-180')} aria-hidden="true" />
       </button>
 
-      <div className={cn('flex h-16 items-center justify-between border-b border-slate-100 px-5 dark:border-white/10', mini && 'lg:justify-center lg:px-0')}>
+      <div className={cn('flex h-[68px] shrink-0 items-center justify-between px-5', mini && 'lg:justify-center lg:px-0')}>
         <NavLink to="/dashboard" className="flex items-center gap-3" onClick={onClose} title={mini ? 'FB Lead Finder' : undefined}>
           <Logo />
           <div className={cn('leading-tight', hideMini)}>
-            <div className="font-display text-[15px] font-extrabold tracking-tight">FB Lead Finder</div>
-            <div className="text-[11px] font-medium text-slate-400">Meta Ad Library</div>
+            <div className="font-display text-[15px] font-extrabold tracking-tight text-slate-900 dark:text-white">FB Lead Finder</div>
+            <div className="text-[11px] font-medium text-slate-400">Leads from Meta ads</div>
           </div>
         </NavLink>
         <button onClick={onClose} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 lg:hidden" aria-label="Close navigation">
@@ -157,7 +158,7 @@ function Sidebar({ open, onClose, mini, onToggleMini }) {
         </button>
       </div>
 
-      <div className={cn('px-4 pt-4', mini && 'lg:px-3')}>
+      <div className={cn('px-4 pt-1', mini && 'lg:px-3')}>
         <button
           onClick={() => {
             navigate('/search?new=1');
@@ -165,7 +166,7 @@ function Sidebar({ open, onClose, mini, onToggleMini }) {
           }}
           title={mini ? 'New search' : undefined}
           aria-label="New search"
-          className="group relative flex h-11 w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 text-sm font-semibold text-white shadow-md shadow-indigo-600/30 transition-all hover:-translate-y-0.5 hover:shadow-lg active:scale-[0.98]"
+          className="group relative flex h-11 w-full cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-b from-indigo-500 to-indigo-600 text-sm font-semibold text-white shadow-glow transition-all hover:-translate-y-0.5 hover:shadow-glow-lg active:scale-[0.98]"
         >
           <span aria-hidden="true" className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/25 to-transparent motion-safe:animate-shimmer" />
           <Plus className={cn('relative h-4 w-4', mini && 'lg:h-5 lg:w-5')} aria-hidden="true" />
@@ -176,7 +177,7 @@ function Sidebar({ open, onClose, mini, onToggleMini }) {
       <nav aria-label="Main" className={cn('flex-1 space-y-5 overflow-y-auto overflow-x-hidden px-3 py-5', mini && 'lg:space-y-3')}>
         {NAV.map((group, gi) => (
           <div key={gi}>
-            {group.label && <p className={cn('px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500', hideMini)}>{group.label}</p>}
+            {group.label && <p className={cn('px-3 pb-1.5 text-[11px] font-bold uppercase tracking-[0.1em] text-slate-400 dark:text-slate-500', hideMini)}>{group.label}</p>}
             {group.label && mini && <div aria-hidden="true" className="mx-3 mb-2 hidden h-px bg-slate-100 dark:bg-white/10 lg:block" />}
             <ul className="space-y-0.5">
               {group.items.map((item) => (
@@ -187,13 +188,12 @@ function Sidebar({ open, onClose, mini, onToggleMini }) {
                         className={cn(
                           'relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors',
                           mini && 'lg:justify-center lg:px-0',
-                          isActive ? 'text-indigo-700 dark:text-indigo-300' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/5 dark:hover:text-slate-100',
+                          isActive ? 'font-semibold text-indigo-700 dark:text-white' : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/5 dark:hover:text-slate-100',
                         )}
                       >
                         {isActive && (
-                          <motion.span layoutId="sidebar-active" className="absolute inset-0 rounded-xl bg-indigo-50 dark:bg-indigo-500/15" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />
+                          <motion.span layoutId="sidebar-active" className="absolute inset-0 rounded-xl bg-gradient-to-r from-indigo-100/90 to-violet-50 ring-1 ring-inset ring-indigo-200/60 dark:from-indigo-500/25 dark:to-violet-500/10 dark:ring-indigo-400/20" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />
                         )}
-                        {isActive && <span aria-hidden="true" className="absolute bottom-2 left-0 top-2 w-[3px] rounded-full bg-gradient-to-b from-indigo-500 to-cyan-400" />}
                         <item.icon className={cn('relative h-[18px] w-[18px]', isActive ? 'text-indigo-600 dark:text-indigo-300' : 'text-slate-400')} aria-hidden="true" />
                         <span className={cn('relative whitespace-nowrap', hideMini)}>{item.label}</span>
                         {item.to === '/leads' && stats?.pending > 0 &&
@@ -229,11 +229,12 @@ function Sidebar({ open, onClose, mini, onToggleMini }) {
           {stats.workerVisitsToday >= 1000 ? `${(stats.workerVisitsToday / 1000).toFixed(1)}k` : stats.workerVisitsToday}
           {stats.dailyLimit != null && (
             <span className="h-1 w-8 overflow-hidden rounded-full bg-slate-200 dark:bg-white/10">
-              <span className="block h-full rounded-full bg-gradient-to-r from-indigo-500 to-cyan-400" style={{ width: `${Math.min(100, (stats.workerVisitsToday / Math.max(1, stats.dailyLimit)) * 100)}%` }} />
+              <span className="block h-full rounded-full bg-gradient-to-r from-indigo-500 to-violet-400" style={{ width: `${Math.min(100, (stats.workerVisitsToday / Math.max(1, stats.dailyLimit)) * 100)}%` }} />
             </span>
           )}
         </button>
       )}
+      </div>
     </aside>
   );
 }
@@ -311,7 +312,7 @@ function RunnerPill() {
               'inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold shadow-sm transition disabled:opacity-50',
               stats.running
                 ? 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-white/10 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-white/5'
-                : 'bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-indigo-600/25 hover:shadow-md',
+                : 'bg-gradient-to-r from-indigo-500 to-violet-600 text-white shadow-indigo-600/25 hover:shadow-md',
             )}
           >
             {stats.running ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
@@ -362,6 +363,30 @@ function RunnerPill() {
   );
 }
 
+/** Top bar: find a lead by name, phone, email or keyword — opens All Leads with that search. */
+function TopSearch() {
+  const navigate = useNavigate();
+  const [q, setQ] = useState('');
+  const submit = (e) => {
+    e.preventDefault();
+    const v = q.trim();
+    navigate(v ? `/leads?q=${encodeURIComponent(v)}` : '/leads');
+  };
+  return (
+    <form onSubmit={submit} role="search" className="relative hidden w-full max-w-sm md:block">
+      <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+      <input
+        type="search"
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        placeholder="Find a lead — name, phone, email, keyword"
+        aria-label="Find a lead"
+        className="h-10 w-full rounded-full border border-slate-200/80 bg-white/80 pl-10 pr-4 text-sm text-slate-900 shadow-[0_1px_2px_rgba(24,22,42,0.04)] transition placeholder:text-slate-400 hover:border-slate-300 focus:border-indigo-400 focus:bg-white focus:outline-none focus:ring-4 focus:ring-indigo-500/15 dark:border-white/10 dark:bg-white/5 dark:text-slate-100 dark:focus:bg-slate-900"
+      />
+    </form>
+  );
+}
+
 function ThemeToggle() {
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'));
   const toggle = () => {
@@ -375,7 +400,7 @@ function ThemeToggle() {
     }
   };
   return (
-    <button onClick={toggle} aria-label={dark ? 'Light mode' : 'Dark mode'} className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white">
+    <button onClick={toggle} aria-label={dark ? 'Light mode' : 'Dark mode'} title={dark ? 'Light mode' : 'Dark mode'} className="flex h-9 w-9 items-center justify-center rounded-full text-slate-500 transition hover:bg-white hover:text-slate-800 hover:shadow-sm dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white">
       {dark ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
     </button>
   );
@@ -450,12 +475,12 @@ function UserMenu() {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label="Account"
-        className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-cyan-500 text-xs font-bold text-white shadow-sm"
+        className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 text-xs font-bold text-white shadow-glow ring-2 ring-white dark:ring-slate-900"
       >
         {initials}
       </button>
       {open && (
-        <div role="menu" onClick={(e) => e.stopPropagation()} className="absolute right-0 top-11 z-50 w-64 rounded-xl border border-slate-200 bg-white p-1.5 shadow-dropdown dark:border-white/10 dark:bg-slate-900">
+        <div role="menu" onClick={(e) => e.stopPropagation()} className="absolute right-0 top-12 z-50 w-64 rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-dropdown dark:border-white/10 dark:bg-slate-900">
           <div className="px-3 py-2">
             <p className="truncate text-sm font-semibold">{me.user.name}</p>
             <p className="truncate text-xs text-slate-500">{me.user.email}</p>
@@ -533,14 +558,15 @@ export default function Layout() {
 
   return (
     <StatsCtx.Provider value={{ stats, refresh }}>
-      <div className="flex min-h-screen">
-        {open && <div className="fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-sm lg:hidden" onClick={() => setOpen(false)} aria-hidden="true" />}
+      <div className="app-bg flex min-h-screen">
+        {open && <div className="fixed inset-0 z-40 bg-slate-950/50 backdrop-blur-sm lg:hidden" onClick={() => setOpen(false)} aria-hidden="true" />}
         <Sidebar open={open} onClose={() => setOpen(false)} mini={mini} onToggleMini={toggleMini} />
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white/80 px-4 backdrop-blur-md dark:border-white/10 dark:bg-slate-900/80 sm:px-6">
-            <button onClick={() => setOpen(true)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 lg:hidden" aria-label="Open navigation">
+          <header className="sticky top-0 z-30 flex h-[68px] items-center justify-between gap-2 border-b border-slate-200/60 bg-slate-50/70 px-4 backdrop-blur-xl dark:border-white/[0.06] dark:bg-slate-950/60 sm:gap-3 sm:px-6 lg:mx-3 lg:mt-3 lg:h-16 lg:rounded-[20px] lg:border lg:border-slate-200/70 lg:bg-white/60 lg:px-4 lg:shadow-card lg:dark:border-white/[0.08] lg:dark:bg-slate-900/50">
+            <button onClick={() => setOpen(true)} className="rounded-full p-2 text-slate-500 hover:bg-white lg:hidden" aria-label="Open navigation">
               <Menu className="h-5 w-5" />
             </button>
+            <TopSearch />
             <div className="flex-1" />
             <RunnerPill />
             <CreditsPill />

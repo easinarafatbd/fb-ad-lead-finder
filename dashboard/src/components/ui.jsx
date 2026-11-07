@@ -6,13 +6,14 @@ import { cn } from '../lib/utils';
 
 // ---------------- Button ----------------
 const VARIANTS = {
-  primary: 'bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-md shadow-indigo-600/25 hover:shadow-lg hover:shadow-indigo-600/30 hover:-translate-y-px',
-  outline: 'border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-50 hover:border-slate-300 dark:border-white/10 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-white/5',
+  primary: 'bg-gradient-to-b from-indigo-500 to-indigo-600 text-white shadow-glow hover:from-indigo-500 hover:to-indigo-700 hover:shadow-glow-lg hover:-translate-y-px',
+  outline: 'border border-slate-200 bg-white text-slate-700 shadow-[0_1px_2px_rgba(24,22,42,0.05)] hover:border-indigo-200 hover:bg-indigo-50/40 hover:text-slate-900 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:border-white/20 dark:hover:bg-white/10',
   ghost: 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/5 dark:hover:text-white',
-  danger: 'bg-rose-600 text-white shadow-sm hover:bg-rose-700',
-  soft: 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:text-indigo-300 dark:hover:bg-indigo-500/25',
+  danger: 'bg-rose-600 text-white shadow-sm shadow-rose-600/20 hover:bg-rose-700',
+  soft: 'bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-100 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:text-indigo-200 dark:ring-indigo-500/20 dark:hover:bg-indigo-500/25',
+  dark: 'bg-slate-900 text-white shadow-md shadow-slate-900/20 hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100',
 };
-const SIZES = { sm: 'h-8 px-3 text-xs gap-1.5 rounded-lg', md: 'h-10 px-4 text-sm gap-2 rounded-xl', lg: 'h-11 px-5 text-sm gap-2 rounded-xl', icon: 'h-9 w-9 rounded-xl' };
+const SIZES = { sm: 'h-8 px-3 text-xs gap-1.5 rounded-lg', md: 'h-10 px-4 text-sm gap-2 rounded-xl', lg: 'h-11 px-5 text-sm gap-2 rounded-xl', pill: 'h-10 px-5 text-sm gap-2 rounded-full', icon: 'h-9 w-9 rounded-xl' };
 
 export const Button = forwardRef(function Button({ variant = 'outline', size = 'md', loading, className, children, disabled, ...props }, ref) {
   return (
@@ -38,7 +39,7 @@ export function ShimmerButton({ className, children, ...props }) {
   return (
     <button
       className={cn(
-        'group relative inline-flex h-11 items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 px-5 text-sm font-semibold text-white shadow-md shadow-indigo-600/30 transition-all hover:-translate-y-0.5 hover:shadow-lg active:scale-[0.98] disabled:opacity-60',
+        'group relative inline-flex h-11 cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-b from-indigo-500 to-indigo-600 px-5 text-sm font-semibold text-white shadow-glow transition-all hover:-translate-y-0.5 hover:shadow-glow-lg active:scale-[0.98] disabled:opacity-60',
         className,
       )}
       {...props}
@@ -92,46 +93,55 @@ export function NumberTicker({ value }) {
 }
 
 // ---------------- KPI card ----------------
+// each tone: the icon tile, and the thin bar at the bottom of the card
 const KPI = {
-  indigo: { tile: 'from-indigo-500 to-violet-600 shadow-indigo-500/30', glow: 'bg-indigo-500' },
-  blue: { tile: 'from-blue-500 to-sky-600 shadow-blue-500/30', glow: 'bg-blue-500' },
-  emerald: { tile: 'from-emerald-500 to-teal-600 shadow-emerald-500/30', glow: 'bg-emerald-500' },
-  amber: { tile: 'from-amber-500 to-orange-600 shadow-amber-500/30', glow: 'bg-amber-500' },
-  rose: { tile: 'from-rose-500 to-red-600 shadow-rose-500/30', glow: 'bg-rose-500' },
+  indigo: { tile: 'bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-glow', bar: 'from-indigo-500 to-violet-500' },
+  blue: { tile: 'bg-gradient-to-br from-sky-500 to-indigo-500 text-white shadow-[0_8px_20px_-8px_rgba(14,165,233,0.55)]', bar: 'from-sky-400 to-indigo-500' },
+  emerald: { tile: 'bg-gradient-to-br from-emerald-500 to-teal-500 text-white shadow-[0_8px_20px_-8px_rgba(16,185,129,0.55)]', bar: 'from-emerald-400 to-teal-500' },
+  amber: { tile: 'bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-[0_8px_20px_-8px_rgba(245,158,11,0.55)]', bar: 'from-amber-400 to-orange-500' },
+  rose: { tile: 'bg-gradient-to-br from-rose-500 to-pink-500 text-white shadow-[0_8px_20px_-8px_rgba(244,63,94,0.55)]', bar: 'from-rose-400 to-pink-500' },
 };
-export function KpiCard({ label, value, sub, icon: Icon, tone = 'indigo', suffix }) {
-  const t = KPI[tone];
+/** A number card: label + icon, the big number, one line under it; `share` (0-100) fills a thin bar. */
+export function KpiCard({ label, value, sub, icon: Icon, tone = 'indigo', suffix, share }) {
+  const t = KPI[tone] || KPI.indigo;
   return (
-    <div className="group relative h-full overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-indigo-500/10 dark:border-white/10 dark:bg-slate-900">
-      <span aria-hidden="true" className={cn('pointer-events-none absolute -right-10 -top-12 h-32 w-32 rounded-full opacity-[0.14] blur-2xl transition-opacity group-hover:opacity-25', t.glow)} />
-      <div className="relative flex items-start justify-between">
-        <span className="text-sm font-medium text-slate-500 dark:text-slate-400">{label}</span>
-        <span className={cn('flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br text-white shadow-lg ring-1 ring-white/30', t.tile)}>
-          <Icon className="h-5 w-5" aria-hidden="true" />
+    <div className="card card-hover group relative flex h-full flex-col overflow-hidden p-5">
+      <div className="flex items-start justify-between gap-3">
+        <span className="text-sm font-semibold text-slate-500 dark:text-slate-400">{label}</span>
+        <span className={cn('flex h-10 w-10 items-center justify-center rounded-xl ring-1 ring-inset ring-white/25', t.tile)}>
+          <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
         </span>
       </div>
-      <p className="relative mt-3 font-display text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+      <p className="mt-2 font-display text-[32px] font-extrabold leading-none tracking-tight text-slate-900 dark:text-white">
         <NumberTicker value={value} />
         {suffix && <span className="text-lg font-bold text-slate-400">{suffix}</span>}
       </p>
-      {sub && <p className="relative mt-1.5 text-xs leading-snug text-slate-500 dark:text-slate-400">{sub}</p>}
+      <div className="mt-auto pt-4">
+        {share != null && (
+          <div className="mb-2 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-white/10">
+            <div className={cn('h-full rounded-full bg-gradient-to-r transition-[width] duration-700', t.bar)} style={{ width: `${Math.max(2, Math.min(100, share))}%` }} />
+          </div>
+        )}
+        {sub && <p className="text-xs leading-snug text-slate-500 dark:text-slate-400">{sub}</p>}
+      </div>
     </div>
   );
 }
 
 // ---------------- Page header ----------------
-export function PageHeader({ title, subtitle, icon: Icon, actions }) {
+export function PageHeader({ title, subtitle, icon: Icon, actions, eyebrow }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-      <div className="flex items-center gap-3">
+    <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+      <div className="flex min-w-0 items-center gap-4">
         {Icon && (
-          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-blue-600 text-white shadow-lg shadow-indigo-500/25">
-            <Icon className="h-5 w-5" aria-hidden="true" />
+          <span className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-glow ring-1 ring-inset ring-white/25">
+            <Icon className="h-[22px] w-[22px]" aria-hidden="true" />
           </span>
         )}
-        <div>
-          <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">{title}</h1>
-          {subtitle && <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">{subtitle}</p>}
+        <div className="min-w-0">
+          {eyebrow && <p className="mb-1 text-xs font-semibold uppercase tracking-[0.12em] text-indigo-600 dark:text-indigo-300">{eyebrow}</p>}
+          <h1 className="font-display text-[26px] font-extrabold leading-tight tracking-tight text-slate-900 dark:text-white sm:text-[28px]">{title}</h1>
+          {subtitle && <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{subtitle}</p>}
         </div>
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -153,7 +163,7 @@ export function Modal({ open, onClose, title, children, footer, width = 'max-w-l
       {open && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
           <motion.div
-            className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm"
+            className="absolute inset-0 bg-slate-950/45 backdrop-blur-sm"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -163,15 +173,15 @@ export function Modal({ open, onClose, title, children, footer, width = 'max-w-l
             role="dialog"
             aria-modal="true"
             aria-label={title}
-            className={cn('relative w-full rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-white/10 dark:bg-slate-900', width)}
+            className={cn('relative max-h-[calc(100dvh-2rem)] w-full overflow-y-auto rounded-3xl border border-slate-200/80 bg-white p-6 shadow-dropdown dark:border-white/10 dark:bg-slate-900', width)}
             initial={{ opacity: 0, scale: 0.96, y: 8 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97, y: 4, transition: { duration: 0.12 } }}
             transition={{ type: 'spring', stiffness: 420, damping: 32 }}
           >
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="font-display text-lg font-bold">{title}</h2>
-              <button onClick={onClose} aria-label="Close" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-white/10">
+            <div className="mb-5 flex items-center justify-between gap-3">
+              <h2 className="font-display text-lg font-bold tracking-tight">{title}</h2>
+              <button onClick={onClose} aria-label="Close" className="rounded-full p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/10">
                 <X className="h-5 w-5" />
               </button>
             </div>
@@ -219,9 +229,9 @@ export function PromptModal({ open, title, label, initial = '', confirmText = 'S
 // ---------------- misc ----------------
 export function EmptyState({ icon: Icon, title, text, action }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white/60 px-6 py-16 text-center dark:border-white/10 dark:bg-slate-900/40">
+    <div className="flex flex-col items-center justify-center rounded-[20px] border border-dashed border-slate-300/80 bg-white/60 px-6 py-16 text-center backdrop-blur dark:border-white/10 dark:bg-slate-900/40">
       {Icon && (
-        <span className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300">
+        <span className="icon-tile mb-4 h-14 w-14 rounded-2xl">
           <Icon className="h-7 w-7" aria-hidden="true" />
         </span>
       )}
@@ -233,14 +243,14 @@ export function EmptyState({ icon: Icon, title, text, action }) {
 }
 
 export function Skeleton({ className }) {
-  return <div className={cn('animate-pulse rounded-xl bg-slate-200/70 dark:bg-white/5', className)} />;
+  return <div className={cn('animate-pulse rounded-[20px] bg-slate-200/60 dark:bg-white/5', className)} />;
 }
 
 export function Progress({ value }) {
   return (
     <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-white/10" role="progressbar" aria-valuenow={Math.round(value)} aria-valuemin={0} aria-valuemax={100}>
       <motion.div
-        className="h-full w-full origin-left rounded-full bg-gradient-to-r from-indigo-500 to-cyan-400"
+        className="h-full w-full origin-left rounded-full bg-gradient-to-r from-indigo-500 to-violet-400"
         initial={{ scaleX: 0 }}
         animate={{ scaleX: Math.min(100, Math.max(0, value)) / 100 }}
         transition={{ duration: 0.6, ease: 'easeOut' }}

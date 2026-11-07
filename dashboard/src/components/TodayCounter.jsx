@@ -92,7 +92,7 @@ export default function TodayCounter({ stats, onNavigate }) {
         {admin && (
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-white/10">
             <div
-              className="h-full w-full origin-left rounded-full bg-gradient-to-r from-indigo-500 to-cyan-400 transition-transform duration-700"
+              className="h-full w-full origin-left rounded-full bg-gradient-to-r from-indigo-500 to-violet-400 transition-transform duration-700"
               style={{ transform: `scaleX(${Math.min(1, stats.workerVisitsToday / Math.max(1, stats.dailyLimit))})` }}
             />
           </div>
@@ -181,7 +181,7 @@ export default function TodayCounter({ stats, onNavigate }) {
                           </div>
                         )}
                         <div className="mt-0.5 h-1 overflow-hidden rounded-full bg-slate-200/70 dark:bg-white/10">
-                          <div className={cn('h-full rounded-full', who === 'customers' && admin ? 'bg-cyan-400/80' : 'bg-indigo-400/80')} style={{ width: `${(k.pages / max) * 100}%` }} />
+                          <div className={cn('h-full rounded-full', who === 'customers' && admin ? 'bg-violet-400/80' : 'bg-indigo-400/80')} style={{ width: `${(k.pages / max) * 100}%` }} />
                         </div>
                       </Link>
                     </li>

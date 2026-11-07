@@ -262,7 +262,7 @@ function ProjectDetails({ project, onCollect, onDelete, onContinue }) {
   const links = project.source === 'links';
   return (
     <div className="card sticky top-24 overflow-hidden">
-      <div className="relative flex flex-col items-center bg-gradient-to-br from-indigo-50 via-white to-cyan-50 px-5 pb-5 pt-6 text-center dark:from-indigo-500/10 dark:via-slate-900 dark:to-cyan-500/10">
+      <div className="relative flex flex-col items-center bg-gradient-to-br from-indigo-50 via-white to-violet-50 px-5 pb-5 pt-6 text-center dark:from-indigo-500/10 dark:via-slate-900 dark:to-violet-500/10">
         <FolderIcon size={88} peek={project.leads > 0} accent />
         <h2 className="mt-3 font-display text-lg font-extrabold leading-tight">{project.name}</h2>
         <p className="mt-0.5 text-xs text-slate-500">

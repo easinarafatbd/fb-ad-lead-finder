@@ -32,7 +32,7 @@ function Art({ children, className }) {
 function ArtWelcome() {
   const rows = [
     ['Glow Skin Studio', 'from-pink-500 to-rose-500', 46],
-    ['Bright Smile Dental', 'from-sky-500 to-cyan-500', 23],
+    ['Bright Smile Dental', 'from-sky-500 to-violet-500', 23],
     ['UrbanFit Gym', 'from-amber-500 to-orange-500', 112],
   ];
   return (
@@ -72,7 +72,7 @@ function ArtExtension({ connected }) {
           </div>
           <p className="mt-3 text-[11px] text-slate-400">Meta Ad Library · collecting in the background…</p>
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10">
-            <motion.div className="h-full rounded-full bg-gradient-to-r from-indigo-400 to-cyan-300" initial={{ width: '10%' }} animate={{ width: ['10%', '85%', '10%'] }} transition={{ duration: 3.5, repeat: Infinity, ease: 'easeInOut' }} />
+            <motion.div className="h-full rounded-full bg-gradient-to-r from-indigo-400 to-violet-300" initial={{ width: '10%' }} animate={{ width: ['10%', '85%', '10%'] }} transition={{ duration: 3.5, repeat: Infinity, ease: 'easeInOut' }} />
           </div>
         </div>
         <motion.p
@@ -226,7 +226,7 @@ export function WelcomeTour({ open, onboarding, credits, firstName, onClose, onS
                   <li key={x.tag} className="flex-1">
                     <button type="button" onClick={() => go(k)} className="group w-full text-left" aria-current={k === i ? 'step' : undefined}>
                       <span className="block h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-white/10">
-                        <span className={cn('block h-full rounded-full bg-gradient-to-r from-indigo-500 to-cyan-400 transition-all duration-500', k <= i ? 'w-full' : 'w-0')} />
+                        <span className={cn('block h-full rounded-full bg-gradient-to-r from-indigo-500 to-violet-400 transition-all duration-500', k <= i ? 'w-full' : 'w-0')} />
                       </span>
                       <span className={cn('mt-1.5 hidden text-[11px] font-semibold sm:block', k === i ? 'text-indigo-600 dark:text-indigo-300' : 'text-slate-400 group-hover:text-slate-600')}>{x.tag}</span>
                     </button>
@@ -302,7 +302,7 @@ export function WelcomeTour({ open, onboarding, credits, firstName, onClose, onS
               <button
                 type="button"
                 onClick={() => (last ? leave(onboarding?.steps.find((x) => x.key === 'search')?.done ? '/leads' : '/search?new=1') : go(i + 1))}
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 px-4 text-sm font-bold text-white shadow-md shadow-indigo-600/25 transition hover:-translate-y-0.5"
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-600 px-4 text-sm font-bold text-white shadow-md shadow-indigo-600/25 transition hover:-translate-y-0.5"
               >
                 {last ? (
                   <>
@@ -340,8 +340,8 @@ export function GettingStarted({ onboarding, credits, onHide, onTour }) {
   const pct = Math.round((done / total) * 100);
   return (
     <motion.section initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="card overflow-hidden" aria-labelledby="gs-h">
-      <div className="relative overflow-hidden bg-gradient-to-r from-indigo-600 via-indigo-600 to-blue-600 px-6 py-5 text-white">
-        <div aria-hidden="true" className="absolute -right-10 -top-16 h-48 w-48 rounded-full bg-cyan-300/30 blur-3xl" />
+      <div className="relative overflow-hidden bg-gradient-to-r from-indigo-600 via-indigo-500 to-violet-500 px-6 py-5 text-white">
+        <div aria-hidden="true" className="absolute -right-10 -top-16 h-48 w-48 rounded-full bg-fuchsia-300/30 blur-3xl" />
         <div className="relative flex flex-wrap items-center gap-4">
           <div className="relative h-14 w-14 shrink-0" role="img" aria-label={`${pct}% done`}>
             <svg viewBox="0 0 48 48" className="h-full w-full -rotate-90">
@@ -350,7 +350,7 @@ export function GettingStarted({ onboarding, credits, onHide, onTour }) {
             </svg>
             <span className="absolute inset-0 flex items-center justify-center text-xs font-extrabold">{done}/{total}</span>
           </div>
-          <div className="min-w-0 flex-1">
+          <div className="min-w-[12rem] flex-1">
             <h2 id="gs-h" className="font-display text-lg font-bold">Getting started</h2>
             <p className="text-sm text-white/80">
               {next ? `Next: ${STEP_UI[next.key].title.toLowerCase()}.` : 'All done!'}

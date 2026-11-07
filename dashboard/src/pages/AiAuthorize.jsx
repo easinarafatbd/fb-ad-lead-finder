@@ -41,7 +41,7 @@ export default function AiAuthorize() {
       <div className="flex items-center justify-center gap-3">
         <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-200"><Sparkles className="h-6 w-6" /></span>
         <span className="text-slate-300">⟷</span>
-        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-blue-600 text-white shadow-lg shadow-indigo-500/25"><Bot className="h-6 w-6" /></span>
+        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-lg shadow-indigo-500/25"><Bot className="h-6 w-6" /></span>
       </div>
       <h1 className="mt-5 text-center font-display text-xl font-bold">
         <span className="text-indigo-600 dark:text-indigo-300">{info.name}</span> wants to use your FB Lead Finder account

@@ -79,7 +79,7 @@ export function PipelineSteps({ data, simple = false }) {
             <span
               className={cn(
                 'relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white shadow-lg',
-                s.state === 'active' && 'bg-gradient-to-br from-indigo-500 to-blue-600 shadow-indigo-500/30',
+                s.state === 'active' && 'bg-gradient-to-br from-indigo-500 to-violet-600 shadow-indigo-500/30',
                 s.state === 'done' && 'bg-gradient-to-br from-emerald-500 to-teal-600 shadow-emerald-500/25',
                 s.state === 'todo' && 'bg-slate-200 text-slate-500 shadow-none dark:bg-white/10 dark:text-slate-400',
               )}
@@ -463,7 +463,7 @@ export function NowLine({ data, simple = false }) {
       role="status"
       className={cn(
         'flex items-center gap-3 rounded-2xl px-4 py-3 text-sm font-medium',
-        tone === 'indigo' && 'bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-lg shadow-indigo-600/20',
+        tone === 'indigo' && 'bg-gradient-to-r from-indigo-500 to-violet-600 text-white shadow-lg shadow-indigo-600/20',
         tone === 'amber' && 'bg-amber-50 text-amber-900 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/10 dark:text-amber-200 dark:ring-amber-500/30',
         tone === 'emerald' && 'bg-emerald-50 text-emerald-900 ring-1 ring-inset ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-200 dark:ring-emerald-500/30',
       )}
@@ -529,7 +529,7 @@ function SimpleNowLine({ data }) {
       role="status"
       className={cn(
         'flex items-center gap-3 rounded-2xl px-4 py-3 text-sm font-medium',
-        tone === 'indigo' && 'bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-lg shadow-indigo-600/20',
+        tone === 'indigo' && 'bg-gradient-to-r from-indigo-500 to-violet-600 text-white shadow-lg shadow-indigo-600/20',
         tone === 'amber' && 'bg-amber-50 text-amber-900 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/10 dark:text-amber-200 dark:ring-amber-500/30',
         tone === 'emerald' && 'bg-emerald-50 text-emerald-900 ring-1 ring-inset ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-200 dark:ring-emerald-500/30',
       )}
