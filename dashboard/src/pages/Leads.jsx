@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
   ArrowDownWideNarrow, AtSign, Check, ChevronDown, ChevronLeft, ChevronRight, CloudUpload, Download, ExternalLink, Globe, MessageCircle, Pencil, Phone, PhoneOff,
-  Lightbulb, Lock, Plus, RotateCcw, RotateCw, Search, SlidersHorizontal, Trash2, Users, X,
+  Clock, Lightbulb, Lock, MapPin, Plus, RotateCcw, RotateCw, Search, SlidersHorizontal, Trash2, Users, X,
 } from 'lucide-react';
 import { api, download, qs } from '../lib/api';
 import { STATUSES, cn, formatNumber, host, safeUrl } from '../lib/utils';
@@ -406,18 +406,24 @@ export default function Leads() {
         }
       />
 
-      {/* ---------- shortlist: search, "has" chips, more filters, sort ---------- */}
-      <div className="card mb-4 space-y-3 p-4">
-        <div className="flex flex-wrap items-center gap-2">
+      {/* ---------- shortlist: search, sort, "must have" chips, more filters ---------- */}
+      <div className="card mb-5 overflow-hidden">
+        <div className="flex flex-wrap items-center gap-2.5 p-4 sm:p-5">
           <div className="relative min-w-[240px] flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-            <input className="input pl-9" placeholder="Search name, phone, email, address, category, note…" aria-label="Search leads" value={qText} onChange={(e) => onSearch(e.target.value)} />
+            <Search className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-slate-400" aria-hidden="true" />
+            <input
+              className="h-11 w-full rounded-full border border-slate-200 bg-slate-50/60 pl-11 pr-4 text-sm text-slate-900 transition placeholder:text-slate-400 hover:border-slate-300 focus:border-indigo-400 focus:bg-white focus:outline-none focus:ring-4 focus:ring-indigo-500/15 dark:border-white/10 dark:bg-white/5 dark:text-slate-100"
+              placeholder="Search name, phone, email, address, category, note…"
+              aria-label="Search leads"
+              value={qText}
+              onChange={(e) => onSearch(e.target.value)}
+            />
           </div>
-          <label className="flex items-center gap-2 text-xs font-semibold text-slate-500">
-            <ArrowDownWideNarrow className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden sm:inline">Sort</span>
+          <label className="relative flex items-center">
+            <ArrowDownWideNarrow className="pointer-events-none absolute left-3.5 h-4 w-4 text-indigo-500" aria-hidden="true" />
+            <span className="sr-only">Sort</span>
             <select
-              className="input w-auto"
+              className="h-11 cursor-pointer appearance-none rounded-full border border-slate-200 bg-white pl-10 pr-9 text-sm font-semibold text-slate-700 shadow-[0_1px_2px_rgba(24,22,42,0.04)] transition hover:border-indigo-200 focus:border-indigo-400 focus:outline-none focus:ring-4 focus:ring-indigo-500/15 dark:border-white/10 dark:bg-white/5 dark:text-slate-200"
               aria-label="Sort"
               value={`${filters.sort}:${filters.dir}`}
               onChange={(e) => {
@@ -427,12 +433,33 @@ export default function Leads() {
             >
               {SORT_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
+            <ChevronDown className="pointer-events-none absolute right-3.5 h-4 w-4 text-slate-400" aria-hidden="true" />
           </label>
+          <button
+            onClick={() => setMoreOpen((o) => !o)}
+            aria-expanded={moreOpen}
+            className={cn(
+              'inline-flex h-11 items-center gap-2 rounded-full px-4 text-sm font-semibold transition',
+              moreOpen ? 'bg-indigo-600 text-white shadow-glow' : 'bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-100 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:text-indigo-200 dark:ring-indigo-500/20',
+            )}
+          >
+            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" /> Filters
+            <ChevronDown className={cn('h-4 w-4 transition-transform', moreOpen && 'rotate-180')} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={resetAll}
+            disabled={!changed}
+            title={changed ? 'Clear every filter and the sort' : 'Nothing to reset'}
+            className="inline-flex h-11 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-slate-500 dark:text-slate-400 dark:hover:bg-rose-500/10"
+          >
+            <RotateCcw className="h-4 w-4" aria-hidden="true" /> Reset
+          </button>
         </div>
 
         {/* must have */}
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="mr-1 text-xs font-bold uppercase tracking-wider text-slate-400">Must have</span>
+        <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 bg-slate-50/50 px-4 py-3 dark:border-white/[0.06] dark:bg-white/[0.02] sm:px-5">
+          <span className="mr-1 text-[11px] font-bold uppercase tracking-[0.1em] text-slate-400">Must have</span>
           {CHIPS.map(([k, label, Icon, tone]) => {
             const on = needs.includes(k);
             return (
@@ -441,13 +468,15 @@ export default function Leads() {
                 onClick={() => toggleNeed(k)}
                 aria-pressed={on}
                 className={cn(
-                  'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-semibold transition',
-                  on ? CHIP_ON[tone] : 'border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-slate-50 dark:border-white/10 dark:text-slate-300 dark:hover:bg-white/5',
+                  'inline-flex h-9 items-center gap-1.5 rounded-full border pl-3 pr-1.5 text-sm font-semibold transition',
+                  on ? CHIP_ON[tone] : 'border-slate-200 bg-white text-slate-600 shadow-[0_1px_2px_rgba(24,22,42,0.04)] hover:border-indigo-200 hover:text-slate-900 dark:border-white/10 dark:bg-white/5 dark:text-slate-300',
                 )}
               >
                 {on ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <Icon className="h-3.5 w-3.5" aria-hidden="true" />}
                 {label}
-                {counts && <span className="tabular-nums text-xs font-medium opacity-70">{formatNumber(counts[k])}</span>}
+                <span className={cn('rounded-full px-2 py-0.5 text-[11px] tabular-nums', on ? 'bg-white/60 dark:bg-white/10' : 'bg-slate-100 text-slate-500 dark:bg-white/10 dark:text-slate-400')}>
+                  {counts ? formatNumber(counts[k]) : '…'}
+                </span>
               </button>
             );
           })}
@@ -456,44 +485,27 @@ export default function Leads() {
             onClick={toggleNone}
             aria-pressed={filters.has === 'none'}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-semibold transition',
-              filters.has === 'none' ? CHIP_ON.slate : 'border-dashed border-slate-300 text-slate-500 hover:bg-slate-50 dark:border-white/15 dark:hover:bg-white/5',
+              'inline-flex h-9 items-center gap-1.5 rounded-full border pl-3 pr-1.5 text-sm font-semibold transition',
+              filters.has === 'none' ? CHIP_ON.slate : 'border-dashed border-slate-300 bg-white/60 text-slate-500 hover:border-slate-400 dark:border-white/15 dark:bg-transparent',
             )}
           >
             <PhoneOff className="h-3.5 w-3.5" aria-hidden="true" /> No contact
-            {counts && <span className="tabular-nums text-xs font-medium opacity-70">{formatNumber(counts.none)}</span>}
-          </button>
-          <button
-            type="button"
-            onClick={resetAll}
-            disabled={!changed}
-            title={changed ? 'Clear every filter and the sort' : 'Nothing to reset'}
-            className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm font-semibold text-slate-600 transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 disabled:cursor-default disabled:opacity-40 disabled:hover:border-slate-200 disabled:hover:bg-transparent disabled:hover:text-slate-600 dark:border-white/10 dark:text-slate-300 dark:hover:bg-rose-500/10"
-          >
-            <RotateCcw className="h-4 w-4" aria-hidden="true" /> Reset
-          </button>
-          <button
-            onClick={() => setMoreOpen((o) => !o)}
-            aria-expanded={moreOpen}
-            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-semibold text-indigo-600 hover:bg-indigo-50 dark:text-indigo-300 dark:hover:bg-indigo-500/10"
-          >
-            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" /> More filters
-            <ChevronDown className={cn('h-4 w-4 transition-transform', moreOpen && 'rotate-180')} aria-hidden="true" />
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] tabular-nums text-slate-500 dark:bg-white/10 dark:text-slate-400">{counts ? formatNumber(counts.none) : '…'}</span>
           </button>
         </div>
 
         {/* keyword, status, followers, ads, date, category… */}
         {(moreOpen || SELECTS(meta).some(([k]) => filters[k]) || filters.cat) && (
-          <div className="grid gap-2 border-t border-slate-100 pt-3 sm:grid-cols-2 lg:grid-cols-4 dark:border-white/10">
+          <div className="grid gap-2.5 border-t border-slate-100 px-4 py-4 dark:border-white/[0.06] sm:grid-cols-2 sm:px-5 lg:grid-cols-4">
             {SELECTS(meta).map(([k, all, opts]) => (
-              <select key={k} className={cn('input', filters[k] && 'border-indigo-300 bg-indigo-50/50 font-semibold dark:bg-indigo-500/10')} aria-label={all} value={filters[k]} onChange={(e) => setFilter(k, e.target.value)}>
+              <select key={k} className={cn('input', filters[k] && 'border-indigo-300 bg-indigo-50/60 font-semibold text-indigo-800 dark:bg-indigo-500/10 dark:text-indigo-200')} aria-label={all} value={filters[k]} onChange={(e) => setFilter(k, e.target.value)}>
                 <option value="">{all}</option>
                 {opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>
             ))}
             <input
               key={`cat-${filters.cat}`}
-              className={cn('input', filters.cat && 'border-indigo-300 bg-indigo-50/50 font-semibold dark:bg-indigo-500/10')}
+              className={cn('input', filters.cat && 'border-indigo-300 bg-indigo-50/60 font-semibold dark:bg-indigo-500/10')}
               placeholder="Category contains… (e.g. Restaurant)"
               aria-label="Category"
               defaultValue={filters.cat}
@@ -504,39 +516,46 @@ export default function Leads() {
         )}
 
         {/* result line + active filters */}
-        <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 text-sm dark:border-white/10">
-          <span className="font-semibold text-slate-800 dark:text-slate-100">
-            {data ? formatNumber(total) : '…'} <span className="font-normal text-slate-500">{active.length ? `matching lead${total === 1 ? '' : 's'}` : 'leads'}</span>
-          </span>
-          {active.map(([key, label]) => (
-            <button
-              key={key}
-              onClick={() => removeActive(key)}
-              className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 dark:bg-indigo-500/15 dark:text-indigo-200"
-              title="Remove this filter"
-            >
-              {label} <X className="h-3 w-3" aria-hidden="true" />
-            </button>
-          ))}
-          {active.length > 0 && (
+        {active.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-4 py-3 text-sm dark:border-white/[0.06] sm:px-5">
+            <span className="text-xs font-semibold text-slate-500">Active:</span>
+            {active.map(([key, label]) => (
+              <button
+                key={key}
+                onClick={() => removeActive(key)}
+                className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-100 transition hover:bg-indigo-100 dark:bg-indigo-500/15 dark:text-indigo-200 dark:ring-indigo-500/20"
+                title="Remove this filter"
+              >
+                {label} <X className="h-3 w-3" aria-hidden="true" />
+              </button>
+            ))}
             <button onClick={clearAll} className="text-xs font-semibold text-slate-500 underline-offset-2 hover:text-rose-600 hover:underline">
               Clear all
             </button>
-          )}
-          {active.length > 0 && <span className="ml-auto hidden text-xs text-slate-400 md:inline">Excel / CSV export only these</span>}
-        </div>
+            <span className="ml-auto hidden text-xs text-slate-400 md:inline">Excel / CSV export only these</span>
+          </div>
+        )}
+      </div>
+
+      {/* the count, and the selection's actions */}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1">
+        <p className="text-sm text-slate-500">
+          <b className="font-display text-lg font-extrabold tabular-nums text-slate-900 dark:text-white">{data ? formatNumber(total) : '…'}</b>{' '}
+          {active.length ? `matching lead${total === 1 ? '' : 's'}` : 'leads'}
+        </p>
+        {total > 0 && <p className="text-xs tabular-nums text-slate-400">Showing {formatNumber(from)}–{formatNumber(to)}</p>}
       </div>
 
       {selected.size > 0 && (
-        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-indigo-200 bg-indigo-50 p-3 dark:border-indigo-500/30 dark:bg-indigo-500/10">
-          <b className="px-1 text-sm text-indigo-800 dark:text-indigo-200">{selected.size} selected</b>
-          <select className="input h-9 w-auto" value={bulkStatus} onChange={(e) => setBulkStatus(e.target.value)} aria-label="Status for selected">
+        <div className="fixed bottom-6 left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl bg-slate-900 p-2 pl-4 text-white shadow-dropdown ring-1 ring-white/10 dark:bg-slate-800">
+          <b className="pr-1 text-sm">{selected.size} selected</b>
+          <select className="h-9 rounded-xl border-0 bg-white/10 px-3 text-sm font-semibold text-white focus:outline-none focus:ring-2 focus:ring-indigo-400 [&>option]:text-slate-900" value={bulkStatus} onChange={(e) => setBulkStatus(e.target.value)} aria-label="Status for selected">
             {STATUSES.map((s) => <option key={s}>{s}</option>)}
           </select>
-          <Button size="sm" onClick={() => bulk('status')}>Set status</Button>
-          <Button size="sm" onClick={() => bulk('rescrape')}><RotateCw className="h-3.5 w-3.5" /> Re-scrape</Button>
-          <Button size="sm" variant="ghost" className="text-rose-600 hover:bg-rose-100" onClick={() => setConfirmDel(true)}><Trash2 className="h-3.5 w-3.5" /> Delete</Button>
-          <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Clear</Button>
+          <button type="button" onClick={() => bulk('status')} className="h-9 rounded-xl bg-white px-3 text-sm font-semibold text-slate-900 transition hover:bg-indigo-50">Set status</button>
+          <button type="button" onClick={() => bulk('rescrape')} className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-white/10 px-3 text-sm font-semibold transition hover:bg-white/20"><RotateCw className="h-3.5 w-3.5" /> Re-scrape</button>
+          <button type="button" onClick={() => setConfirmDel(true)} className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-rose-500/90 px-3 text-sm font-semibold transition hover:bg-rose-500"><Trash2 className="h-3.5 w-3.5" /> Delete</button>
+          <button type="button" onClick={() => setSelected(new Set())} aria-label="Clear the selection" className="flex h-9 w-9 items-center justify-center rounded-xl text-white/70 transition hover:bg-white/10 hover:text-white"><X className="h-4 w-4" /></button>
         </div>
       )}
 
@@ -550,215 +569,258 @@ export default function Leads() {
           action={active.length ? <Button onClick={clearAll}><X className="h-4 w-4" /> Clear all filters</Button> : null}
         />
       ) : (
-        <div className="card overflow-x-auto">
-          <table className="w-full min-w-[1000px] text-sm">
-            <thead>
-              <tr className="border-b border-slate-100 text-left text-xs font-semibold uppercase tracking-wider text-slate-400 dark:border-white/10">
-                <th className="w-10 px-4 py-3">
-                  <input
-                    type="checkbox"
-                    aria-label="Select all on this page"
-                    checked={allSel}
-                    onChange={(e) => setSelected((s) => { const n = new Set(s); items.forEach((l) => (e.target.checked ? n.add(l.pageId) : n.delete(l.pageId))); return n; })}
-                    className="h-4 w-4 rounded accent-indigo-600"
-                  />
-                </th>
-                <th className="px-3 py-3">Page</th>
-                <th className="px-3 py-3">Contact</th>
-                <th className="px-3 py-3">Website</th>
-                <th className="px-3 py-3">Ads</th>
-                <th className="px-3 py-3">Status</th>
-                <th className="px-3 py-3">Notes</th>
-                <th className="px-3 py-3" />
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((l) => {
-                const link = pageLink(l);
-                const open = expanded === l.pageId;
-                const extraWa = (l.whatsapp || []).filter((w) => !(l.phones || []).some((p) => p.replace(/\D/g, '').slice(-10) === w.replace(/\D/g, '').slice(-10)));
-                return (
-                  <Fragment key={l.pageId}>
-                    <tr className={cn('border-b border-slate-50 align-top transition-colors dark:border-white/5', selected.has(l.pageId) ? 'bg-indigo-50/60 dark:bg-indigo-500/10' : 'hover:bg-slate-50/60 dark:hover:bg-white/5')}>
-                      <td className="px-4 py-3">
-                        <input
-                          type="checkbox"
-                          aria-label={`Select ${l.pageName}`}
-                          checked={selected.has(l.pageId)}
-                          onChange={(e) => setSelected((s) => { const n = new Set(s); e.target.checked ? n.add(l.pageId) : n.delete(l.pageId); return n; })}
-                          className="h-4 w-4 rounded accent-indigo-600"
-                        />
-                      </td>
-                      <td className="max-w-[300px] px-3 py-3">
-                        <div className="flex gap-3">
-                          <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-sm font-bold text-white shadow-sm', avatarTone(l.pageName))} aria-hidden="true">
-                            {initials(l.pageName)}
-                          </span>
-                          <div className="min-w-0">
-                            {link ? (
-                              <a href={link} target="_blank" rel="noreferrer" className="line-clamp-2 font-semibold leading-snug text-slate-900 hover:text-indigo-600 dark:text-white">{l.pageName || l.pageId}</a>
-                            ) : (
-                              <span className="line-clamp-2 font-semibold leading-snug">{l.pageName || l.pageId}</span>
+        <div className="card overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[1120px] table-fixed text-sm">
+              <colgroup>
+                <col className="w-12" />
+                <col className="w-[23%]" />
+                <col className="w-[18%]" />
+                <col className="w-[21%]" />
+                <col className="w-[11%]" />
+                <col className="w-[124px]" />
+                <col />
+                <col className="w-14" />
+              </colgroup>
+              <thead>
+                <tr className="border-b border-slate-200/70 bg-slate-50/80 text-left text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500 dark:border-white/[0.06] dark:bg-white/[0.03] dark:text-slate-400">
+                  <th className="py-3.5 pl-5 pr-2">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all on this page"
+                      checked={allSel}
+                      onChange={(e) => setSelected((s) => { const n = new Set(s); items.forEach((l) => (e.target.checked ? n.add(l.pageId) : n.delete(l.pageId))); return n; })}
+                      className="h-4 w-4 cursor-pointer rounded accent-indigo-600"
+                    />
+                  </th>
+                  <th className="px-3 py-3.5">Business</th>
+                  <th className="px-3 py-3.5">Contact</th>
+                  <th className="px-3 py-3.5">Ads &amp; activity</th>
+                  <th className="px-3 py-3.5">Website</th>
+                  <th className="px-3 py-3.5">Status</th>
+                  <th className="px-3 py-3.5">Notes</th>
+                  <th className="px-3 py-3.5"><span className="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-white/[0.05]">
+                {items.map((l) => {
+                  const link = pageLink(l);
+                  const open = expanded === l.pageId;
+                  const days = runDays(l.firstAdDate);
+                  const extraWa = (l.whatsapp || []).filter((w) => !(l.phones || []).some((p) => p.replace(/\D/g, '').slice(-10) === w.replace(/\D/g, '').slice(-10)));
+                  const hasWa = (p) => (l.whatsapp || []).some((w) => w.replace(/\D/g, '').slice(-10) === p.replace(/\D/g, '').slice(-10));
+                  return (
+                    <Fragment key={l.pageId}>
+                      <tr className={cn('group align-top transition-colors', selected.has(l.pageId) ? 'bg-indigo-50/70 dark:bg-indigo-500/10' : 'hover:bg-indigo-50/30 dark:hover:bg-white/[0.03]')}>
+                        <td className="py-4 pl-5 pr-2">
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${l.pageName}`}
+                            checked={selected.has(l.pageId)}
+                            onChange={(e) => setSelected((s) => { const n = new Set(s); e.target.checked ? n.add(l.pageId) : n.delete(l.pageId); return n; })}
+                            className="mt-1 h-4 w-4 cursor-pointer rounded accent-indigo-600"
+                          />
+                        </td>
+
+                        {/* business */}
+                        <td className="px-3 py-4">
+                          <div className="flex gap-3">
+                            <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br text-sm font-bold text-white shadow-sm', avatarTone(l.pageName))} aria-hidden="true">
+                              {initials(l.pageName)}
+                            </span>
+                            <div className="min-w-0">
+                              {link ? (
+                                <a href={link} target="_blank" rel="noreferrer" className="group/n inline-flex max-w-full items-center gap-1 font-semibold leading-snug text-slate-900 hover:text-indigo-600 dark:text-white">
+                                  <span className="line-clamp-2">{l.pageName || l.pageId}</span>
+                                  <ExternalLink className="h-3 w-3 shrink-0 opacity-0 transition group-hover/n:opacity-100" aria-hidden="true" />
+                                </a>
+                              ) : (
+                                <span className="line-clamp-2 font-semibold leading-snug">{l.pageName || l.pageId}</span>
+                              )}
+                              <p className="mt-0.5 truncate text-xs text-slate-500" title={l.category}>
+                                {l.category}
+                                {l.followers && <span className="font-semibold text-slate-600 dark:text-slate-300">{l.category ? ' · ' : ''}{l.followers} followers</span>}
+                              </p>
+                              {l.address && (
+                                <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-slate-400" title={l.address}>
+                                  <MapPin className="h-3 w-3 shrink-0" aria-hidden="true" /> <span className="truncate">{l.address}</span>
+                                </p>
+                              )}
+                              {(l.keywords || []).length > 0 && (
+                                <div className="mt-2 flex flex-wrap gap-1">
+                                  {l.keywords.slice(0, 3).map((k) => (
+                                    <button key={k} onClick={() => setFilter('kw', k)} title="Show only this keyword" className="max-w-full truncate rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-100 transition hover:bg-indigo-100 dark:bg-indigo-500/15 dark:text-indigo-200 dark:ring-indigo-500/20">
+                                      {k}
+                                    </button>
+                                  ))}
+                                  {l.keywords.length > 3 && <span className="self-center text-[10px] text-slate-400">+{l.keywords.length - 3}</span>}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+
+                        {/* contact */}
+                        <td className="px-3 py-4">
+                          <div className="space-y-1.5">
+                            {(l.phones || []).map((p) => (
+                              <div key={p} className="flex items-center gap-2">
+                                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500 dark:bg-white/10 dark:text-slate-300"><Phone className="h-3 w-3" aria-hidden="true" /></span>
+                                <a href={`tel:${p}`} className="truncate font-medium tabular-nums text-slate-800 hover:text-indigo-600 dark:text-slate-100">{p}</a>
+                                <a href={wa(p)} target="_blank" rel="noreferrer" aria-label={`WhatsApp ${p}`} title={hasWa(p) ? 'On WhatsApp — open a chat' : 'Open a WhatsApp chat'} className={cn('flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition', hasWa(p) ? 'bg-emerald-50 text-emerald-600 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-300' : 'text-slate-300 hover:bg-emerald-50 hover:text-emerald-600 dark:text-slate-600')}>
+                                  <MessageCircle className="h-3.5 w-3.5" />
+                                </a>
+                              </div>
+                            ))}
+                            {extraWa.map((w) => (
+                              <a key={w} href={wa(w)} target="_blank" rel="noreferrer" className="flex items-center gap-2 font-medium text-emerald-700 hover:underline dark:text-emerald-300">
+                                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300"><MessageCircle className="h-3 w-3" aria-hidden="true" /></span>
+                                <span className="truncate tabular-nums">{w}</span>
+                              </a>
+                            ))}
+                            {(l.emails || []).map((em) => (
+                              <a key={em} href={`mailto:${em}`} title={em} className="flex items-center gap-2 text-slate-700 hover:text-indigo-600 dark:text-slate-200">
+                                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-sky-50 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300"><AtSign className="h-3 w-3" aria-hidden="true" /></span>
+                                <span className="truncate">{em}</span>
+                              </a>
+                            ))}
+                            {!l.phones?.length && !l.emails?.length && !extraWa.length && <span className="text-xs text-slate-400">No contact yet</span>}
+                          </div>
+                        </td>
+
+                        {/* ads & activity */}
+                        <td className="px-3 py-4">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              onClick={() => setExpanded(open ? null : l.pageId)}
+                              aria-expanded={open}
+                              className={cn('inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs font-bold transition', open ? 'bg-indigo-600 text-white' : 'bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-100 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:text-indigo-200 dark:ring-indigo-500/20')}
+                            >
+                              <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-180')} aria-hidden="true" /> {l.adCount || 0} ads
+                            </button>
+                            {days !== null && (
+                              <span className="inline-flex h-7 items-center gap-1 rounded-full bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300" title={`First ad started ${l.firstAdDate}`}>
+                                <Clock className="h-3 w-3" aria-hidden="true" /> {formatNumber(days)} days
+                              </span>
                             )}
-                            <p className="mt-0.5 line-clamp-1 text-xs text-slate-500" title={l.category}>
-                              {l.category}
-                              {l.followers && <span className="font-semibold text-slate-600 dark:text-slate-300">{l.category ? ' · ' : ''}{l.followers} followers</span>}
-                            </p>
-                            {l.address && <p className="mt-0.5 line-clamp-1 text-xs text-slate-400" title={l.address}>{l.address}</p>}
-                            <div className="mt-1.5 flex flex-wrap gap-1">
-                              {(l.keywords || []).slice(0, 3).map((k) => (
-                                <button key={k} onClick={() => setFilter('kw', k)} title="Show only this keyword">
-                                  <Badge tone="indigo" className="px-2 py-0 text-[10px] hover:ring-1 hover:ring-indigo-300">{k}</Badge>
+                          </div>
+                          {((l.orderVia || []).length > 0 || (l.adFormats || []).length > 0) && (
+                            <div className="mt-2 flex flex-wrap items-center gap-1">
+                              {(l.orderVia || []).map((v) => (
+                                <button key={v} onClick={() => setFilter('via', v)} title={`Takes orders via ${v} — show only these`}>
+                                  <Badge tone={v === 'WhatsApp' ? 'emerald' : v === 'Messenger' ? 'indigo' : 'slate'} className="px-1.5 py-0 text-[10px]">{v}</Badge>
                                 </button>
                               ))}
-                              {(l.keywords || []).length > 3 && <span className="text-[10px] text-slate-400">+{l.keywords.length - 3}</span>}
+                              {(l.adFormats || []).length > 0 && <span className="text-[10px] text-slate-400">{l.adFormats.join(' · ')}</span>}
                             </div>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-3 py-3">
-                        <div className="space-y-1">
-                          {(l.phones || []).map((p) => (
-                            <div key={p} className="flex items-center gap-1.5 whitespace-nowrap">
-                              <Phone className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
-                              <a href={`tel:${p}`} className="tabular-nums hover:text-indigo-600">{p}</a>
-                              <a href={wa(p)} target="_blank" rel="noreferrer" aria-label={`WhatsApp ${p}`} className="rounded p-0.5 text-emerald-600 hover:bg-emerald-50"><MessageCircle className="h-3.5 w-3.5" /></a>
+                          )}
+                          {l.ins?.bestHook && (
+                            <p className="mt-2 line-clamp-2 rounded-xl bg-slate-50 px-2.5 py-1.5 text-[11px] italic leading-snug text-slate-600 dark:bg-white/5 dark:text-slate-300" title={`Opening line of its longest-running ad: ${l.ins.bestHook}`}>
+                              “{l.ins.bestHook}”
+                            </p>
+                          )}
+                          {((l.ins?.offers || []).length > 0 || l.ins?.priceMin != null) && (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                              {(l.ins?.offers || []).map((o) => (
+                                <button key={o} onClick={() => setFilter('offer', o)} title={`Offers ${o} — show only these`}>
+                                  <Badge tone="amber" className="px-1.5 py-0 text-[10px]">{o}</Badge>
+                                </button>
+                              ))}
+                              {l.ins?.priceMin != null && (
+                                <span className="text-[10px] font-semibold text-slate-500">
+                                  ৳{l.ins.priceMin.toLocaleString('en')}{l.ins.priceMax !== l.ins.priceMin ? ` – ৳${l.ins.priceMax.toLocaleString('en')}` : ''}
+                                </span>
+                              )}
                             </div>
-                          ))}
-                          {extraWa.map((w) => (
-                            <a key={w} href={wa(w)} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 whitespace-nowrap text-emerald-700 hover:underline dark:text-emerald-400">
-                              <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" /> <span className="tabular-nums">{w}</span>
+                          )}
+                        </td>
+
+                        {/* website */}
+                        <td className="px-3 py-4">
+                          {safeUrl(l.website) ? (
+                            <a href={safeUrl(l.website)} target="_blank" rel="noreferrer" title={l.website} className="inline-flex max-w-full items-center gap-1.5 font-medium text-indigo-600 hover:underline dark:text-indigo-300">
+                              <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> <span className="truncate">{host(l.website)}</span>
                             </a>
-                          ))}
-                          {(l.emails || []).map((em) => (
-                            <a key={em} href={`mailto:${em}`} className="flex items-center gap-1.5 whitespace-nowrap hover:text-indigo-600">
-                              <AtSign className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" /> {em}
-                            </a>
-                          ))}
-                          {!l.phones?.length && !l.emails?.length && !extraWa.length && <span className="text-slate-400">—</span>}
-                        </div>
-                      </td>
-                      <td className="px-3 py-3">
-                        {safeUrl(l.website) && (
-                          <a href={safeUrl(l.website)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-indigo-600 hover:underline">
-                            <Globe className="h-3.5 w-3.5" aria-hidden="true" /> {host(l.website)}
-                          </a>
-                        )}
-                        {(l.siteType || l.sitePlatform) && (
-                          <p className="mt-0.5 text-[11px] text-slate-500">
-                            {l.siteType && <button onClick={() => setFilter('site', l.siteType)} className="hover:text-indigo-600" title="Show only these">{l.siteType}</button>}
-                            {l.sitePlatform && <button onClick={() => setFilter('platform', l.sitePlatform)} className="ml-1 rounded bg-slate-100 px-1.5 font-semibold text-slate-600 hover:bg-indigo-50 hover:text-indigo-700 dark:bg-white/10 dark:text-slate-300" title="Show only this platform">{l.sitePlatform}</button>}
-                          </p>
-                        )}
-                      </td>
-                      <td className="px-3 py-3">
-                        <button
-                          onClick={() => setExpanded(open ? null : l.pageId)}
-                          aria-expanded={open}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold transition hover:border-indigo-300 hover:text-indigo-600 dark:border-white/10"
-                        >
-                          <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-180')} /> {l.adCount || 0} ads
-                        </button>
-                        {runDays(l.firstAdDate) !== null && (
-                          <p className="mt-1 whitespace-nowrap text-[11px] text-slate-500" title={`First ad started ${l.firstAdDate}`}>
-                            Advertising <b className="text-slate-700 dark:text-slate-200">{runDays(l.firstAdDate)}</b> days
-                          </p>
-                        )}
-                        {(l.orderVia || []).length > 0 && (
-                          <div className="mt-1 flex max-w-[160px] flex-wrap gap-1">
-                            {l.orderVia.map((v) => (
-                              <button key={v} onClick={() => setFilter('via', v)} title={`Takes orders via ${v} — show only these`}>
-                                <Badge tone={v === 'WhatsApp' ? 'emerald' : v === 'Messenger' ? 'indigo' : 'slate'} className="px-1.5 py-0 text-[10px]">{v}</Badge>
-                              </button>
-                            ))}
+                          ) : null}
+                          {(l.siteType || l.sitePlatform) && (
+                            <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px] text-slate-500">
+                              {l.siteType && <button onClick={() => setFilter('site', l.siteType)} className="hover:text-indigo-600" title="Show only these">{l.siteType}</button>}
+                              {l.sitePlatform && <button onClick={() => setFilter('platform', l.sitePlatform)} className="rounded-md bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-600 hover:bg-indigo-50 hover:text-indigo-700 dark:bg-white/10 dark:text-slate-300" title="Show only this platform">{l.sitePlatform}</button>}
+                            </div>
+                          )}
+                          {!safeUrl(l.website) && !l.siteType && !l.sitePlatform && <span className="text-xs text-slate-400">—</span>}
+                        </td>
+
+                        {/* status */}
+                        <td className="px-3 py-4">
+                          <select
+                            key={`st-${l.status}`}
+                            aria-label="Status"
+                            defaultValue={l.status}
+                            onChange={(e) => patch(l, { status: e.target.value }, 'Status saved')}
+                            className={cn('h-8 w-full cursor-pointer rounded-full border-0 pl-3 pr-7 text-xs font-bold ring-1 ring-inset focus:ring-2 focus:ring-indigo-500', {
+                              slate: 'bg-slate-100 text-slate-700 ring-slate-200 dark:bg-white/5 dark:text-slate-300 dark:ring-white/10',
+                              indigo: 'bg-indigo-50 text-indigo-700 ring-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-200 dark:ring-indigo-500/30',
+                              emerald: 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-200 dark:ring-emerald-500/30',
+                              rose: 'bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-500/15 dark:text-rose-200 dark:ring-rose-500/30',
+                              amber: 'bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-200 dark:ring-amber-500/30',
+                            }[STATUS_TONE[l.status] || 'slate'])}
+                          >
+                            {STATUSES.map((s) => <option key={s}>{s}</option>)}
+                          </select>
+                        </td>
+
+                        {/* notes */}
+                        <td className="px-3 py-4">
+                          <textarea
+                            key={`nt-${l.notes || ''}`}
+                            aria-label="Notes"
+                            rows={2}
+                            defaultValue={l.notes}
+                            placeholder="Add a note…"
+                            onBlur={(e) => e.target.value !== (l.notes || '') && patch(l, { notes: e.target.value }, 'Note saved')}
+                            className="w-full resize-y rounded-xl border border-transparent bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700 transition placeholder:text-slate-400 hover:border-slate-200 focus:border-indigo-400 focus:bg-white focus:outline-none focus:ring-4 focus:ring-indigo-500/15 dark:bg-white/5 dark:text-slate-200"
+                          />
+                        </td>
+
+                        {/* actions */}
+                        <td className="px-2 py-4">
+                          <div className="flex flex-col items-center gap-1">
+                            <button onClick={() => setEdit(l)} aria-label="Edit lead" title="Edit lead" className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 transition hover:bg-indigo-50 hover:text-indigo-600 dark:hover:bg-white/10">
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            {/* "done" is the normal case — only the others are worth a badge */}
+                            {l.scrapeStatus !== 'done' && <Badge tone={SCRAPE_TONE[l.scrapeStatus] || 'slate'} className="px-1.5 text-[9px]">{l.scrapeStatus === 'pending' ? 'waiting' : l.scrapeStatus}</Badge>}
                           </div>
-                        )}
-                        {(l.adFormats || []).length > 0 && <p className="mt-1 text-[10px] text-slate-400">{l.adFormats.join(' · ')}</p>}
-                        {l.ins?.bestHook && (
-                          <p className="mt-1.5 line-clamp-2 max-w-[220px] text-[11px] italic leading-snug text-slate-600 dark:text-slate-300" title={`Opening line of its longest-running ad: ${l.ins.bestHook}`}>
-                            “{l.ins.bestHook}”
-                          </p>
-                        )}
-                        {(l.ins?.offers || []).length > 0 && (
-                          <div className="mt-1 flex max-w-[200px] flex-wrap gap-1">
-                            {l.ins.offers.map((o) => (
-                              <button key={o} onClick={() => setFilter('offer', o)} title={`Offers ${o} — show only these`}>
-                                <Badge tone="amber" className="px-1.5 py-0 text-[10px]">{o}</Badge>
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                        {l.ins?.priceMin != null && (
-                          <p className="mt-1 text-[10px] font-semibold text-slate-500">
-                            ৳{l.ins.priceMin.toLocaleString('en')}{l.ins.priceMax !== l.ins.priceMin ? ` – ৳${l.ins.priceMax.toLocaleString('en')}` : ''}
-                          </p>
-                        )}
-                      </td>
-                      <td className="px-3 py-3">
-                        <select
-                          key={`st-${l.status}`}
-                          aria-label="Status"
-                          defaultValue={l.status}
-                          onChange={(e) => patch(l, { status: e.target.value }, 'Status saved')}
-                          className={cn('h-8 rounded-lg border-0 px-2 text-xs font-semibold ring-1 ring-inset focus:ring-2 focus:ring-indigo-500', {
-                            slate: 'bg-slate-100 text-slate-700 ring-slate-200 dark:bg-white/5 dark:text-slate-300 dark:ring-white/10',
-                            indigo: 'bg-indigo-50 text-indigo-700 ring-indigo-200',
-                            emerald: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
-                            rose: 'bg-rose-50 text-rose-700 ring-rose-200',
-                            amber: 'bg-amber-50 text-amber-700 ring-amber-200',
-                          }[STATUS_TONE[l.status] || 'slate'])}
-                        >
-                          {STATUSES.map((s) => <option key={s}>{s}</option>)}
-                        </select>
-                      </td>
-                      <td className="px-3 py-3">
-                        <textarea
-                          key={`nt-${l.notes || ''}`}
-                          aria-label="Notes"
-                          rows={1}
-                          defaultValue={l.notes}
-                          placeholder="Note…"
-                          onBlur={(e) => e.target.value !== (l.notes || '') && patch(l, { notes: e.target.value }, 'Note saved')}
-                          className="input min-h-[34px] w-44 resize-y py-1.5 text-xs"
-                        />
-                      </td>
-                      <td className="px-3 py-3">
-                        <div className="flex items-center gap-1">
-                          {/* "done" is the normal case — only the others are worth a badge */}
-                          {l.scrapeStatus !== 'done' && <Badge tone={SCRAPE_TONE[l.scrapeStatus] || 'slate'} className="text-[10px]">{l.scrapeStatus === 'pending' ? 'waiting' : l.scrapeStatus}</Badge>}
-                          <button onClick={() => setEdit(l)} aria-label="Edit lead" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/10">
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                    {open && (
-                      <tr className="bg-slate-50/80 dark:bg-white/[0.02]">
-                        <td colSpan={8} className="px-4 py-4">
-                          <LeadDetails pageId={l.pageId} />
                         </td>
                       </tr>
-                    )}
-                  </Fragment>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+                      {open && (
+                        <tr className="bg-gradient-to-b from-indigo-50/50 to-transparent dark:from-white/[0.03]">
+                          <td colSpan={8} className="px-5 py-5">
+                            <LeadDetails pageId={l.pageId} />
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
 
-      {total > 0 && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-500">
-          <span className="flex items-center gap-3">
-            <span className="tabular-nums">{formatNumber(from)}–{formatNumber(to)} of {formatNumber(total)}</span>
-            <select className="input h-8 w-auto py-0 text-xs" aria-label="Rows per page" value={per} onChange={(e) => { setPer(Number(e.target.value)); setPage(1); }}>
-              {[50, 100, 200].map((n) => <option key={n} value={n}>{n} per page</option>)}
-            </select>
-          </span>
-          <div className="flex items-center gap-2">
-            <span className="tabular-nums text-xs">Page {page} of {formatNumber(Math.max(1, Math.ceil(total / per)))}</span>
-            <Button size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}><ChevronLeft className="h-4 w-4" /> Prev</Button>
-            <Button size="sm" disabled={to >= total} onClick={() => setPage((p) => p + 1)}>Next <ChevronRight className="h-4 w-4" /></Button>
+          {/* pages */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/50 px-5 py-3 text-sm text-slate-500 dark:border-white/[0.06] dark:bg-white/[0.02]">
+            <span className="flex items-center gap-3">
+              <span className="tabular-nums">{formatNumber(from)}–{formatNumber(to)} of {formatNumber(total)}</span>
+              <select className="h-8 cursor-pointer rounded-full border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-300" aria-label="Rows per page" value={per} onChange={(e) => { setPer(Number(e.target.value)); setPage(1); }}>
+                {[50, 100, 200].map((n) => <option key={n} value={n}>{n} per page</option>)}
+              </select>
+            </span>
+            <div className="flex items-center gap-2">
+              <span className="text-xs tabular-nums">Page {page} of {formatNumber(Math.max(1, Math.ceil(total / per)))}</span>
+              <Button size="sm" className="rounded-full" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}><ChevronLeft className="h-4 w-4" /> Prev</Button>
+              <Button size="sm" className="rounded-full" disabled={to >= total} onClick={() => setPage((p) => p + 1)}>Next <ChevronRight className="h-4 w-4" /></Button>
+            </div>
           </div>
         </div>
       )}

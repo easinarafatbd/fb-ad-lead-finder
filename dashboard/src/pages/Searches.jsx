@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
 import {
-  CheckCircle2, CircleStop, Clock, ExternalLink, FileSearch, FolderOpen, Hourglass, Link2, Loader2, Lock, RotateCw, Search, Sparkles, Trash2, X,
+  Check, CheckCircle2, CircleStop, Clock, ExternalLink, FileSearch, FolderOpen, Hourglass, Info, Link2, Loader2, Lock, RotateCw, Search, Sparkles, Trash2, X,
 } from 'lucide-react';
 import { api, extensionHere, kickExtension } from '../lib/api';
 import { COUNTRIES, clockTime, cn, formatNumber, timeAgo } from '../lib/utils';
@@ -42,10 +42,17 @@ const STAGE = {
   stopped: { label: 'Stopped', icon: CircleStop, dot: 'bg-rose-400', text: 'text-rose-600 dark:text-rose-300', chip: 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-200' },
 };
 
+const END_SHORT = {
+  'fb-end': ['Reached the end of the results', 'text-emerald-600 dark:text-emerald-400'],
+  'max-ads': ['Reached your max ads', 'text-emerald-600 dark:text-emerald-400'],
+  'no-new-ads': ['No more new ads', 'text-slate-500'],
+  failures: ['Facebook slowed it down', 'text-amber-600 dark:text-amber-400'],
+};
+
 function StageChip({ stage }) {
   const s = STAGE[stage];
   return (
-    <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold', s.chip)}>
+    <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold', s.chip)}>
       <s.icon className={cn('h-3.5 w-3.5', stage === 'collecting' && 'animate-spin')} aria-hidden="true" />
       {s.label}
     </span>
@@ -73,7 +80,7 @@ function KeywordInput({ value, onChange, inputRef, invalid, onSubmit }) {
     <div
       onClick={() => inputRef.current?.focus()}
       className={cn(
-        'input flex min-h-[120px] cursor-text flex-wrap content-start items-start gap-1.5 py-2.5 focus-within:border-indigo-400 focus-within:ring-4 focus-within:ring-indigo-500/10',
+        'flex min-h-[132px] w-full cursor-text flex-wrap content-start items-start gap-1.5 rounded-2xl border border-slate-200 bg-slate-50/60 p-3 text-sm transition hover:border-slate-300 focus-within:border-indigo-400 focus-within:bg-white focus-within:ring-4 focus-within:ring-indigo-500/15 dark:border-white/10 dark:bg-white/5',
         invalid && 'border-rose-400 focus-within:border-rose-500',
       )}
     >
@@ -85,9 +92,9 @@ function KeywordInput({ value, onChange, inputRef, invalid, onSubmit }) {
             initial={{ opacity: 0, scale: 0.85 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.85 }}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-50 py-1 pl-2 pr-1 text-sm font-semibold text-indigo-800 ring-1 ring-inset ring-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-100 dark:ring-indigo-500/30"
+            className="inline-flex items-center gap-1.5 rounded-full bg-white py-1 pl-1 pr-1.5 text-sm font-semibold text-indigo-800 shadow-[0_1px_2px_rgba(24,22,42,0.06)] ring-1 ring-inset ring-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-100 dark:ring-indigo-500/30"
           >
-            <span className="flex h-5 min-w-[1.25rem] items-center justify-center rounded-md bg-indigo-600 px-1 text-[10px] font-bold text-white">{i + 1}</span>
+            <span className="flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-gradient-to-b from-indigo-500 to-indigo-600 px-1 text-[10px] font-bold text-white">{i + 1}</span>
             {k}
             <button
               type="button"
@@ -96,7 +103,7 @@ function KeywordInput({ value, onChange, inputRef, invalid, onSubmit }) {
                 onChange(value.filter((x) => x !== k));
               }}
               aria-label={`Remove ${k}`}
-              className="rounded p-0.5 text-indigo-400 hover:bg-indigo-100 hover:text-indigo-700 dark:hover:bg-white/10"
+              className="rounded-full p-0.5 text-indigo-400 hover:bg-indigo-100 hover:text-indigo-700 dark:hover:bg-white/10"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -676,9 +683,31 @@ export default function Searches() {
       <PageHeader icon={Search} title="Searches" subtitle="Add keywords — our cloud engine collects ads from the Meta Ad Library and reads every page for contacts automatically in the background" />
 
       {/* ---------- new searches ---------- */}
-      <form onSubmit={submit} className="card relative overflow-hidden p-6">
+      <form onSubmit={submit} className="card relative overflow-hidden">
         <span aria-hidden="true" className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-indigo-500/10 blur-3xl" />
-        <div className="relative grid gap-6 lg:grid-cols-[1fr_260px]">
+        <div className="relative flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 dark:border-white/[0.06] sm:px-6">
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-glow">
+              <Sparkles className="h-[18px] w-[18px]" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 className="font-display text-base font-bold tracking-tight text-slate-900 dark:text-white">New search</h2>
+              <p className="text-xs text-slate-500">Keywords → ads from the Meta Ad Library → every page read for its contacts</p>
+            </div>
+          </div>
+          <ol className="hidden items-center gap-1.5 text-xs font-semibold text-slate-500 md:flex" aria-label="Steps">
+            {['Add keywords', 'Pick a country', 'Start'].map((t, i) => (
+              <li key={t} className="flex items-center gap-1.5">
+                {i > 0 && <span className="h-px w-5 bg-slate-200 dark:bg-white/10" aria-hidden="true" />}
+                <span className={cn('flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold', (i === 0 ? keywords.length > 0 : i === 1 ? !!country : false) ? 'bg-emerald-500 text-white' : 'bg-slate-100 text-slate-500 dark:bg-white/10')}>
+                  {(i === 0 ? keywords.length > 0 : i === 1 ? !!country : false) ? <Check className="h-3 w-3" aria-hidden="true" /> : i + 1}
+                </span>
+                {t}
+              </li>
+            ))}
+          </ol>
+        </div>
+        <div className="relative grid gap-6 p-5 sm:p-6 lg:grid-cols-[1fr_320px]">
           <div>
             <div className="mb-1.5 flex items-end justify-between">
               <label htmlFor="kw" className="label mb-0">Keywords</label>
@@ -698,16 +727,19 @@ export default function Searches() {
                   key={k}
                   type="button"
                   onClick={() => addExample(k)}
-                  className="rounded-full border border-slate-200 px-2.5 py-0.5 font-semibold text-slate-600 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 dark:border-white/10 dark:text-slate-300 dark:hover:bg-indigo-500/10"
+                  className="rounded-full border border-slate-200 bg-white px-3 py-1 font-semibold text-slate-600 shadow-[0_1px_2px_rgba(24,22,42,0.04)] transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-indigo-500/10"
                 >
                   + {k}
                 </button>
               ))}
             </div>
             <p className="mt-2 text-[11px] text-slate-400">Enter after each keyword · paste a whole list (one per line or comma-separated) · Ctrl+Enter starts · up to 50 at once</p>
+            <div className="mt-4">
+              <AdFilters value={filters} onChange={setFilters} />
+            </div>
           </div>
 
-          <div className="space-y-4 lg:border-l lg:border-slate-100 lg:pl-6 dark:lg:border-white/10">
+          <div className="space-y-5 rounded-2xl bg-gradient-to-b from-indigo-50/70 to-slate-50/60 p-4 ring-1 ring-inset ring-indigo-100/70 dark:from-white/[0.04] dark:to-white/[0.02] dark:ring-white/10 sm:p-5">
             <div>
               <label htmlFor="country" className="label">Country</label>
               <select id="country" className="input" value={country} onChange={(e) => setCountry(e.target.value)}>
@@ -733,7 +765,7 @@ export default function Searches() {
                         key={n}
                         type="button"
                         onClick={() => setMaxAds(n)}
-                        className={cn('flex-1 rounded-md border py-0.5 text-[11px] font-semibold tabular-nums transition', Number(maxAds) === n ? 'border-indigo-500 bg-indigo-600 text-white' : 'border-slate-200 text-slate-600 hover:border-indigo-300 dark:border-white/10 dark:text-slate-300')}
+                        className={cn('flex-1 rounded-lg py-1 text-[11px] font-bold tabular-nums transition', Number(maxAds) === n ? 'bg-gradient-to-b from-indigo-500 to-indigo-600 text-white shadow-glow' : 'bg-white text-slate-600 ring-1 ring-inset ring-slate-200 hover:ring-indigo-300 dark:bg-white/5 dark:text-slate-300 dark:ring-white/10')}
                       >
                         {n >= 1000 ? `${n / 1000}K` : n}
                       </button>
@@ -765,7 +797,7 @@ export default function Searches() {
                     disabled={!canFilter && n > 1}
                     onClick={() => setMinAds(n)}
                     aria-pressed={minAds === n}
-                    className={cn('flex-1 rounded-lg border py-1.5 text-xs font-bold transition disabled:cursor-not-allowed', minAds === n ? 'border-indigo-500 bg-indigo-600 text-white' : 'border-slate-200 text-slate-600 hover:border-indigo-300 disabled:hover:border-slate-200 dark:border-white/10 dark:text-slate-300')}
+                    className={cn('flex-1 rounded-lg py-1.5 text-xs font-bold transition disabled:cursor-not-allowed', minAds === n ? 'bg-gradient-to-b from-indigo-500 to-indigo-600 text-white shadow-glow' : 'bg-white text-slate-600 ring-1 ring-inset ring-slate-200 hover:ring-indigo-300 disabled:hover:ring-slate-200 dark:bg-white/5 dark:text-slate-300 dark:ring-white/10')}
                   >
                     {n === 1 ? 'Any' : `${n}+ ads`}
                   </button>
@@ -785,9 +817,7 @@ export default function Searches() {
           </div>
         </div>
 
-        <AdFilters value={filters} onChange={setFilters} />
-
-        <div className="relative mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-5 dark:border-white/10">
+        <div className="relative flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/60 px-5 py-4 dark:border-white/[0.06] dark:bg-white/[0.02] sm:px-6">
           {stats?.serverCollector ? (
             <p className="flex items-center gap-2 text-xs font-medium text-emerald-700 dark:text-emerald-400">
               <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400/60" /><span className="relative h-2 w-2 rounded-full bg-emerald-500" /></span>
@@ -822,7 +852,7 @@ export default function Searches() {
               <Link to="/connect-extension" className="font-bold underline">Connect it</Link>
             </p>
           )}
-          <ShimmerButton type="submit" disabled={busy}>
+          <ShimmerButton type="submit" disabled={busy} className="h-12 rounded-full px-6">
             <Search className="h-4 w-4" /> {busy ? 'Adding…' : keywords.length > 1 ? `Start ${keywords.length} searches` : 'Start search'}
           </ShimmerButton>
         </div>
@@ -841,10 +871,10 @@ export default function Searches() {
           <section className="mt-10" aria-labelledby="batches-h">
             <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
               <div>
-                <h2 id="batches-h" className="font-display text-lg font-bold">Batches</h2>
+                <h2 id="batches-h" className="font-display text-xl font-bold tracking-tight">Batches</h2>
                 <p className="text-xs text-slate-500">Keywords you started together. Stopped ones start again with one click · click a keyword to open it.</p>
               </div>
-              <div className="flex rounded-xl border border-slate-200 bg-white p-0.5 dark:border-white/10 dark:bg-slate-900" role="tablist" aria-label="Show batches">
+              <div className="segmented" role="tablist" aria-label="Show batches">
                 {BATCH_TABS.map(([k, label]) => (
                   <button
                     key={k}
@@ -852,7 +882,8 @@ export default function Searches() {
                     role="tab"
                     aria-selected={batchTab === k}
                     onClick={() => setBatchTab(k)}
-                    className={cn('rounded-lg px-3 py-1 text-xs font-semibold transition', batchTab === k ? 'bg-indigo-600 text-white' : 'text-slate-500 hover:text-slate-800 dark:hover:text-white')}
+                    className="!px-3"
+
                   >
                     {label} <span className="tabular-nums opacity-70">{tabCount[k]}</span>
                   </button>
@@ -878,24 +909,27 @@ export default function Searches() {
       })()}
 
       {/* ---------- history ---------- */}
-      <div className="mb-3 mt-10 flex flex-wrap items-center gap-3">
-        <h2 className="font-display text-lg font-bold">Search history</h2>
-        <div className="flex rounded-xl border border-slate-200 bg-white p-0.5 dark:border-white/10 dark:bg-slate-900" role="tablist">
+      <div className="mb-4 mt-12 flex flex-wrap items-center gap-3">
+        <div className="mr-1">
+          <h2 className="font-display text-xl font-bold tracking-tight">Search history</h2>
+          <p className="text-xs text-slate-500">Every keyword you searched — what Facebook had, what was collected, and how many have a contact</p>
+        </div>
+        <div className="segmented" role="tablist">
           {FILTERS.map(([k, label]) => (
             <button
               key={k}
               role="tab"
               aria-selected={show === k}
               onClick={() => setShow(k)}
-              className={cn('rounded-lg px-3 py-1 text-xs font-semibold transition', show === k ? 'bg-indigo-600 text-white' : 'text-slate-500 hover:text-slate-800 dark:hover:text-white')}
+              className="!px-3"
             >
               {label} <span className="tabular-nums opacity-70">{counts[k]}</span>
             </button>
           ))}
         </div>
-        <div className="relative ml-auto w-full sm:w-56">
+        <div className="relative ml-auto w-full sm:w-64">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-          <input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a keyword" aria-label="Find a keyword" className="input h-9 pl-9" />
+          <input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a keyword" aria-label="Find a keyword" className="input h-10 rounded-full pl-9" />
         </div>
       </div>
       {!jobs ? (
@@ -905,163 +939,172 @@ export default function Searches() {
       ) : !history.length ? (
         <p className="card px-4 py-8 text-center text-sm text-slate-500">No search matches.</p>
       ) : (
-        <div className="card overflow-x-auto">
-          <table className="w-full min-w-[920px] text-sm">
-            <thead>
-              <tr className="border-b border-slate-100 text-left text-xs font-semibold uppercase tracking-wider text-slate-400 dark:border-white/10">
-                <th className="px-4 py-3">Keyword</th>
-                <th className="px-4 py-3">State</th>
-                <th className="px-4 py-3 text-right">FB Results</th>
-                <th className="px-4 py-3 text-right">Collected</th>
-                <th className="px-4 py-3 text-right">Remaining</th>
-                <th className="px-4 py-3 text-right">Pages</th>
-                <th className="w-44 px-4 py-3">Read</th>
-                <th className="px-4 py-3 text-right">Contacts</th>
-                <th className="px-4 py-3">When</th>
-                <th className="px-4 py-3" />
-              </tr>
-            </thead>
-            <tbody>
-              {history.map((j) => {
-                const st = stageOf(j);
-                const empty = st === 'stopped' && !j.adsSeen && !j.pageCount;
-                const collected = j.adsSeen || 0;
-                const totalOnFb = j.totalResults != null ? Math.max(j.totalResults, collected) : null;
-                const target = totalOnFb != null && totalOnFb > 0 ? Math.min(j.maxAds || 20000, totalOnFb) : (j.maxAds || 20000);
-                const remaining = totalOnFb != null ? Math.max(0, target - collected) : null;
-                return (
-                  <tr key={j.id} className={cn('border-b border-slate-50 transition-colors last:border-0 hover:bg-slate-50/60 dark:border-white/5 dark:hover:bg-white/5', empty && 'opacity-60')}>
-                    <td className="px-4 py-3">
-                      <div className="font-semibold">
-                        {j.kind === 'links' && <Link2 className="mr-1 inline h-3.5 w-3.5 text-sky-500" aria-label="Pasted links" />}
-                        {j.keyword}
-                      </div>
-                      <div className="text-xs text-slate-500">
-                        {j.kind === 'links' ? `Pasted links${j.linkStats ? ` · ${formatNumber(j.linkStats.valid)} Pages` : ''}` : j.country}
-                        {j.manual ? ' · from the extension' : ''}
-                        {admin && j.pc ? ` · on ${j.pc}` : ''}
-                        {j.minAds > 1 ? ` · ${j.minAds}+ ads per page` : ''}
-                      </div>
-                      {filterSummary(j.filters) && <div className="mt-0.5 text-[11px] font-medium text-indigo-600 dark:text-indigo-300">{filterSummary(j.filters)}</div>}
-                    </td>
-                    <td className="px-4 py-3">
-                      <StageChip stage={st} />
-                      {j.endReasonText && <div className="mt-1 max-w-[200px] text-[11px] leading-snug text-slate-400">{j.endReasonText}</div>}
-                    </td>
-                    <td className="px-4 py-3 text-right tabular-nums">
-                      {j.kind === 'links' ? (
-                        <span className="text-slate-400">—</span>
-                      ) : totalOnFb != null ? (
-                        <>
-                          <span className="font-semibold text-slate-700 dark:text-slate-200">{formatNumber(totalOnFb)}</span>
-                          <div className="text-[11px] text-slate-400">on FB Ad Library</div>
-                        </>
-                      ) : st === 'collecting' ? (
-                        <span className="text-xs text-slate-400">Scanning…</span>
-                      ) : (
-                        <span className="text-slate-400">—</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-right tabular-nums">
-                      {j.kind === 'links' ? (
-                        <span className="text-slate-400">—</span>
-                      ) : (
-                        <>
-                          <span className="font-semibold text-indigo-700 dark:text-indigo-300">{formatNumber(collected)}</span>
-                          {j.versionsSeen > collected && (
-                            <div className="text-[11px] font-medium text-slate-500" title="Facebook's number counts every version of an ad; the list shows one ad per card">
-                              {formatNumber(j.versionsSeen)} with versions
-                            </div>
-                          )}
-                          <div className="text-[11px] text-slate-400">max {formatNumber(j.maxAds)}</div>
-                        </>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-right tabular-nums">
-                      {j.kind === 'links' ? (
-                        <span className="text-slate-400">—</span>
-                      ) : st === 'collecting' ? (
-                        remaining != null ? (
-                          <>
-                            <span className="font-semibold text-amber-600 dark:text-amber-400">{formatNumber(remaining)}</span>
-                            <div className="text-[11px] text-slate-400">{pct(collected, target)}% done</div>
-                          </>
-                        ) : (
-                          <span className="text-xs text-slate-400">…</span>
-                        )
-                      ) : st === 'waiting' ? (
-                        <span className="text-xs text-slate-400">up to {formatNumber(j.maxAds)}</span>
-                      ) : st === 'stopped' ? (
-                        remaining != null && remaining > 0 ? (
-                          <span className="text-xs text-rose-500">{formatNumber(remaining)} skipped</span>
-                        ) : (
+        <div className="card overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[1040px] table-fixed text-sm">
+              <colgroup>
+                <col className="w-[24%]" />
+                <col className="w-[15%]" />
+                <col className="w-[17%]" />
+                <col className="w-[17%]" />
+                <col className="w-[11%]" />
+                <col className="w-[8%]" />
+                <col />
+              </colgroup>
+              <thead>
+                <tr className="border-b border-slate-200/70 bg-slate-50/80 text-left text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500 dark:border-white/[0.06] dark:bg-white/[0.03] dark:text-slate-400">
+                  <th className="px-5 py-3.5">Keyword</th>
+                  <th className="px-3 py-3.5">Status</th>
+                  <th className="px-3 py-3.5" title="Ads collected, of the number Facebook shows for this search">Ads collected</th>
+                  <th className="px-3 py-3.5" title="Advertisers (Facebook Pages) found, and how many are read for contacts">Pages read</th>
+                  <th className="px-3 py-3.5 text-right">With contact</th>
+                  <th className="px-3 py-3.5">Added</th>
+                  <th className="px-3 py-3.5"><span className="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-white/[0.05]">
+                {history.map((j) => {
+                  const st = stageOf(j);
+                  const empty = st === 'stopped' && !j.adsSeen && !j.pageCount;
+                  const collected = j.adsSeen || 0;
+                  const totalOnFb = j.totalResults != null ? Math.max(j.totalResults, collected) : null;
+                  const target = totalOnFb != null && totalOnFb > 0 ? Math.min(j.maxAds || 20000, totalOnFb) : (j.maxAds || 20000);
+                  const remaining = totalOnFb != null ? Math.max(0, target - collected) : null;
+                  const why = END_SHORT[j.endReason];
+                  return (
+                    <tr key={j.id} className={cn('group align-middle transition-colors hover:bg-indigo-50/30 dark:hover:bg-white/[0.03]', empty && 'opacity-60')}>
+                      {/* keyword */}
+                      <td className="px-5 py-4">
+                        <div className="flex items-start gap-3">
+                          <span className={cn('mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl', j.kind === 'links' ? 'bg-sky-50 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300' : 'bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300')}>
+                            {j.kind === 'links' ? <Link2 className="h-4 w-4" aria-label="Pasted links" /> : <Search className="h-4 w-4" aria-hidden="true" />}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold text-slate-900 dark:text-white" title={j.keyword}>{j.keyword}</p>
+                            <p className="mt-0.5 truncate text-xs text-slate-500">
+                              {j.kind === 'links' ? `Pasted links${j.linkStats ? ` · ${formatNumber(j.linkStats.valid)} Pages` : ''}` : j.country}
+                              {j.manual ? ' · from the extension' : ''}
+                              {admin && j.pc ? ` · ${j.pc}` : ''}
+                              {j.minAds > 1 ? ` · ${j.minAds}+ ads per page` : ''}
+                            </p>
+                            {filterSummary(j.filters) && <p className="mt-0.5 truncate text-[11px] font-medium text-indigo-600 dark:text-indigo-300" title={filterSummary(j.filters)}>{filterSummary(j.filters)}</p>}
+                          </div>
+                        </div>
+                      </td>
+
+                      {/* status: a chip, and why it ended in a few words (the whole reason on hover) */}
+                      <td className="px-3 py-4">
+                        <StageChip stage={st} />
+                        {why && (
+                          <p className={cn('mt-1.5 flex items-center gap-1 text-[11px] font-medium', why[1])} title={j.endReasonText}>
+                            <Info className="h-3 w-3 shrink-0" aria-hidden="true" /> <span className="truncate">{why[0]}</span>
+                          </p>
+                        )}
+                      </td>
+
+                      {/* ads collected, of Facebook's number */}
+                      <td className="px-3 py-4">
+                        {j.kind === 'links' ? (
                           <span className="text-slate-400">—</span>
-                        )
-                      ) : (
-                        <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">0 left</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-right tabular-nums">
-                      {formatNumber(j.pageCount)}
-                      {j.minAds > 1 && j.pagesTotal > 0 && <div className="text-[11px] text-slate-400">of {formatNumber(j.pagesTotal)}</div>}
-                    </td>
-                    <td className="px-4 py-3">
-                      <Progress value={pct(j.scraped, j.pageCount)} />
-                      <span className="mt-1 block text-[11px] tabular-nums text-slate-500">{formatNumber(j.scraped)}/{formatNumber(j.pageCount)}</span>
-                    </td>
-                    <td className="px-4 py-3 text-right tabular-nums">
-                      <span className="font-semibold">{formatNumber(j.withContact)}</span>
-                      {j.scraped > 0 && <div className="text-[11px] text-emerald-600 dark:text-emerald-400">{pct(j.withContact, j.scraped)}% of pages</div>}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">
-                      <Clock className="mr-1 inline h-3 w-3" aria-hidden="true" />
-                      {timeAgo(j.createdAt)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex justify-end gap-0.5">
-                        {j.projectId && (
-                          <Link to={`/projects/${j.projectId}`} title="Open project" aria-label="Open project" className="rounded-lg p-2 text-slate-500 hover:bg-indigo-50 hover:text-indigo-600 dark:hover:bg-indigo-500/15">
-                            <FolderOpen className="h-4 w-4" />
-                          </Link>
+                        ) : (
+                          <>
+                            <p className="tabular-nums">
+                              <b className="font-display text-base font-bold text-slate-900 dark:text-white">{formatNumber(collected)}</b>
+                              <span className="text-xs text-slate-400">
+                                {totalOnFb != null ? ` / ${formatNumber(totalOnFb)} on FB` : st === 'collecting' ? ' · scanning…' : ` · max ${formatNumber(j.maxAds)}`}
+                              </span>
+                            </p>
+                            {totalOnFb != null && (
+                              <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-white/10">
+                                <div className={cn('h-full rounded-full', st === 'stopped' ? 'bg-rose-300' : 'bg-gradient-to-r from-indigo-500 to-violet-400')} style={{ width: `${Math.max(2, pct(collected, target))}%` }} />
+                              </div>
+                            )}
+                            <p className="mt-1 text-[11px] tabular-nums text-slate-400">
+                              {st === 'collecting' && remaining != null ? (
+                                <span className="font-semibold text-amber-600 dark:text-amber-400">{formatNumber(remaining)} left · {pct(collected, target)}%</span>
+                              ) : st === 'stopped' && remaining ? (
+                                <span className="text-rose-500">{formatNumber(remaining)} skipped</span>
+                              ) : j.versionsSeen > collected ? (
+                                <span title="Facebook's number counts every version of an ad; the list shows one ad per card">{formatNumber(j.versionsSeen)} with versions</span>
+                              ) : st === 'waiting' ? (
+                                `up to ${formatNumber(j.maxAds)}`
+                              ) : null}
+                            </p>
+                          </>
                         )}
-                        {j.url && (
-                          <a href={j.url} target="_blank" rel="noreferrer" title="Open in the Ad Library" aria-label="Open in the Ad Library" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-white/10">
-                            <ExternalLink className="h-4 w-4" />
-                          </a>
+                      </td>
+
+                      {/* pages: found, and read */}
+                      <td className="px-3 py-4">
+                        <p className="tabular-nums">
+                          <b className="font-display text-base font-bold text-slate-900 dark:text-white">{formatNumber(j.scraped)}</b>
+                          <span className="text-xs text-slate-400"> / {formatNumber(j.pageCount)} pages</span>
+                        </p>
+                        <div className="mt-1.5"><Progress value={pct(j.scraped, j.pageCount)} /></div>
+                        {j.minAds > 1 && j.pagesTotal > 0 && <p className="mt-1 text-[11px] text-slate-400">{formatNumber(j.pagesTotal)} before the {j.minAds}+ ads filter</p>}
+                      </td>
+
+                      {/* with a contact */}
+                      <td className="px-3 py-4 text-right">
+                        <b className="font-display text-base font-bold tabular-nums text-slate-900 dark:text-white">{formatNumber(j.withContact)}</b>
+                        {j.scraped > 0 && (
+                          <p className="mt-0.5">
+                            <span className="inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold tabular-nums text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">{pct(j.withContact, j.scraped)}%</span>
+                          </p>
                         )}
-                        {['waiting', 'collecting'].includes(st) ? (
-                          <button title="Stop this search" aria-label="Stop this search" onClick={() => stop(j)} className="rounded-lg p-2 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/10">
-                            <CircleStop className="h-4 w-4" />
+                      </td>
+
+                      <td className="px-3 py-4 text-xs text-slate-500" title={new Date(j.createdAt).toLocaleString()}>
+                        {timeAgo(j.createdAt)}
+                      </td>
+
+                      {/* actions */}
+                      <td className="px-3 py-4">
+                        <div className="flex justify-end gap-0.5">
+                          {j.projectId && (
+                            <Link to={`/projects/${j.projectId}`} title="Open project" aria-label="Open project" className="flex h-8 w-8 items-center justify-center rounded-full text-slate-500 transition hover:bg-indigo-50 hover:text-indigo-600 dark:hover:bg-indigo-500/15">
+                              <FolderOpen className="h-4 w-4" />
+                            </Link>
+                          )}
+                          {j.url && (
+                            <a href={j.url} target="_blank" rel="noreferrer" title="Open in the Ad Library" aria-label="Open in the Ad Library" className="flex h-8 w-8 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-white/10">
+                              <ExternalLink className="h-4 w-4" />
+                            </a>
+                          )}
+                          {['waiting', 'collecting'].includes(st) ? (
+                            <button title="Stop this search" aria-label="Stop this search" onClick={() => stop(j)} className="flex h-8 w-8 items-center justify-center rounded-full text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/10">
+                              <CircleStop className="h-4 w-4" />
+                            </button>
+                          ) : j.kind === 'links' ? null : (
+                            <button
+                              title="Collect again"
+                              aria-label="Collect again"
+                              onClick={async () => {
+                                try {
+                                  await api(`/jobs/${j.id}/requeue`, { method: 'POST' });
+                                  kickExtension();
+                                  toast.success(`"${j.keyword}" added to the queue again`);
+                                  load();
+                                } catch (e) {
+                                  toast.error(e.message);
+                                }
+                              }}
+                              className="flex h-8 w-8 items-center justify-center rounded-full text-slate-500 transition hover:bg-indigo-50 hover:text-indigo-600 dark:hover:bg-white/10"
+                            >
+                              <RotateCw className="h-4 w-4" />
+                            </button>
+                          )}
+                          <button title="Remove from history" aria-label="Remove from history" disabled={st === 'collecting'} onClick={() => setDel(j)} className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-30 dark:hover:bg-rose-500/10">
+                            <Trash2 className="h-4 w-4" />
                           </button>
-                        ) : j.kind === 'links' ? null : (
-                          <button
-                            title="Collect again"
-                            aria-label="Collect again"
-                            onClick={async () => {
-                              try {
-                                await api(`/jobs/${j.id}/requeue`, { method: 'POST' });
-                                kickExtension();
-                                toast.success(`"${j.keyword}" added to the queue again`);
-                                load();
-                              } catch (e) {
-                                toast.error(e.message);
-                              }
-                            }}
-                            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-white/10"
-                          >
-                            <RotateCw className="h-4 w-4" />
-                          </button>
-                        )}
-                        <button title="Remove from history" aria-label="Remove from history" disabled={st === 'collecting'} onClick={() => setDel(j)} className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-30 dark:hover:bg-rose-500/10">
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

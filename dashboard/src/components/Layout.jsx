@@ -594,7 +594,7 @@ export default function Layout() {
               </span>
             </div>
           )}
-          <main id="main" className={cn('w-full flex-1', fullBleed ? 'p-0' : 'mx-auto max-w-7xl p-4 sm:p-6 lg:p-8')}>
+          <main id="main" className={cn('w-full flex-1', fullBleed ? 'p-0' : 'mx-auto max-w-[1680px] p-4 sm:p-6 lg:px-8 lg:py-7')}>
             <Outlet />
           </main>
         </div>
