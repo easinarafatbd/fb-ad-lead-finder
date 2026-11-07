@@ -2,7 +2,7 @@
 // hero → live numbers → the five-scene story → features → use cases → pricing → FAQ → final call.
 import { useEffect } from 'react';
 import { SiteShell } from '../marketing/parts';
-import { Features, FinalCta, Hero, Numbers, UseCases, WhatIs } from '../marketing/sections';
+import { Features, FinalCta, Hero, Numbers, UseCases, WhatIs, WorksWith } from '../marketing/sections';
 import Story from '../marketing/Story';
 import { FaqSection, PricingSection, usePlans } from '../marketing/Pricing';
 
@@ -16,6 +16,7 @@ export default function Landing() {
   return (
     <SiteShell>
       <Hero />
+      <WorksWith />
       <Numbers />
       <WhatIs />
       <Story />

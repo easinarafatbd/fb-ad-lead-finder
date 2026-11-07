@@ -18,7 +18,7 @@ export function usePlans() {
 }
 
 export function Plans({ data }) {
-  if (!data) return <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="h-[30rem] animate-pulse rounded-3xl bg-slate-50 dark:bg-white/[0.04]" />)}</div>;
+  if (!data) return <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="h-[30rem] animate-pulse rounded-[28px] bg-white/70 dark:bg-white/[0.04]" />)}</div>;
   if (!data.plans?.length) return <p className="text-center text-slate-600 dark:text-slate-400">Prices are loading — please refresh in a moment.</p>;
   return (
     <>
@@ -27,36 +27,48 @@ export function Plans({ data }) {
           <Reveal key={p.id} delay={i * 0.06}>
             <div
               className={cn(
-                'relative flex h-full flex-col rounded-3xl border p-6 transition duration-300 hover:-translate-y-1',
+                'relative flex h-full flex-col overflow-hidden rounded-[28px] border p-6 transition duration-300 hover:-translate-y-1',
                 p.popular
-                  ? 'border-indigo-300 bg-gradient-to-b from-indigo-50 to-white shadow-[0_0_60px_-20px_rgba(99,102,241,.55)] dark:border-indigo-400/50 dark:from-indigo-500/[0.16] dark:to-white/[0.02]'
-                  : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.03] hover:border-slate-300 dark:hover:border-white/20',
+                  ? 'border-transparent bg-gradient-to-b from-indigo-600 via-indigo-500 to-violet-500 text-white shadow-glow-lg'
+                  : 'border-slate-200/80 bg-white shadow-card hover:shadow-card-hover dark:border-white/10 dark:bg-white/[0.03]',
               )}
             >
-              {p.popular && <span className="absolute -top-3 left-6 rounded-full bg-gradient-to-r from-indigo-500 to-cyan-400 px-3 py-1 text-xs font-bold text-white shadow-lg">Most popular</span>}
-              <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">{p.name}</h3>
-              <p className="mt-4 flex items-baseline gap-1">
-                <span className="font-display text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white">${formatNumber(p.price)}</span>
-                <span className="text-sm text-slate-600 dark:text-slate-400">{p.price ? `/ ${data.periodDays} days` : 'once'}</span>
+              {p.popular && <span aria-hidden="true" className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-white/25 blur-3xl" />}
+              <div className="relative flex items-center justify-between gap-2">
+                <h3 className={cn('font-display text-lg font-bold', p.popular ? 'text-white' : 'text-slate-900 dark:text-white')}>{p.name}</h3>
+                {p.popular && <span className="rounded-full bg-white/20 px-3 py-1 text-xs font-bold text-white ring-1 ring-inset ring-white/30">Most popular</span>}
+              </div>
+              <p className="relative mt-4 flex items-baseline gap-1">
+                <span className={cn('font-display text-[2.6rem] font-extrabold leading-none tracking-tight', p.popular ? 'text-white' : 'text-slate-900 dark:text-white')}>${formatNumber(p.price)}</span>
+                <span className={cn('text-sm', p.popular ? 'text-white/75' : 'text-slate-500 dark:text-slate-400')}>{p.price ? `/ ${data.periodDays} days` : 'once'}</span>
               </p>
-              <p className="mt-2 text-sm font-semibold text-indigo-600 dark:text-indigo-200">{formatNumber(p.credits)} page reads {p.price ? 'every period' : 'to try it'}</p>
-              <ul className="mt-6 flex-1 space-y-2.5 text-sm text-slate-700 dark:text-slate-300">
+              <p className={cn('relative mt-3 inline-flex w-fit rounded-full px-3 py-1 text-xs font-bold', p.popular ? 'bg-white/15 text-white' : 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-200')}>
+                {formatNumber(p.credits)} page reads {p.price ? 'every period' : 'to try it'}
+              </p>
+              <ul className={cn('relative mt-6 flex-1 space-y-2.5 text-sm', p.popular ? 'text-white/90' : 'text-slate-700 dark:text-slate-300')}>
                 {[...(p.features || []), `${formatNumber(p.searchesPerDay)} searches a day`, `Up to ${formatNumber(p.maxAdsPerSearch)} ads per search`, 'CSV export'].map((x) => (
                   <li key={x} className="flex gap-2.5">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" /> {x}
+                    <Check className={cn('mt-0.5 h-4 w-4 shrink-0', p.popular ? 'text-white' : 'text-emerald-600 dark:text-emerald-400')} aria-hidden="true" /> {x}
                   </li>
                 ))}
                 {(p.perks || []).map((k) => (
-                  <li key={k.key} className={cn('flex gap-2.5', !k.on && 'text-slate-600')}>
-                    {k.on ? <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" /> : <X className="mt-0.5 h-4 w-4 shrink-0" aria-label="Not included" />} {k.name}
+                  <li key={k.key} className={cn('flex gap-2.5', !k.on && (p.popular ? 'text-white/55' : 'text-slate-400 dark:text-slate-500'))}>
+                    {k.on ? (
+                      <Check className={cn('mt-0.5 h-4 w-4 shrink-0', p.popular ? 'text-white' : 'text-emerald-600 dark:text-emerald-400')} aria-hidden="true" />
+                    ) : (
+                      <X className="mt-0.5 h-4 w-4 shrink-0" aria-label="Not included" />
+                    )}{' '}
+                    {k.name}
                   </li>
                 ))}
               </ul>
               <Link
                 to={p.price ? `/signup?plan=${p.id}` : '/signup'}
                 className={cn(
-                  'mt-7 flex h-11 items-center justify-center rounded-xl text-sm font-bold transition',
-                  p.popular ? 'bg-slate-900 text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-indigo-50' : 'border border-slate-300 dark:border-white/15 text-slate-900 dark:text-white hover:border-slate-300 dark:hover:border-white/30 hover:bg-slate-100 dark:hover:bg-white/5',
+                  'relative mt-7 flex h-12 items-center justify-center rounded-full text-sm font-bold transition hover:-translate-y-0.5',
+                  p.popular
+                    ? 'bg-white text-indigo-700 shadow-lg shadow-indigo-950/20 hover:shadow-xl'
+                    : 'bg-slate-900 text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-indigo-50',
                 )}
               >
                 {p.price ? `Choose ${p.name}` : 'Start free'}
@@ -69,7 +81,7 @@ export function Plans({ data }) {
         <div className="mt-10 flex flex-wrap items-center justify-center gap-3 text-sm text-slate-700 dark:text-slate-300">
           <span className="font-semibold text-slate-900 dark:text-white">Need more? Credit packs that never expire:</span>
           {data.packs.map((k) => (
-            <span key={k.id} className="rounded-full border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.03] px-3.5 py-1.5">
+            <span key={k.id} className="rounded-full border border-slate-200/80 bg-white px-3.5 py-1.5 shadow-[0_1px_2px_rgba(24,22,42,.05)] dark:border-white/10 dark:bg-white/[0.03]">
               {formatNumber(k.credits)} pages · <b className="text-slate-900 dark:text-white">${formatNumber(k.price)}</b>
             </span>
           ))}
@@ -81,11 +93,13 @@ export function Plans({ data }) {
 
 export function PricingSection({ data, id = 'pricing', heading = 'h2' }) {
   return (
-    <section id={id} aria-label="Pricing" className="relative scroll-mt-16 py-24">
+    <section id={id} aria-label="Pricing" className="relative scroll-mt-24 py-24">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         {heading === 'h1' ? (
           <Reveal className="mx-auto max-w-2xl text-center">
-            <h1 className="font-display text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-5xl">Simple, fair pricing</h1>
+            <h1 className="mt-5 font-display text-[2.6rem] font-extrabold leading-[1.05] tracking-[-0.02em] text-slate-900 dark:text-white sm:text-6xl">
+              Simple, <span className="bg-gradient-to-r from-indigo-600 via-violet-500 to-fuchsia-500 bg-clip-text text-transparent dark:from-indigo-300 dark:to-fuchsia-300">fair</span> pricing
+            </h1>
             <p className="mt-5 text-lg text-slate-600 dark:text-slate-400"><b className="text-slate-900 dark:text-white">1 credit = 1 Facebook Page read.</b> Pages that can't be read are free. Collecting ads is always free.</p>
           </Reveal>
         ) : (
@@ -100,25 +114,28 @@ export function PricingSection({ data, id = 'pricing', heading = 'h2' }) {
 export function FaqSection() {
   const [open, setOpen] = useState(0);
   return (
-    <section id="faq" aria-labelledby="faq-h" className="relative scroll-mt-16 py-24">
+    <section id="faq" aria-labelledby="faq-h" className="relative scroll-mt-24 py-24">
       <div className="mx-auto max-w-3xl px-4 sm:px-6">
         <Reveal className="text-center">
-          <h2 id="faq-h" className="font-display text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-4xl">Questions, answered</h2>
+          <span className="inline-flex items-center rounded-full border border-indigo-200/80 bg-white/70 px-3.5 py-1 text-xs font-semibold text-indigo-700 shadow-sm dark:border-white/10 dark:bg-white/[0.05] dark:text-indigo-200">FAQ</span>
+          <h2 id="faq-h" className="mt-5 font-display text-[2rem] font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-[2.75rem]">Questions, answered</h2>
         </Reveal>
         <div className="mt-12 space-y-3">
           {FAQ.map(([q, a], i) => (
             <Reveal key={q} delay={i * 0.04}>
-              <div className={cn('rounded-2xl border transition-colors', open === i ? 'border-indigo-400/30 bg-indigo-500/[0.06]' : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.02] hover:border-slate-300 dark:hover:border-white/20')}>
+              <div className={cn('rounded-3xl border transition', open === i ? 'border-indigo-200 bg-white shadow-card-hover dark:border-indigo-400/30 dark:bg-indigo-500/[0.08]' : 'border-slate-200/80 bg-white/80 shadow-card hover:border-indigo-200 dark:border-white/10 dark:bg-white/[0.03] dark:hover:border-white/20')}>
                 <h3>
-                  <button type="button" onClick={() => setOpen(open === i ? -1 : i)} aria-expanded={open === i} className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left font-semibold text-slate-900 dark:text-white">
+                  <button type="button" onClick={() => setOpen(open === i ? -1 : i)} aria-expanded={open === i} className="flex w-full cursor-pointer items-center justify-between gap-4 px-6 py-5 text-left font-semibold text-slate-900 dark:text-white">
                     {q}
-                    <ChevronDown className={cn('h-4 w-4 shrink-0 text-slate-600 dark:text-slate-400 transition-transform duration-300', open === i && 'rotate-180 text-indigo-600 dark:text-indigo-300')} aria-hidden="true" />
+                    <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition', open === i ? 'bg-gradient-to-b from-indigo-500 to-indigo-600 text-white shadow-glow' : 'bg-slate-100 text-slate-500 dark:bg-white/10 dark:text-slate-300')}>
+                      <ChevronDown className={cn('h-4 w-4 transition-transform duration-300', open === i && 'rotate-180')} aria-hidden="true" />
+                    </span>
                   </button>
                 </h3>
                 <AnimatePresence initial={false}>
                   {open === i && (
                     <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }} className="overflow-hidden">
-                      <p className="px-5 pb-5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">{a}</p>
+                      <p className="px-6 pb-6 text-[15px] leading-relaxed text-slate-600 dark:text-slate-400">{a}</p>
                     </motion.div>
                   )}
                 </AnimatePresence>
@@ -136,7 +153,7 @@ export default function PricingPage() {
   const plans = usePlans();
   return (
     <SiteShell>
-      <div className="relative pt-16">
+      <div className="relative pt-24">
         <Backdrop />
         <div className="relative">
           <PricingSection data={plans} heading="h1" />

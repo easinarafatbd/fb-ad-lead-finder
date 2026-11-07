@@ -8,9 +8,9 @@ import { cn } from '../lib/utils';
 import { ContactChip, DEMO_ROWS } from './HeroDemo';
 import { Eyebrow, Reveal } from './parts';
 
-// the pictures are screens inside the page: dark in both themes
+// the pictures are screens inside the page: light on the light site, dark on the dark one
 const Frame = ({ children, className }) => (
-  <div className={cn('dark relative h-full w-full overflow-hidden rounded-3xl border border-slate-200 dark:border-white/10 bg-gradient-to-b from-[#0d1330] to-[#090d20] p-6 shadow-2xl shadow-black/40', className)}>{children}</div>
+  <div className={cn('relative h-full w-full overflow-hidden rounded-[28px] border border-slate-200/80 bg-gradient-to-b from-white to-indigo-50/70 p-6 shadow-card-hover dark:border-white/10 dark:from-[#16142b] dark:to-[#0d0c1a] dark:shadow-2xl dark:shadow-black/40', className)}>{children}</div>
 );
 
 function SignalVisual() {

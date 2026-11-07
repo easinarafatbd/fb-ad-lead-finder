@@ -32,7 +32,11 @@ export function ContactChip({ icon: Icon, on, lit, label }) {
       title={label}
       className={cn(
         'flex h-6 w-6 items-center justify-center rounded-md ring-1 ring-inset transition-all duration-500',
-        !on ? 'bg-white/[0.02] text-slate-700 ring-white/5' : lit ? 'bg-emerald-400/15 text-emerald-300 ring-emerald-400/30' : 'bg-white/[0.04] text-slate-500 ring-white/10',
+        !on
+          ? 'bg-slate-50 text-slate-300 ring-slate-200/70 dark:bg-white/[0.02] dark:text-slate-700 dark:ring-white/5'
+          : lit
+            ? 'bg-emerald-50 text-emerald-600 ring-emerald-200 dark:bg-emerald-400/15 dark:text-emerald-300 dark:ring-emerald-400/30'
+            : 'bg-white text-slate-400 ring-slate-200 dark:bg-white/[0.04] dark:text-slate-500 dark:ring-white/10',
       )}
     >
       <Icon className="h-3 w-3" aria-hidden="true" />
