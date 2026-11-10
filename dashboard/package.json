@@ -9,6 +9,11 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@deck.gl/aggregation-layers": "9.1.15",
+    "@deck.gl/core": "9.1.15",
+    "@deck.gl/layers": "9.1.15",
+    "@deck.gl/react": "9.1.15",
+    "@deck.gl/widgets": "9.1.15",
     "@fortune-sheet/react": "^1.0.4",
     "clsx": "^2.1.1",
     "framer-motion": "^11.18.0",

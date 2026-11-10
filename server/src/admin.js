@@ -13,11 +13,14 @@ import { startOfToday } from './util.js';
 import { onboardingMany } from './onboarding.js';
 import { OUTDATED_LIST_DAYS, isOutdated, outdatedExtensions, worker as workerState } from './worker-state.js';
 import liveRoutes from './adminLive.js';
+import marketMapRoutes from './geo/marketMap.js';
 import { fbAccountPublic, openFbSession, removeFbAccount, saveFbCookies } from './fbAccount.js';
 
 const r = express.Router();
 // Live: what every account is doing now, and one account's projects / leads (read-only) — adminLive.js
 r.use(liveRoutes);
+// Market Map: every collected Page on a map of Bangladesh — geo/marketMap.js
+r.use(marketMapRoutes);
 const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).then((out) => out !== undefined && !res.headersSent && res.json(out)).catch(next);
 
 async function userRow(u) {

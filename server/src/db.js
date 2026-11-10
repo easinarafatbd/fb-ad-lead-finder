@@ -60,6 +60,7 @@ async function open() {
     db.collection('leads').createIndex({ workspaceId: 1, chargedAt: -1 }),
     // asked every few seconds: "pages read today" (dashboard, engine) and "not billed yet" (every 10 s)
     db.collection('pages').createIndex({ lastAttemptAt: -1 }),
+    db.collection('pages').createIndex({ 'geo.dist': 1, adCount: -1 }), // Market Map: one district's Pages
     db.collection('leads').createIndex({ ledgered: 1 }, { partialFilterExpression: { ledgered: false } }),
     db.collection('leads').createIndex({ workspaceId: 1, scrapedAt: -1 }),
     db.collection('leads').createIndex({ workspaceId: 1, status: 1 }),

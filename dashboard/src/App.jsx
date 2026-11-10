@@ -26,6 +26,8 @@ import AdminLive from './pages/admin/AdminLive';
 import AdminOrders from './pages/admin/AdminOrders';
 import AdminPlans from './pages/admin/AdminPlans';
 import AdminNotices from './pages/admin/AdminNotices';
+// the 3D map library is big: only admins who open the Market Map download it
+const MarketMap = lazy(() => import('./pages/admin/MarketMap'));
 import { api } from './lib/api';
 import { AuthCtx } from './lib/auth';
 import { Skeleton } from './components/ui';
@@ -130,6 +132,7 @@ function App() {
           {/* the admin panel — the team only */}
           {admin && <Route path="admin" element={<AdminOverview />} />}
           {admin && <Route path="admin/live" element={<AdminLive />} />}
+          {admin && <Route path="admin/map" element={<Suspense fallback={null}><MarketMap /></Suspense>} />}
           {admin && <Route path="admin/accounts/:ws" element={<AdminAccount />} />}
           {admin && <Route path="admin/users" element={<Users />} />}
           {admin && <Route path="admin/orders" element={<AdminOrders />} />}

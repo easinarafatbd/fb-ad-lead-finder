@@ -4,6 +4,7 @@
 //   leads  — one per (workspace, page): the user's own copy for filtering/export + status, notes, keywords.
 //            The scraped fields are copied from `pages` (syncLeads); fields the user edited by hand
 //            are listed in `overrides` and never overwritten.
+import { geoOf } from './geo/locate.js';
 import { col, log, pageActivity } from './db.js';
 import { getSettings } from './settings.js';
 import { websiteContacts, websitePlatform } from './contacts.js';
@@ -449,6 +450,7 @@ export async function applyResult(pageId, r = {}) {
     lastError: r.notFound ? 'Page not available' : '',
     contactSource: (r.emails || []).length || (r.phones || []).length ? 'page' : l.contactSource || 'none',
   };
+  set.geo = geoOf(set.address); // where in Bangladesh, from the address (geo/locate.js)
   if (!l.pageUrl && r.finalUrl && !/\/(login|checkpoint)/.test(r.finalUrl)) {
     set.pageUrl = r.finalUrl.replace(/\/about.*$/, '').replace(/[?&]sk=about.*$/, '');
   }

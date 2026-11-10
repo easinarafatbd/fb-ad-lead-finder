@@ -426,6 +426,36 @@ try {
     await col('aiusage').deleteMany({ workspaceId: B.workspaceId });
   }
 
+  // ---------- Market Map (admin): Pages placed on the map from their address ----------
+  {
+    const id = (n) => `e2e${tag}map${n}`;
+    await col('pages').insertMany([
+      { pageId: id(1), pageName: 'E2E Banani Shop', category: 'E2E Category', adCount: 7, address: 'House 3, Road 7, Banani, Dhaka, Bangladesh', phones: ['+8801700000001'], createdAt: new Date(), lastSeenAt: new Date() },
+      { pageId: id(2), pageName: 'E2E Ctg Shop', category: 'E2E Category', adCount: 2, address: 'Chandanaish, Chittagong, Bangladesh', createdAt: new Date() },
+      { pageId: id(3), pageName: 'E2E Abroad', category: 'E2E Category', adCount: 1, address: 'Houston, TX, United States', createdAt: new Date() },
+    ]);
+    await col('leads').insertOne({ workspaceId: B.workspaceId, pageId: id(1), pageName: 'E2E Banani Shop', createdAt: new Date() });
+    ok((await req('GET', '/api/admin/market-map', { cookie: b.cookie })).status === 403, 'member → market map is 403');
+    const r = await req('GET', '/api/admin/market-map?fresh=1', { cookie: a.cookie });
+    ok(r.status === 200 && r.json.districts.length === 64 && r.json.divisions.length === 8, 'admin → market map with 64 districts');
+    const placed = await col('pages').find({ pageId: { $in: [id(1), id(2), id(3)] } }).toArray();
+    const geo = Object.fromEntries(placed.map((p) => [p.pageId, p.geo]));
+    ok(geo[id(1)]?.prec === 'area' && r.json.areas[geo[id(1)].area].en === 'Banani', 'Banani address → the Banani area');
+    ok(r.json.districts[geo[id(2)]?.dist]?.en === 'Chittagong', 'Chandanaish address → Chittagong district');
+    ok(geo[id(3)]?.none === true, 'a US address is not placed');
+    const p = r.json.points;
+    ok(p.lng.length === p.lat.length && p.lat.length === p.cat.length && p.cat.length === p.flags.length, 'point columns line up');
+    const dhaka = r.json.districts.findIndex((d) => d.en === 'Dhaka');
+    const d = await req('GET', `/api/admin/market-map/district/${dhaka}`, { cookie: a.cookie });
+    const shop = d.json.pages?.find((x) => x.pageId === id(1));
+    ok(d.status === 200 && shop?.area === 'Banani' && shop.phone && shop.users.length === 1, 'district detail lists the Page, its area, contact and who found it');
+    const ws = r.json.workspaces.find((w) => w.id === String(B.workspaceId));
+    const only = await req('GET', `/api/admin/market-map/district/${dhaka}?ws=${ws?.id}`, { cookie: a.cookie });
+    ok(only.json.pages?.every((x) => x.users.length >= 1) && only.json.pages.some((x) => x.pageId === id(1)), 'district detail filtered to one user');
+    ok((await req('GET', '/api/admin/market-map/district/99', { cookie: a.cookie })).status === 404, 'unknown district → 404');
+    await col('leads').deleteMany({ pageId: { $in: [id(1), id(2), id(3)] } });
+  }
+
   // ---------- logout ----------
   await req('POST', '/api/auth/logout', { cookie: b.cookie });
   ok((await req('GET', '/api/stats', { cookie: b.cookie })).status === 401, 'after logout the old cookie is dead');

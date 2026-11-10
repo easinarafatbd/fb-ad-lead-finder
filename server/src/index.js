@@ -3,6 +3,7 @@
 // One process (default): it answers the web AND runs the background engine.
 // WEB_PROCESSES=N (N ≥ 2): this process becomes the engine only, and starts N web processes that share the port.
 // The background work then runs exactly once, and the web can use N CPU cores (roles.js).
+import { fillGeo } from './geo/marketMap.js';
 import cluster from 'node:cluster';
 import { createApp } from './app.js';
 import { col, connect, log } from './db.js';
@@ -51,6 +52,10 @@ async function startEngine({ multi }) {
   fillPastVersions()
     .then((n) => n && log('info', `Server start: ad versions added up for ${n} past searches`))
     .catch((e) => log('warn', `Past versions: ${e.message}`));
+  // Pages read before the Market Map get their location from their address (once per locate() version)
+  fillGeo()
+    .then((n) => n && log('info', `Server start: ${n} Pages placed on the market map`))
+    .catch((e) => log('warn', `Market map locations: ${e.message}`));
   const backJobs = await resetServerCollects();
   if (backJobs) log('info', `Server start: ${backJobs} searches that were collecting on the server went back to the queue`);
   // the team's searches queued → collect them in the background on the server through the proxy pool
