@@ -1,0 +1,238 @@
+// The public "Bangladesh Live Ad Map" (map.specter.monster). It never reads the database on a visitor's request:
+// a snapshot is built here every 15 minutes with only the fields that may go out, and visitors get that.
+//
+//   GET  /api/map/teaser          anyone      counts, districts, categories, a coarse heat grid, a feed without names
+//   GET  /api/map/data            signed in   every placed business: name, category, place, ads — no contacts
+//   GET  /api/map/business/:i     signed in   one business; its phone / email only MASKED (the real ones never leave)
+//   POST /api/map/remove          anyone      "remove my business from the map" request
+//
+// Masking happens here, on the server: the page can't "un-blur" what it never received.
+import express from 'express';
+import { col, httpError, log } from '../db.js';
+import { AREAS, DISTRICTS, DIVISIONS } from './locate.js';
+import { fillGeo, jitter } from './marketMap.js';
+
+const DAY = 86400e3;
+const EPOCH = Date.UTC(2025, 0, 1);
+const SNAPSHOT_MS = 15 * 60 * 1000;
+const TOP_CATS = 30;
+const FEED = 30;
+
+// ---------- masking (exported for the tests)
+const digits = (s) => String(s || '').replace(/\D/g, '');
+/** "+8801712345678" → "+880 17•• ••• •••" — the operator shows, the number does not. */
+export function maskPhone(p) {
+  const d = digits(p);
+  if (d.length < 8) return '';
+  const cc = d.startsWith('880') ? '880' : d.slice(0, Math.max(1, d.length - 10));
+  const rest = d.slice(cc.length).replace(/^0/, '');
+  return `+${cc} ${rest.slice(0, 2)}•• ••• •••`;
+}
+/** "hello@shop.com" → "h••••@s•••.com" */
+export function maskEmail(e) {
+  const m = String(e || '').toLowerCase().match(/^([^@\s]+)@([^@\s.]+)\.([^@\s]+)$/);
+  if (!m) return '';
+  return `${m[1][0]}••••@${m[2][0]}•••.${m[3]}`;
+}
+/** "https://www.shop-bd.com/x" → "s•••••.com" */
+export function maskSite(u) {
+  try {
+    const h = new URL(/^https?:/i.test(u) ? u : `https://${u}`).hostname.replace(/^www\./, '');
+    const dot = h.lastIndexOf('.');
+    return dot > 0 ? `${h[0]}•••••${h.slice(dot)}` : '';
+  } catch {
+    return '';
+  }
+}
+const short = (s, n) => {
+  const t = String(s || '').replace(/\s+/g, ' ').trim();
+  return t.length > n ? `${t.slice(0, n - 1)}…` : t;
+};
+const placeName = (g) => (g.area != null && AREAS[g.area] ? `${AREAS[g.area].en}, ${DISTRICTS[g.dist].en}` : DISTRICTS[g.dist].en);
+
+// ---------- the snapshot
+async function build() {
+  const t0 = Date.now();
+  await fillGeo(); // Pages read since the last snapshot get their location first
+  const pages = await col('pages')
+    .find(
+      { 'geo.dist': { $exists: true }, mapHidden: { $ne: true }, pageName: { $nin: [null, ''] } },
+      { projection: { pageId: 1, pageName: 1, geo: 1, category: 1, adCategory: 1, adCount: 1, createdAt: 1, lastSeenAt: 1, firstAdDate: 1, phones: 1, whatsapp: 1, emails: 1, website: 1 } },
+    )
+    .toArray();
+  const now = Date.now();
+  const catOf = (p) => (p.category || p.adCategory || '').trim() || 'Other';
+  const count = new Map();
+  for (const p of pages) count.set(catOf(p), (count.get(catOf(p)) || 0) + 1);
+  const categories = [...count.entries()].sort((a, b) => b[1] - a[1]).slice(0, TOP_CATS).map(([c]) => c);
+  const catIdx = new Map(categories.map((c, i) => [c, i]));
+  categories.push('Other');
+  // biggest advertisers first: they are drawn on top and listed first
+  pages.sort((a, b) => (b.adCount || 0) - (a.adCount || 0));
+
+  const cols = { name: [], cat: [], lng: [], lat: [], dist: [], area: [], ads: [], since: [], flags: [] };
+  const ids = [];
+  const distPages = new Array(DISTRICTS.length).fill(0);
+  const distAds = new Array(DISTRICTS.length).fill(0);
+  const catPages = new Array(categories.length).fill(0);
+  const grid = new Map();
+  let ads = 0;
+  let active = 0;
+  for (const p of pages) {
+    const g = p.geo;
+    const [dx, dy] = jitter(p.pageId, g.prec === 'area' ? (AREAS[g.area]?.hood ? 0.009 : 0.03) : 0.07);
+    const lng = Math.round((g.lng + dx) * 1e4) / 1e4;
+    const lat = Math.round((g.lat + dy) * 1e4) / 1e4;
+    const c = catIdx.get(catOf(p)) ?? categories.length - 1;
+    const isActive = p.lastSeenAt && now - new Date(p.lastSeenAt).getTime() < 14 * DAY;
+    const first = /^\d{4}-\d{2}-\d{2}/.test(p.firstAdDate || '') ? Date.parse(p.firstAdDate) : NaN;
+    ids.push(p.pageId);
+    cols.name.push(short(p.pageName, 70));
+    cols.cat.push(c);
+    cols.lng.push(lng);
+    cols.lat.push(lat);
+    cols.dist.push(g.dist);
+    cols.area.push(g.area ?? -1);
+    cols.ads.push(Math.max(1, Number(p.adCount) || 1));
+    cols.since.push(Number.isFinite(first) ? Math.max(0, Math.floor((first - EPOCH) / DAY)) : -1);
+    // 1 phone, 2 WhatsApp, 4 email, 8 website, 16 ads running now — only "has one", never the value
+    cols.flags.push((p.phones?.length ? 1 : 0) + (p.whatsapp?.length ? 2 : 0) + (p.emails?.length ? 4 : 0) + (p.website ? 8 : 0) + (isActive ? 16 : 0));
+    distPages[g.dist]++;
+    distAds[g.dist] += Math.max(1, Number(p.adCount) || 1);
+    catPages[c]++;
+    ads += Math.max(1, Number(p.adCount) || 1);
+    if (isActive) active++;
+    // a coarse ~2 km grid for the landing page's glow: where, never who
+    const k = `${Math.round(lng * 50) / 50},${Math.round(lat * 50) / 50}`;
+    grid.set(k, (grid.get(k) || 0) + 1);
+  }
+
+  // the feed: newest Pages, category and place only
+  const feed = [...pages]
+    .filter((p) => p.createdAt)
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+    .slice(0, FEED)
+    // the spot is the area's centre (never the Page's own dot), so a feed item can't be matched to a business
+    .map((p) => {
+      const c = p.geo.area != null && AREAS[p.geo.area] ? AREAS[p.geo.area] : DISTRICTS[p.geo.dist];
+      return { cat: catOf(p), place: placeName(p.geo), lng: Math.round(c.lng * 100) / 100, lat: Math.round(c.lat * 100) / 100, at: new Date(p.createdAt).toISOString(), ads: Math.max(1, Number(p.adCount) || 1) };
+    });
+  // each district's three biggest categories
+  const dc = DISTRICTS.map(() => new Map());
+  for (let i = 0; i < cols.cat.length; i++) dc[cols.dist[i]].set(cols.cat[i], (dc[cols.dist[i]].get(cols.cat[i]) || 0) + 1);
+  const topCats = dc.map((m) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([c, n]) => [categories[c], n]));
+
+  const teaser = {
+    builtAt: new Date().toISOString(),
+    totals: { businesses: pages.length, ads, active, districts: distPages.filter(Boolean).length },
+    divisions: DIVISIONS.map((d) => ({ en: d.en, bn: d.bn })),
+    districts: DISTRICTS.map((d, i) => ({ en: d.en, bn: d.bn, div: d.div, lat: d.lat, lng: d.lng, pages: distPages[i], ads: distAds[i], top: topCats[i] })),
+    categories: categories.map((name, i) => ({ name, pages: catPages[i] })),
+    grid: [...grid.entries()].map(([k, n]) => [...k.split(',').map(Number), n]),
+    feed,
+  };
+  const data = {
+    builtAt: teaser.builtAt,
+    epoch: EPOCH,
+    categories,
+    districts: teaser.districts.map(({ en, bn, lat, lng }) => ({ en, bn, lat, lng })),
+    areas: AREAS.map((a) => a.en),
+    points: cols,
+  };
+  const doc = { teaser: JSON.stringify(teaser), data: JSON.stringify(data), ids: JSON.stringify(ids), at: new Date() };
+  await col('mapcache').updateOne({ _id: 'public' }, { $set: doc }, { upsert: true });
+  log('info', `Public map: ${pages.length} businesses in the snapshot (${Date.now() - t0} ms)`).catch(() => {});
+  return doc;
+}
+
+// every web process keeps the parsed snapshot in memory and checks for a newer one at most once a minute
+let mem = null;
+let checkedAt = 0;
+let building = null;
+async function snapshot() {
+  if (mem && Date.now() - checkedAt < 60e3) return mem;
+  checkedAt = Date.now();
+  const c = await col('mapcache').findOne({ _id: 'public' }, { projection: { at: 1 } });
+  if (!c) {
+    building ||= build().finally(() => (building = null));
+    await building;
+  } else if (Date.now() - c.at.getTime() > SNAPSHOT_MS) {
+    building ||= build().finally(() => (building = null));
+    building.catch((e) => log('warn', `Public map: ${e.message}`));
+  }
+  const at = (await col('mapcache').findOne({ _id: 'public' }, { projection: { at: 1 } }))?.at?.getTime();
+  if (!mem || mem.at !== at) {
+    const d = await col('mapcache').findOne({ _id: 'public' });
+    mem = { at: d.at.getTime(), teaser: d.teaser, data: d.data, ids: JSON.parse(d.ids) };
+  }
+  return mem;
+}
+
+// ---------- a small per-user / per-IP limit (each web process counts its own)
+const hits = new Map();
+function limit(key, max, windowMs) {
+  const now = Date.now();
+  const h = hits.get(key);
+  if (!h || now - h.start > windowMs) {
+    hits.set(key, { start: now, n: 1 });
+    if (hits.size > 50000) hits.clear();
+    return;
+  }
+  if (++h.n > max) throw httpError(429, 'Too many requests — please slow down and try again in a few minutes.');
+}
+
+const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).then((out) => out !== undefined && !res.headersSent && res.json(out)).catch(next);
+const sendJson = (res, text, cache) => {
+  res.setHeader('Cache-Control', cache);
+  res.type('application/json').send(text);
+};
+
+/** Anyone: mounted before the login checks. */
+export const publicMapRoutes = express.Router();
+publicMapRoutes.get('/map/teaser', ah(async (_req, res) => sendJson(res, (await snapshot()).teaser, 'public, max-age=300')));
+publicMapRoutes.post('/map/remove', ah(async (req) => {
+  limit(`remove:${req.ip}`, 5, 60 * 60e3);
+  const pageUrl = short(req.body?.pageUrl, 300);
+  const email = short(req.body?.email, 200);
+  if (!/facebook\.com\//i.test(pageUrl) && !/^\d{6,}$/.test(pageUrl)) throw httpError(400, 'Paste the link of your Facebook Page');
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw httpError(400, 'Enter your email so we can confirm');
+  await col('mapremovals').insertOne({ pageUrl, email, reason: short(req.body?.reason, 500), at: new Date(), status: 'new' });
+  await log('info', `Map removal request: ${pageUrl}`);
+  return { ok: true };
+}));
+
+/** Signed in (and email confirmed): mounted after requireVerified. */
+export const userMapRoutes = express.Router();
+userMapRoutes.get('/map/data', ah(async (req, res) => {
+  limit(`data:${req.user._id}`, 60, 60 * 60e3);
+  sendJson(res, (await snapshot()).data, 'private, max-age=300');
+}));
+userMapRoutes.get('/map/business/:i', ah(async (req) => {
+  limit(`biz:${req.user._id}`, 400, 60 * 60e3);
+  const s = await snapshot();
+  const pageId = s.ids[Number(req.params.i)];
+  if (!pageId) throw httpError(404, 'Not found');
+  const p = await col('pages').findOne(
+    { pageId, mapHidden: { $ne: true } },
+    { projection: { pageName: 1, category: 1, adCount: 1, firstAdDate: 1, lastSeenAt: 1, followers: 1, geo: 1, ins: 1, phones: 1, whatsapp: 1, emails: 1, website: 1, orderVia: 1, adFormats: 1 } },
+  );
+  if (!p) throw httpError(404, 'Not found');
+  return {
+    name: p.pageName,
+    category: p.category || '',
+    place: p.geo?.dist != null ? placeName(p.geo) : '',
+    division: p.geo?.div != null ? DIVISIONS[p.geo.div].en : '',
+    ads: p.adCount || 0,
+    since: p.firstAdDate || '',
+    active: !!p.lastSeenAt && Date.now() - new Date(p.lastSeenAt).getTime() < 14 * DAY,
+    followers: p.followers || '',
+    hook: short(p.ins?.bestHook, 110),
+    orderVia: (p.orderVia || []).slice(0, 4),
+    formats: (p.adFormats || []).slice(0, 3),
+    // masked here — the real values stay on the server
+    phone: maskPhone((p.phones || [])[0]),
+    whatsapp: maskPhone((p.whatsapp || [])[0]),
+    email: maskEmail((p.emails || [])[0]),
+    website: maskSite(p.website),
+  };
+}));

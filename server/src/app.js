@@ -3,6 +3,7 @@
 //   /api/auth/*    login / logout / me
 //   /api/admin/*   admins only
 //   /api/*         logged-in users, limited to their own workspace
+import { publicMapRoutes, userMapRoutes } from './geo/publicMap.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -52,11 +53,16 @@ const dbReady = (_req, res, next) =>
     },
   );
 
-function securityHeaders(_req, res, next) {
+// the public map site (map.specter.monster; map.localhost for a local preview) — mapsite/
+const isMapHost = (req) => /^map\./i.test(req.hostname || '');
+
+function securityHeaders(req, res, next) {
+  const map = isMapHost(req);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'same-origin');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  // the map site's "near me" asks for the visitor's location (only after they press it)
+  res.setHeader('Permissions-Policy', `camera=(), microphone=(), geolocation=${map ? '(self)' : '()'}`);
   res.setHeader(
     'Content-Security-Policy',
     [
@@ -65,7 +71,9 @@ function securityHeaders(_req, res, next) {
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' data: https://fonts.gstatic.com",
       "img-src 'self' data: blob: https:",
-      "connect-src 'self'",
+      // the map site draws OpenFreeMap tiles (free, no key) and runs the map in a web worker
+      map ? "connect-src 'self' https://tiles.openfreemap.org" : "connect-src 'self'",
+      ...(map ? ["worker-src 'self' blob:", "child-src blob:"] : []),
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self'",
@@ -175,12 +183,15 @@ export function createApp() {
   app.use('/api/public', dbReady, publicRoutes);
   // AI Connect (aiConnect.js): the MCP endpoint and its OAuth — Bearer tokens, not the login cookie
   app.use(aiPublicRoutes);
+  // the public map: a teaser for anyone, and "remove my business" requests (geo/publicMap.js)
+  app.use('/api', dbReady, publicMapRoutes);
 
   // people
   app.use('/api', dbReady, loadUser, sameOrigin);
   app.use('/api', authRoutes);
   app.use('/api', requireUser);
   app.use('/api', requireVerified); // a new account: only the code page until the email is confirmed
+  app.use('/api', userMapRoutes); // the public map's data: signed-in visitors, contacts masked
   app.use('/api/admin', requireAdmin, adminRoutes);
   app.use('/api', billingUserRoutes);
   app.use('/api', aiUserRoutes);
@@ -196,6 +207,24 @@ export function createApp() {
     if (status >= 500) log('error', err.stack || err.message);
     if (res.headersSent) return res.destroy(); // a download that broke halfway — end it, don't leave it hanging
     res.status(status).json({ error: status >= 500 ? 'Something went wrong on the server. It has been logged.' : err.message });
+  });
+
+  // the public map site on its own address: its own build, its own pages
+  const mapDist = path.join(here, '..', '..', 'mapsite', 'dist');
+  const mapStatic = express.static(mapDist, {
+    index: false,
+    maxAge: '1h',
+    setHeaders: (res, p) => {
+      if (/[\\/]assets[\\/]/.test(p)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    },
+  });
+  app.use((req, res, next) => {
+    if (!isMapHost(req) || req.path.startsWith('/api')) return next();
+    mapStatic(req, res, () => {
+      if (req.method !== 'GET') return next();
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(path.join(mapDist, 'index.html'), (e) => e && next());
+    });
   });
 
   // the built dashboard

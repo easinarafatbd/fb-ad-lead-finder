@@ -6,6 +6,14 @@ RUN npm ci --no-audit --no-fund
 COPY dashboard/ ./
 RUN npm run build
 
+# the public map site (map.specter.monster) — its own small app
+FROM node:22-alpine AS mapsite
+WORKDIR /app/mapsite
+COPY mapsite/package.json mapsite/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY mapsite/ ./
+RUN npm run build
+
 # the Chrome extension as customers download it (same build as the Chrome Web Store ZIP) — always the latest
 FROM python:3.12-alpine AS extension
 WORKDIR /src
@@ -24,6 +32,7 @@ COPY server/src ./src
 COPY apps-script/Code.gs /app/apps-script/Code.gs
 COPY extension/manifest.json /app/extension/manifest.json
 COPY --from=dashboard /app/dashboard/dist /app/dashboard/dist
+COPY --from=mapsite /app/mapsite/dist /app/mapsite/dist
 COPY --from=extension /out/ /app/dashboard/dist/downloads/
 USER node
 EXPOSE 4000

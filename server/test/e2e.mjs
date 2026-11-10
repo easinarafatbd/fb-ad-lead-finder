@@ -453,6 +453,19 @@ try {
     const only = await req('GET', `/api/admin/market-map/district/${dhaka}?ws=${ws?.id}`, { cookie: a.cookie });
     ok(only.json.pages?.every((x) => x.users.length >= 1) && only.json.pages.some((x) => x.pageId === id(1)), 'district detail filtered to one user');
     ok((await req('GET', '/api/admin/market-map/district/99', { cookie: a.cookie })).status === 404, 'unknown district → 404');
+    // the public map (map.specter.monster): a teaser without names for anyone; names for signed-in users; contacts masked
+    await col('mapcache').deleteMany({ _id: 'public' });
+    const teaser = await req('GET', '/api/map/teaser');
+    const tj = JSON.stringify(teaser.json);
+    ok(teaser.status === 200 && teaser.json.totals.businesses >= 2 && teaser.json.districts.length === 64, 'public teaser: counts and 64 districts');
+    ok(!tj.includes('E2E Banani Shop') && !tj.includes('8801700000001'), 'public teaser has no names and no phone numbers');
+    ok((await req('GET', '/api/map/data')).status === 401, 'map data needs a login');
+    const md = await req('GET', '/api/map/data', { cookie: b.cookie });
+    const at = md.json.points?.name.indexOf('E2E Banani Shop');
+    ok(md.status === 200 && at >= 0 && !JSON.stringify(md.json).includes('8801700000001'), 'map data: names for a signed-in user, no phone numbers');
+    const biz = await req('GET', `/api/map/business/${at}`, { cookie: b.cookie });
+    ok(biz.status === 200 && biz.json.phone === '+880 17•• ••• •••' && !JSON.stringify(biz.json).includes('00000001'), 'business card: the phone comes masked');
+    ok((await req('POST', '/api/map/remove', { body: { pageUrl: 'nope', email: 'x' } })).status === 400, 'remove request checks its fields');
     await col('leads').deleteMany({ pageId: { $in: [id(1), id(2), id(3)] } });
   }
 

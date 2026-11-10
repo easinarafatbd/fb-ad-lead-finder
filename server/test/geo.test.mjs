@@ -55,3 +55,13 @@ test('other countries and empty addresses are not placed', () => {
   // Facebook sometimes adds the wrong country to a Bangladesh address
   assert.equal(where('HOUSE 14D, ROAD 2, BLOCK L, BANANI, DHAKA, Banani, Albania').area, 'Banani');
 });
+
+test('the public map masks contacts on the server', async () => {
+  const { maskPhone, maskEmail, maskSite } = await import('../src/geo/publicMap.js');
+  assert.equal(maskPhone('+8801712345678'), '+880 17•• ••• •••');
+  assert.ok(!maskPhone('+8801712345678').includes('345678'));
+  assert.equal(maskPhone(''), '');
+  assert.equal(maskEmail('hello@shop.com'), 'h••••@s•••.com');
+  assert.equal(maskEmail('not an email'), '');
+  assert.equal(maskSite('https://www.shop-bd.com/x'), 's•••••.com');
+});

@@ -31,7 +31,7 @@ export async function fillGeo({ batch = 1000 } = {}) {
 }
 
 // a fixed small offset per Page, so Pages in the same area spread into a cloud instead of one dot
-function jitter(pageId, radius) {
+export function jitter(pageId, radius) {
   let h = 2166136261;
   for (const ch of String(pageId)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
   const a = ((h >>> 0) % 3600) / 3600 * 2 * Math.PI;
