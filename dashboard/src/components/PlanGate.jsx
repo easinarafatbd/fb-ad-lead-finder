@@ -7,6 +7,7 @@ export const PERK_TEXT = {
   notifications: ['Email & phone alerts', 'Get an email and a phone notification the moment a search is done.'],
   minAdsFilter: ['Bigger-advertisers filter', 'Collect only pages running 2+, 5+ or 10+ ads.'],
   sheetSync: ['Google Sheet sync', 'Keep a Google Sheet in sync with your leads, for your whole team.'],
+  mapNames: ['Names on the live map', 'See the name of every business advertising on map.specter.monster — not only where they are and what they sell.'],
   aiConnect: ['AI Connect', 'Connect Claude, ChatGPT or Cursor to your leads: ask questions, find the best leads, get market reports and write messages — in plain words.'],
 };
 

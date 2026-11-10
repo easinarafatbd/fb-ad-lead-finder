@@ -252,10 +252,10 @@ export default function Landing({ me, go, onOpenMap, onLogin, onLogout }) {
         <Head eyebrow="How it works" title={<>From sign-up to <span className="text-brand-600">first client</span> in minutes</>} center />
         <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[
-            [Mail, 'Create your free account', 'Name, phone and email. One minute, no card.'],
+            [Mail, 'Create your free account', 'Name, phone and email. One minute, no card. Explore the whole map.'],
             [Crosshair, 'Filter the map', 'District, area, category and opportunity signals.'],
             [ShieldCheck, 'Check the proof', 'Every business links to its ads in Meta’s Ad Library.'],
-            [PhoneCall, 'Reach out', 'Phone numbers and emails in FB Lead Finder.'],
+            [PhoneCall, 'Unlock and reach out', 'A plan shows every name, their Facebook Page, phone and email.'],
           ].map(([Icon, h, p], i) => (
             <div key={h} className="relative rounded-[24px] bg-white p-6 pt-8 shadow-card ring-1 ring-ink-200/70">
               <span className="absolute -top-3 left-6 rounded-lg bg-brand-600 px-2.5 py-1 text-xs font-bold text-white shadow-glow">Step {i + 1}</span>
@@ -286,7 +286,7 @@ export default function Landing({ me, go, onOpenMap, onLogin, onLogout }) {
             ))}
           </div>
           <h2 className="font-display text-4xl font-extrabold tracking-tight sm:text-5xl">Ready to find your next client?</h2>
-          <p className="mx-auto mt-4 max-w-xl text-lg text-white/80">{T ? num(T.businesses) : ''} businesses are advertising in Bangladesh right now. See them all — free while we launch.</p>
+          <p className="mx-auto mt-4 max-w-xl text-lg text-white/80">{T ? num(T.businesses) : ''} businesses are advertising in Bangladesh right now. Explore the map free — names and contacts come with a plan.</p>
           <EmailCapture onSubmit={onOpenMap} className="mx-auto mt-8 max-w-xl" />
         </div>
         <footer className="border-t border-white/15">

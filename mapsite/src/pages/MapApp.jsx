@@ -133,7 +133,7 @@ export default function MapApp({ me, onHome, onLogout, go }) {
             'circle-stroke-color': ['case', ['boolean', ['feature-state', 'sel'], false], '#fbbf24', theme === 'night' ? 'rgba(255,255,255,0.85)' : 'rgba(24,22,42,0.6)'],
           },
         });
-        map.addLayer({
+        if (!data.locked) map.addLayer({
           id: 'names',
           type: 'symbol',
           source: 'biz',
@@ -283,8 +283,9 @@ export default function MapApp({ me, onHome, onLogout, go }) {
             <Search className={cn('pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2', dark ? 'text-white/45' : 'text-slate-400')} />
             <input
               value={q}
+              disabled={!!data?.locked}
               onChange={(e) => setQ(e.target.value)}
-              placeholder={p ? `Search ${num(p.name.length)} businesses by name…` : 'Search by name…'}
+              placeholder={data?.locked ? 'Search by name — on paid plans' : p ? `Search ${num(p.name.length)} businesses by name…` : 'Search by name…'}
               aria-label="Search businesses by name"
               className={cn('h-12 w-full rounded-2xl pl-11 pr-10 text-[15px] shadow-lg ring-1 backdrop-blur-xl focus:outline-none focus:ring-2 focus:ring-brand-400', panel, dark ? 'placeholder-white/40' : 'placeholder-slate-400')}
             />
@@ -329,6 +330,12 @@ export default function MapApp({ me, onHome, onLogout, go }) {
             </Chip>
           ))}
         </div>
+        {data?.locked && (
+          <a href={`${APP}/billing`} target="_blank" rel="noreferrer" className="pointer-events-auto mt-2 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-brand-600 to-brand-500 py-1.5 pl-1.5 pr-4 text-[13px] font-semibold text-white shadow-glow">
+            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/20"><Lock className="h-3.5 w-3.5" /></span>
+            Business names are hidden on the free plan — see who they are <ArrowRight className="h-4 w-4" />
+          </a>
+        )}
       </div>
 
       {/* ---------- left / bottom: the biggest advertisers in view */}
@@ -337,7 +344,8 @@ export default function MapApp({ me, onHome, onLogout, go }) {
           className={cn(
             'absolute z-10 flex flex-col overflow-hidden shadow-2xl ring-1 backdrop-blur-xl transition-all',
             panel,
-            'inset-x-0 bottom-0 rounded-t-[28px] sm:inset-x-auto sm:bottom-4 sm:left-4 sm:top-[178px] sm:w-[340px] sm:rounded-[28px]',
+            'inset-x-0 bottom-0 rounded-t-[28px] sm:inset-x-auto sm:bottom-4 sm:left-4 sm:w-[340px] sm:rounded-[28px]',
+            data.locked ? 'sm:top-[226px]' : 'sm:top-[178px]',
             sheet ? 'max-h-[70svh]' : 'max-h-[118px] sm:max-h-none',
           )}
           aria-label="Businesses in this area"
@@ -470,7 +478,14 @@ function BusinessCard({ i, data, card, colors, dark, panel, go, onClose }) {
             </ul>
           </div>
         )}
-        {card && !card.error && (
+        {card?.locked && (
+          <div className="rounded-2xl bg-gradient-to-br from-brand-600 to-brand-800 p-4 text-white">
+            <p className="flex items-center gap-2 font-semibold"><Lock className="h-4 w-4" /> Name hidden on the free plan</p>
+            <p className="mt-1 text-sm text-white/80">Upgrade to see who this is — their name, their ad text, their Facebook Page and contacts.</p>
+            <a href={`${APP}/billing`} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-sm font-bold text-brand-700">See plans <ArrowRight className="h-4 w-4" /></a>
+          </div>
+        )}
+        {card && !card.error && !card.locked && (
           <div className="grid grid-cols-2 gap-2">
             <a href={card.adLibrary} target="_blank" rel="noreferrer" className={cn('flex items-center justify-center gap-1.5 rounded-2xl px-3 py-2.5 text-xs font-semibold ring-1', dark ? 'ring-white/15 hover:bg-white/10' : 'bg-white ring-ink-200 hover:text-brand-700')}>
               <BadgeCheck className="h-4 w-4" /> Verify on Meta <ExternalLink className="h-3 w-3 opacity-60" />

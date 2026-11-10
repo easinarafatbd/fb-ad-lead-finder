@@ -5,6 +5,9 @@ import { api } from '../../lib/api';
 import { cn } from '../../lib/utils';
 import { Button, PageHeader, Skeleton } from '../../components/ui';
 
+// perks the free plan can never have (the server refuses them too: billing.js perksOf)
+const PAID_ONLY = ['aiConnect', 'mapNames'];
+
 function PlanCard({ plan, perkNames = {}, onSave }) {
   const [f, setF] = useState(() => ({ ...plan, features: (plan.features || []).join('\n') }));
   const dirty = JSON.stringify({ ...plan, features: (plan.features || []).join('\n') }) !== JSON.stringify(f);
@@ -40,8 +43,8 @@ function PlanCard({ plan, perkNames = {}, onSave }) {
           <p className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">Included in this plan</p>
           <div className="grid gap-2 sm:grid-cols-2">
             {Object.entries(perkNames).map(([k, label]) => (
-              <label key={k} className={cn('flex items-center gap-2 text-sm', k === 'aiConnect' && plan._id === 'free' && 'opacity-50')} title={k === 'aiConnect' && plan._id === 'free' ? 'Paid plans only' : undefined}>
-                <input type="checkbox" className="h-4 w-4 accent-indigo-600" disabled={k === 'aiConnect' && plan._id === 'free'} checked={!!f.perks?.[k] && !(k === 'aiConnect' && plan._id === 'free')} onChange={(e) => setF((x) => ({ ...x, perks: { ...x.perks, [k]: e.target.checked } }))} />
+              <label key={k} className={cn('flex items-center gap-2 text-sm', PAID_ONLY.includes(k) && plan._id === 'free' && 'opacity-50')} title={PAID_ONLY.includes(k) && plan._id === 'free' ? 'Paid plans only' : undefined}>
+                <input type="checkbox" className="h-4 w-4 accent-indigo-600" disabled={PAID_ONLY.includes(k) && plan._id === 'free'} checked={!!f.perks?.[k] && !(PAID_ONLY.includes(k) && plan._id === 'free')} onChange={(e) => setF((x) => ({ ...x, perks: { ...x.perks, [k]: e.target.checked } }))} />
                 {label}
               </label>
             ))}

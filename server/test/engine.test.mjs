@@ -983,7 +983,7 @@ test('Plan perks: a plan only gets what it includes — Excel, Sheet sync and al
   const starter = await customer(50, { plan: 'starter' });
   assert.equal((await hit(starter, 'GET', '/export.xlsx')).status, 200, 'Starter has Excel');
   assert.equal((await hit(starter, 'POST', '/sheet/sync')).status, 402, 'Starter has no Sheet sync');
-  assert.deepEqual((await B.accountOf(starter.ws)).perks, { excelExport: true, notifications: true, minAdsFilter: true, sheetSync: false, aiConnect: false });
+  assert.deepEqual((await B.accountOf(starter.ws)).perks, { excelExport: true, notifications: true, minAdsFilter: true, sheetSync: false, aiConnect: false, mapNames: true });
   assert.equal((await B.accountOf(free.ws)).perks.notifications, false);
 });
 

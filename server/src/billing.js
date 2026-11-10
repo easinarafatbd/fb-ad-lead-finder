@@ -22,11 +22,12 @@ export const PERKS = {
   minAdsFilter: 'Bigger-advertisers filter (2+, 5+ ads)',
   sheetSync: 'Google Sheet sync',
   aiConnect: 'AI Connect (Claude, ChatGPT … via MCP)',
+  mapNames: 'Advertiser names on the live map (map.specter.monster)',
 };
 const ALL_PERKS = Object.fromEntries(Object.keys(PERKS).map((k) => [k, true]));
 const DEFAULT_PERKS = {
   free: {},
-  starter: { excelExport: true, notifications: true, minAdsFilter: true },
+  starter: { excelExport: true, notifications: true, minAdsFilter: true, mapNames: true },
   pro: ALL_PERKS,
   agency: ALL_PERKS,
   internal: ALL_PERKS,
@@ -38,7 +39,11 @@ export function perksOf(plan) {
   const set = { ...base, ...legacy, ...(plan?.perks || {}) };
   const out = Object.fromEntries(Object.keys(PERKS).map((k) => [k, !!set[k]]));
   // AI Connect is for paying customers only: never on the free trial, whatever is ticked
-  if (plan?._id === 'free' || (!(Number(plan?.price) > 0) && !plan?.unlimited)) out.aiConnect = false;
+  // the same for names on the live map: seeing who advertises is what people pay for
+  if (plan?._id === 'free' || (!(Number(plan?.price) > 0) && !plan?.unlimited)) {
+    out.aiConnect = false;
+    out.mapNames = false;
+  }
   return out;
 }
 /** AI calls a day (MCP tool calls) per plan — the admin sets it on the plan; 0 = no limit. */

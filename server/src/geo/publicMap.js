@@ -12,6 +12,7 @@ import { col, httpError, log } from '../db.js';
 import { AREAS, DISTRICTS, DIVISIONS } from './locate.js';
 import { fillGeo, jitter } from './marketMap.js';
 import { SIZES, cardPng } from './card.js';
+import { accountOf } from '../billing.js';
 
 const DAY = 86400e3;
 const EPOCH = Date.UTC(2025, 0, 1);
@@ -76,6 +77,12 @@ export function slugOf(name, pageId) {
   const base = String(name || '').normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
   return `${base || 'business'}-${tag}`;
 }
+
+/** "Rupkotha Fashion House" → "R•••••••••••" — the shape of a name, not the name (plans without names on the map) */
+export const maskName = (n) => `${String(n || '?').trim()[0] || '?'}${'•'.repeat(Math.min(12, Math.max(4, String(n || '').length - 1)))}`;
+/** Spelling-blind form of a name for the exact-name search. */
+const flat = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '');
+const canSeeNames = async (req) => (await accountOf(req.user.workspaceId)).perks?.mapNames === true;
 
 const short = (s, n) => {
   const t = String(s || '').replace(/\s+/g, ' ').trim();
@@ -236,7 +243,9 @@ async function snapshot() {
     const data = JSON.parse(d.data);
     mem = {
       at: d.at.getTime(), teaser: d.teaser, data: d.data, ids: JSON.parse(d.ids), biz: b, points: data.points, categories: data.categories,
-      bySlug: new Map(b.slug.map((x, i) => [x, i])), lower: data.points.name.map((n) => n.toLowerCase()),
+      bySlug: new Map(b.slug.map((x, i) => [x, i])), flat: data.points.name.map(flat),
+      // the same data with every name masked, for accounts whose plan has no names on the map
+      dataLocked: JSON.stringify({ ...data, locked: true, points: { ...data.points, name: data.points.name.map(maskName) } }),
     };
   }
   return mem;
@@ -308,19 +317,19 @@ export async function profileBySlug(slug) {
 
 publicMapRoutes.get('/map/search', ah(async (req) => {
   limit(`search:${req.ip}`, 120, 10 * 60e3);
-  const q = String(req.query.q || '').toLowerCase().trim().slice(0, 60);
+  // the owner types their business's own name: only (nearly) the whole name finds it, so the search can't be
+  // used to browse names ("fashion" → a list of shops) — that is what the paid plans are for
+  const q = flat(String(req.query.q || '').slice(0, 80));
   if (q.length < 3) return { results: [] };
   const s = await snapshot();
-  const starts = [];
-  const has = [];
-  for (let i = 0; i < s.lower.length && starts.length < 5; i++) {
-    const n = s.lower[i];
-    if (n.startsWith(q)) starts.push(i);
-    else if (has.length < 5 && n.includes(q)) has.push(i);
+  const hits = [];
+  for (let i = 0; i < s.flat.length && hits.length < 5; i++) {
+    const n = s.flat[i];
+    if (n === q || (n.startsWith(q) && q.length >= Math.max(6, Math.ceil(n.length * 0.8)))) hits.push(i);
   }
   const p = s.points;
   return {
-    results: [...starts, ...has].slice(0, 5).map((i) => ({
+    results: hits.map((i) => ({
       slug: s.biz.slug[i], name: p.name[i], category: s.categories[p.cat[i]], place: (p.area[i] >= 0 ? `${AREAS[p.area[i]].en}, ` : '') + DISTRICTS[p.dist[i]].en, ads: p.ads[i],
     })),
   };
@@ -358,7 +367,8 @@ publicMapRoutes.post('/map/waitlist', ah(async (req) => {
 export const userMapRoutes = express.Router();
 userMapRoutes.get('/map/data', ah(async (req, res) => {
   limit(`data:${req.user._id}`, 60, 60 * 60e3);
-  sendJson(res, (await snapshot()).data, 'private, max-age=300');
+  const s = await snapshot();
+  sendJson(res, (await canSeeNames(req)) ? s.data : s.dataLocked, 'private, no-store');
 }));
 userMapRoutes.get('/map/business/:i', ah(async (req) => {
   limit(`biz:${req.user._id}`, 400, 60 * 60e3);
@@ -370,7 +380,9 @@ userMapRoutes.get('/map/business/:i', ah(async (req) => {
     { projection: { pageName: 1, category: 1, adCount: 1, firstAdDate: 1, lastSeenAt: 1, followers: 1, geo: 1, ins: 1, phones: 1, whatsapp: 1, emails: 1, website: 1, orderVia: 1, adFormats: 1, siteType: 1, sitePlatform: 1 } },
   );
   if (!p) throw httpError(404, 'Not found');
-  return {
+  const names = await canSeeNames(req);
+  const out = {
+    locked: !names,
     name: p.pageName,
     category: p.category || '',
     place: p.geo?.dist != null ? placeName(p.geo) : '',
@@ -396,4 +408,7 @@ userMapRoutes.get('/map/business/:i', ah(async (req) => {
     email: maskEmail((p.emails || [])[0]),
     website: maskSite(p.website),
   };
+  // no plan with names: nothing that leads to the Page — no name, no ad text (it often says the brand), no links
+  if (!names) Object.assign(out, { name: maskName(p.pageName), hook: '', slug: '', adLibrary: '', website: '' });
+  return out;
 }));

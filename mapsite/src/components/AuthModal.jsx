@@ -109,7 +109,7 @@ export default function AuthModal({ mode, setMode, me, prefill = '', onAuthed, o
           ) : (
             <form onSubmit={signup}>
               <h2 id="auth-title" className="mt-5 font-display text-2xl font-extrabold tracking-tight">Get free access</h2>
-              <p className="mt-2 text-[#6E6A88]">One minute — then see every business advertising in Bangladesh, by name and area.</p>
+              <p className="mt-2 text-[#6E6A88]">One minute — then explore every advertiser in Bangladesh by district, area, category and opportunity.</p>
               <div className="mt-6 space-y-3">
                 <div className="grid grid-cols-2 gap-3">
                   <Field icon={User}><input ref={first} required autoComplete="given-name" placeholder="First name" value={f.firstName} onChange={set('firstName')} className="field pl-11" /></Field>

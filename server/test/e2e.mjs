@@ -460,16 +460,22 @@ try {
     ok(teaser.status === 200 && teaser.json.totals.businesses >= 2 && teaser.json.districts.length === 64, 'public teaser: counts and 64 districts');
     ok(!tj.includes('E2E Banani Shop') && !tj.includes('8801700000001'), 'public teaser has no names and no phone numbers');
     ok((await req('GET', '/api/map/data')).status === 401, 'map data needs a login');
+    // names are for paid plans (the "mapNames" perk); the team (admin, unlimited) sees them, a free account doesn't
+    const full = await req('GET', '/api/map/data', { cookie: a.cookie });
+    const at = full.json.points?.name.indexOf('E2E Banani Shop');
+    ok(full.status === 200 && at >= 0 && !full.json.locked && !JSON.stringify(full.json).includes('8801700000001'), 'map data (paid / team): names, no phone numbers');
     const md = await req('GET', '/api/map/data', { cookie: b.cookie });
-    const at = md.json.points?.name.indexOf('E2E Banani Shop');
-    ok(md.status === 200 && at >= 0 && !JSON.stringify(md.json).includes('8801700000001'), 'map data: names for a signed-in user, no phone numbers');
+    ok(md.status === 200 && md.json.locked === true && !JSON.stringify(md.json).includes('E2E Banani Shop') && md.json.points.name[at]?.startsWith('E'), 'map data (free plan): every name masked');
     const biz = await req('GET', `/api/map/business/${at}`, { cookie: b.cookie });
-    ok(biz.status === 200 && biz.json.phone === '+880 17•• ••• •••' && !JSON.stringify(biz.json).includes('00000001'), 'business card: the phone comes masked');
+    ok(biz.status === 200 && biz.json.locked && biz.json.phone === '+880 17•• ••• •••' && !JSON.stringify(biz.json).includes('Banani Shop') && !biz.json.adLibrary && !biz.json.slug, 'business card (free plan): no name, no page link, phone masked');
+    const bizA = await req('GET', `/api/map/business/${at}`, { cookie: a.cookie });
+    ok(bizA.json.name === 'E2E Banani Shop' && bizA.json.adLibrary.includes(id(1)) && !JSON.stringify(bizA.json).includes('00000001'), 'business card (paid / team): name and Meta link, phone still masked');
     ok((await req('POST', '/api/map/remove', { body: { pageUrl: 'nope', email: 'x' } })).status === 400, 'remove request checks its fields');
     // "Is your business on the map?": search, its own page, its shareable card (anyone; public facts only)
-    const found = await req('GET', '/api/map/search?q=e2e banani');
+    ok((await req('GET', '/api/map/search?q=e2e banani')).json.results.length === 0, 'search: part of a name finds nothing (no browsing names)');
+    const found = await req('GET', '/api/map/search?q=E2E Banani Shop');
     const hit = found.json.results?.find((r) => r.name === 'E2E Banani Shop');
-    ok(found.status === 200 && hit && hit.slug, 'business search finds the shop by name');
+    ok(found.status === 200 && hit && hit.slug, 'search: the exact name finds the shop');
     ok((await req('GET', '/api/map/search?q=e2')).json.results.length === 0, 'search needs 3+ letters');
     const prof = await req('GET', `/api/map/b/${hit?.slug}`);
     ok(prof.status === 200 && prof.json.rankDistrict >= 1 && prof.json.adLibrary.includes(id(1)) && !JSON.stringify(prof.json).includes('8801700000001'), 'business page: rank and Ad Library link, no phone');
