@@ -65,3 +65,11 @@ test('the public map masks contacts on the server', async () => {
   assert.equal(maskEmail('not an email'), '');
   assert.equal(maskSite('https://www.shop-bd.com/x'), 's•••••.com');
 });
+
+test('business links are stable, readable and unique', async () => {
+  const { slugOf } = await import('../src/geo/publicMap.js');
+  assert.equal(slugOf('Rupkotha Fashion House', '123'), slugOf('Rupkotha Fashion House', '123'));
+  assert.match(slugOf('Rupkotha Fashion House', '123'), /^rupkotha-fashion-house-[a-z0-9]{1,5}$/);
+  assert.notEqual(slugOf('Same Name', '1'), slugOf('Same Name', '2'));
+  assert.match(slugOf('রূপকথা ফ্যাশন', '9'), /^business-[a-z0-9]{1,5}$/);
+});

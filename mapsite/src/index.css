@@ -2,48 +2,54 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Light (lavender) — the same feel as the main app: white cards on a soft violet tint, ink text */
+/* A clean SaaS look: cool off-white, white cards with soft shadows, one vivid blue */
 @layer base {
   html { -webkit-font-smoothing: antialiased; scroll-behavior: smooth; }
-  body { @apply bg-[#F7F6FF] font-sans text-[#18162A]; }
-  ::selection { background: rgba(127, 99, 251, 0.25); }
+  body { @apply bg-ink-50 font-sans text-ink-900; }
+  ::selection { background: rgba(49, 112, 255, 0.22); }
 }
 
 @layer components {
-  .glass { @apply bg-white/75 shadow-[0_8px_30px_-12px_rgba(76,52,200,0.25)] ring-1 ring-inset ring-[#E4E2EF] backdrop-blur-xl; }
+  .glass { @apply bg-white/80 shadow-card ring-1 ring-inset ring-ink-200/80 backdrop-blur-xl; }
   .btn-primary {
     @apply inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-b from-brand-500 to-brand-600 px-6 py-3.5 font-semibold text-white shadow-glow transition
       hover:shadow-glow-lg hover:brightness-110 active:scale-[0.98] focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-300;
   }
-  .btn-ghost {
-    @apply inline-flex items-center justify-center gap-2 rounded-full bg-white/70 px-5 py-3 font-semibold text-[#3D3A54] ring-1 ring-inset ring-[#E4E2EF] transition hover:bg-white hover:text-brand-700;
+  .btn-dark {
+    @apply inline-flex items-center justify-center gap-2 rounded-full bg-ink-900 px-6 py-3.5 font-semibold text-white shadow-[0_10px_24px_-10px_rgba(15,23,42,0.6)] transition hover:bg-ink-800 active:scale-[0.98];
   }
-  .grad-text { @apply bg-gradient-to-r from-brand-600 via-fuchsia-500 to-amber-500 bg-clip-text text-transparent; }
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-full bg-white px-5 py-3 font-semibold text-ink-700 shadow-card ring-1 ring-inset ring-ink-200 transition hover:text-brand-700;
+  }
+  .grad-text { @apply bg-gradient-to-r from-brand-600 to-[#38BDF8] bg-clip-text text-transparent; }
   .field {
-    @apply w-full rounded-2xl bg-white px-4 py-3.5 text-[15px] text-[#18162A] placeholder-[#9C98B3] ring-1 ring-inset ring-[#E4E2EF] transition
+    @apply w-full rounded-2xl bg-white px-4 py-3.5 text-[15px] text-ink-900 placeholder-ink-400 ring-1 ring-inset ring-ink-200 transition
       focus:outline-none focus:ring-2 focus:ring-brand-400;
   }
-  .section-eyebrow { @apply mb-3 inline-flex items-center gap-2 rounded-full bg-brand-50 px-3.5 py-1.5 text-xs font-bold uppercase tracking-[0.14em] text-brand-700 ring-1 ring-inset ring-brand-200; }
+  .chip { @apply inline-flex items-center gap-2 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-ink-600 shadow-card ring-1 ring-ink-200/70; }
+  .section-eyebrow { @apply mb-4 inline-flex items-center gap-2 rounded-full bg-white px-3 py-1 text-xs font-semibold text-brand-700 shadow-card ring-1 ring-ink-200/70; }
+  /* a blue 3D tile with a white icon (the floating icons around the hero) */
+  .tile3d { @apply flex items-center justify-center rounded-[22px] bg-gradient-to-br from-[#4F8BFF] to-[#1A56F0] text-white shadow-tile; }
 }
 
 /* the hero map's floating district cards (HexMap.jsx) */
 .hexcard { opacity: 0; animation: fade-up 0.7s cubic-bezier(0.22, 1, 0.36, 1) both; pointer-events: auto; }
 .hexcard-body {
-  display: flex; align-items: center; gap: 10px; padding: 8px 14px 8px 8px; border-radius: 14px; background: #fff;
-  box-shadow: 0 1px 2px rgba(24, 22, 42, 0.06), 0 14px 32px -12px rgba(76, 52, 200, 0.35); white-space: nowrap;
+  display: flex; align-items: center; gap: 9px; padding: 7px 12px 7px 7px; border-radius: 13px; background: #fff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 14px 30px -12px rgba(26, 86, 240, 0.35); white-space: nowrap;
 }
-.hexcard-icon { display: flex; height: 32px; width: 32px; align-items: center; justify-content: center; border-radius: 10px; }
-.hexcard-name { display: block; font: 600 11px/1.2 Inter, system-ui, sans-serif; color: #6e6a88; }
-.hexcard-num { display: block; font: 800 15px/1.25 'Plus Jakarta Sans', Inter, sans-serif; color: #18162a; font-variant-numeric: tabular-nums; }
-.hexcard-pin { display: block; width: 12px; height: 12px; margin: -7px auto 0; background: #fff; transform: rotate(45deg); box-shadow: 4px 4px 8px -4px rgba(76, 52, 200, 0.3); }
+.hexcard-icon { display: flex; height: 28px; width: 28px; align-items: center; justify-content: center; border-radius: 9px; }
+.hexcard-name { display: block; font: 600 10.5px/1.2 Inter, system-ui, sans-serif; color: #64748b; }
+.hexcard-num { display: block; font: 800 14px/1.25 'Plus Jakarta Sans', Inter, sans-serif; color: #0f172a; font-variant-numeric: tabular-nums; }
+.hexcard-pin { display: block; width: 11px; height: 11px; margin: -6px auto 0; background: #fff; transform: rotate(45deg); box-shadow: 4px 4px 8px -4px rgba(26, 86, 240, 0.3); }
 @keyframes fade-up { 0% { opacity: 0; transform: translateY(14px); } 100% { opacity: 1; transform: none; } }
 
 /* MapLibre: brand the controls and popups */
-.maplibregl-ctrl-attrib { background: rgba(255, 255, 255, 0.75) !important; color: #6e6a88 !important; font-size: 10px; }
-.maplibregl-ctrl-attrib a { color: #5935d6 !important; }
-.maplibregl-ctrl-group { background: rgba(255, 255, 255, 0.92) !important; border: 1px solid #e4e2ef; border-radius: 14px !important; box-shadow: 0 8px 24px -12px rgba(76, 52, 200, 0.3) !important; }
-.maplibregl-ctrl-group button + button { border-top: 1px solid #f0eff7 !important; }
-.maplibregl-popup-content { background: rgba(255, 255, 255, 0.97) !important; color: #18162a; border-radius: 14px !important; padding: 10px 12px !important; border: 1px solid #e4e2ef; box-shadow: 0 16px 40px -12px rgba(76, 52, 200, 0.35) !important; }
+.maplibregl-ctrl-attrib { background: rgba(255, 255, 255, 0.75) !important; color: #64748b !important; font-size: 10px; }
+.maplibregl-ctrl-attrib a { color: #1443c7 !important; }
+.maplibregl-ctrl-group { background: rgba(255, 255, 255, 0.95) !important; border: 1px solid #e2e8f0; border-radius: 14px !important; box-shadow: 0 8px 24px -12px rgba(15, 23, 42, 0.25) !important; }
+.maplibregl-ctrl-group button + button { border-top: 1px solid #edf1f7 !important; }
+.maplibregl-popup-content { background: rgba(255, 255, 255, 0.97) !important; color: #0f172a; border-radius: 14px !important; padding: 10px 12px !important; border: 1px solid #e2e8f0; box-shadow: 0 16px 40px -12px rgba(15, 23, 42, 0.3) !important; }
 .maplibregl-popup-tip { display: none; }
 
 @media (prefers-reduced-motion: reduce) {

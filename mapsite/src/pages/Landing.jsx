@@ -1,16 +1,20 @@
-// The landing page: a live hexagon map of Bangladesh and the numbers behind it, for agencies and freelancers looking
-// for clients who already spend on Facebook ads. Names and contacts are locked — free access opens the map.
+// The landing page — built to spread. Two ways in:
+//   • agencies & freelancers: "Find clients" → free account → the full map (and, later, FB Lead Finder for contacts)
+//   • business owners: "Find my business" → their own page with a shareable Advertiser Card (our brand on every share)
+// Everything here is counts and public facts; names behind the map need an account, contacts are never shown.
 import { useEffect, useMemo, useState } from 'react';
 import {
-  ArrowRight, BadgeCheck, Building2, Crosshair, Eye, Lock, MapPin, Phone, Search, ShieldCheck, Sparkles, Target, TrendingUp, Trophy, Users,
+  Activity, ArrowRight, ArrowUpRight, BadgeCheck, BarChart3, Bell, Briefcase, Building2, CalendarClock, Clapperboard, Crosshair, Globe, Layers, Mail,
+  MapPin, Megaphone, MessageCircle, MessagesSquare, PhoneCall, Radar, Rocket, Search, ShieldCheck, Sparkles, Store, Target, TrendingUp, Users, Wrench,
 } from 'lucide-react';
 import HexMap from '../components/HexMap';
+import BizSearch from '../components/BizSearch';
 import RemoveModal from '../components/RemoveModal';
-import { ago, api, categoryColors, cn, compact, num, pct } from '../lib/util';
+import { api, categoryColors, cn, compact, num, pct } from '../lib/util';
 
-// placeholder names for the locked preview cards — made up, and blurred anyway
-const FAKE = ['Rupkotha Fashion House', 'Dhaka Kitchen Express', 'Glow Beauty Studio', 'Smart Gadget Point', 'Nogor Furniture Mart', 'Shikkha Coaching Center'];
-const PILL = ['from-[#7F63FB] to-[#6A47F0]', 'from-[#8E72FA] to-[#7656F2]', 'from-[#9B7CFF] to-[#8361F7]', 'from-[#FF8A65] to-[#F97352]', 'from-[#FF9C6E] to-[#FB8256]', 'from-[#FBBF24] to-[#F5A524]', 'from-[#FCC63A] to-[#F7B32B]', 'from-[#34D399] to-[#10B981]'];
+const COUNTRIES = [
+  ['BD', 'Bangladesh', true], ['IN', 'India'], ['PK', 'Pakistan'], ['NP', 'Nepal'], ['LK', 'Sri Lanka'], ['AE', 'UAE'], ['SA', 'Saudi Arabia'], ['MY', 'Malaysia'], ['ID', 'Indonesia'], ['PH', 'Philippines'], ['EG', 'Egypt'], ['NG', 'Nigeria'],
+];
 
 function useWide() {
   const [wide, setWide] = useState(() => window.innerWidth >= 1024);
@@ -22,349 +26,473 @@ function useWide() {
   return wide;
 }
 
-export default function Landing({ me, onOpenMap, onLogin, onLogout }) {
+export default function Landing({ me, go, onOpenMap, onLogin, onLogout }) {
   const [t, setT] = useState(null);
+  const [tab, setTab] = useState('clients');
   const [remove, setRemove] = useState(false);
-  const [district, setDistrict] = useState(null);
   const wide = useWide();
-
   useEffect(() => {
     api('/map/teaser').then(setT).catch(() => {});
   }, []);
+
   const top = useMemo(() => (t ? t.districts.map((d, i) => ({ ...d, i })).sort((a, b) => b.pages - a.pages) : []), [t]);
-  const cats = t?.categories?.filter((c) => c.name !== 'Other').slice(0, 12) || [];
+  const cats = t?.categories?.filter((c) => c.name !== 'Other').slice(0, 8) || [];
   const colors = useMemo(() => categoryColors(t?.categories?.length || 2), [t]);
-  const signedIn = me && me.user;
   const T = t?.totals;
+  const S = t?.signals || {};
+  const signedIn = me && me.user;
 
   return (
-    <div className="min-h-screen overflow-x-hidden bg-[#F7F6FF] text-[#18162A]">
-      {/* ---------- top bar */}
-      <header className="fixed inset-x-0 top-0 z-30 px-3 pt-3">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 rounded-2xl px-3 py-2 glass sm:px-4">
-          <a href="/" className="flex items-center gap-2.5">
-            <img src="/favicon.png" alt="" className="h-8 w-8 rounded-[22%]" />
-            <span className="whitespace-nowrap font-display text-[14px] font-extrabold tracking-tight sm:text-[15px]">BD Live Ad Map</span>
-            <span className="hidden items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-rose-600 ring-1 ring-rose-100 sm:inline-flex">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-500" /> Live
-            </span>
-          </a>
-          <nav className="hidden items-center gap-7 text-sm font-medium text-[#6E6A88] md:flex">
-            <a href="#districts" className="hover:text-[#18162A]">Districts</a>
-            <a href="#categories" className="hover:text-[#18162A]">Categories</a>
-            <a href="#agencies" className="hover:text-[#18162A]">For agencies</a>
-          </nav>
-          <div className="flex items-center gap-1.5">
-            {signedIn ? (
-              <button onClick={onLogout} className="hidden rounded-full px-3 py-2 text-sm font-semibold text-[#6E6A88] hover:text-[#18162A] sm:block">Log out</button>
-            ) : (
-              <button onClick={onLogin} className="whitespace-nowrap rounded-full px-2.5 py-2 text-sm font-semibold text-[#3D3A54] hover:text-brand-700">Log in</button>
-            )}
-            <button onClick={onOpenMap} className="btn-primary whitespace-nowrap !px-4 !py-2 text-sm">
-              {signedIn ? 'Open the map' : <><span className="sm:hidden">Free access</span><span className="hidden sm:inline">Get free access</span></>} <ArrowRight className="hidden h-4 w-4 sm:block" />
-            </button>
-          </div>
-        </div>
-      </header>
+    <div className="min-h-screen overflow-x-hidden bg-ink-50 text-ink-900">
+      {/* ================= HERO ================= */}
+      <section className="relative isolate overflow-hidden pb-28 text-white" style={{ clipPath: 'polygon(0 0, 100% 0, 100% calc(100% - 64px), 62% calc(100% - 64px), 50% 100%, 38% calc(100% - 64px), 0 calc(100% - 64px))' }}>
+        <div aria-hidden="true" className="absolute inset-0 -z-10" style={{ background: 'linear-gradient(180deg, #0E36C9 0%, #1A56F0 42%, #3D7BFF 100%)' }} />
+        <div aria-hidden="true" className="absolute inset-0 -z-10 opacity-60" style={{ background: 'repeating-linear-gradient(90deg, rgba(255,255,255,0.07) 0 2px, transparent 2px 70px)', maskImage: 'linear-gradient(180deg, transparent, #000 25%, #000 75%, transparent)' }} />
+        <div aria-hidden="true" className="absolute left-1/2 top-[34%] -z-10 h-[620px] w-[900px] -translate-x-1/2 rounded-full bg-white/20 blur-[120px]" />
 
-      {/* ---------- hero */}
-      <section className="relative isolate overflow-hidden">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10" style={{ background: 'radial-gradient(60% 70% at 72% 45%, #E4DDFF 0%, rgba(228,221,255,0) 70%), radial-gradient(40% 50% at 10% 10%, #EFEAFF 0%, rgba(239,234,255,0) 70%)' }} />
-        <div className="mx-auto grid max-w-7xl px-5 pt-28 lg:min-h-[760px] lg:grid-cols-[minmax(0,500px)_1fr] lg:pt-32">
-          <div className="relative z-10">
-            <p className="inline-flex animate-fade-up items-center gap-2 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-[#3D3A54] shadow-sm ring-1 ring-[#E4E2EF]">
-              <span className="relative flex h-2 w-2">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
-              </span>
-              Live · updated every 15 minutes
-            </p>
-            <h1 className="mt-6 animate-fade-up font-display text-[2.5rem] font-extrabold leading-[1.08] tracking-[-0.03em] [animation-delay:60ms] sm:text-[3.4rem]">
-              Every business advertising on Facebook in Bangladesh, <span className="grad-text">on one live map.</span>
-            </h1>
-            <p className="mt-5 max-w-[460px] animate-fade-up text-[17px] leading-relaxed text-[#524E6B] [animation-delay:120ms]">
-              See who is spending on ads, where they are and what they sell — district by district. Built for agencies, freelancers and marketers who want clients that already pay for growth.
-            </p>
+        <Nav signedIn={signedIn} onLogin={onLogin} onLogout={onLogout} onOpenMap={() => onOpenMap()} />
 
-            <div className="mt-8 animate-fade-up [animation-delay:180ms]">
-              <p className="text-[13px] font-semibold text-[#6E6A88]">Advertisers on the map</p>
-              <p className="font-display text-[3.4rem] font-semibold leading-none tracking-[-0.03em] text-[#2A2550] tabular-nums sm:text-[4rem]">{T ? num(T.businesses) : '—'}</p>
-            </div>
-            <div className="mt-6 flex animate-fade-up flex-wrap gap-8 [animation-delay:240ms]">
-              <RingStat value={T ? pct(T.active, T.businesses) : 0} color="#6A47F0" big={T ? num(T.active) : '—'} label="Running ads now" />
-              <RingStat value={T ? pct(T.reachable, T.businesses) : 0} color="#10B981" big={T ? num(T.reachable) : '—'} label="Reachable (phone / email)" />
-            </div>
-            <div className="mt-9 flex animate-fade-up flex-wrap items-center gap-3 [animation-delay:300ms]">
-              <button onClick={onOpenMap} className="btn-primary px-7 py-4 text-base">
-                Get free access <ArrowRight className="h-5 w-5" />
-              </button>
-              <a href="#agencies" className="btn-ghost">How agencies use it</a>
-            </div>
-          </div>
+        <FloatTile className="left-[6%] top-40 hidden lg:flex" r="-10deg" icon={Megaphone} />
+        <FloatTile className="left-[11%] top-[370px] hidden lg:flex" r="8deg" icon={MapPin} small />
+        <FloatTile className="right-[7%] top-36 hidden lg:flex" r="9deg" icon={BarChart3} />
+        <FloatTile className="right-[12%] top-[360px] hidden lg:flex" r="-7deg" icon={Store} small />
 
-          {/* the map */}
-          <div className="relative -mx-5 mt-6 h-[440px] lg:absolute lg:inset-y-0 lg:left-[36%] lg:right-0 lg:mx-0 lg:mt-0 lg:h-auto">
-            {t && <HexMap teaser={t} wide={wide} />}
-          </div>
-        </div>
+        <div className="relative mx-auto max-w-5xl px-5 pt-32 text-center sm:pt-36">
+          <p className="mx-auto inline-flex animate-fade-up items-center gap-2 rounded-full bg-white/15 py-1 pl-1 pr-3 text-xs font-semibold ring-1 ring-white/25 backdrop-blur">
+            <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-brand-700">Live</span>
+            Bangladesh's ad map · updated every 15 min
+          </p>
+          <h1 className="mt-7 animate-fade-up font-display text-[2.5rem] font-extrabold leading-[1.04] tracking-[-0.035em] [animation-delay:60ms] sm:text-6xl lg:text-[4.5rem]">
+            Every business <LiveToggle /> running
+            <br className="hidden sm:block" /> Facebook ads, on one map
+          </h1>
+          <p className="mx-auto mt-6 max-w-2xl animate-fade-up text-[17px] leading-relaxed text-white/80 [animation-delay:120ms]">
+            {T ? num(T.businesses) : 'Thousands of'} advertisers across all 64 districts — who they are, where they are and what they need. Agencies find clients. Businesses get featured.
+          </p>
 
-        {/* weekly trend strip */}
-        <div className="relative z-10 mx-auto max-w-7xl px-5 pb-16 pt-6 lg:-mt-24">
-          <TrendStrip t={t} />
-        </div>
-      </section>
-
-      {/* ---------- districts */}
-      <section id="districts" className="mx-auto max-w-7xl scroll-mt-24 px-5 py-20">
-        <SectionHead icon={Trophy} eyebrow="Districts" title="Where businesses advertise the most" sub="Ranked by the number of businesses running Facebook ads — with how many started this week." />
-        <div className="mt-10 grid gap-6 lg:grid-cols-[1.25fr_1fr]">
-          <div className="rounded-[28px] bg-white p-6 shadow-[0_8px_30px_-14px_rgba(76,52,200,0.25)] ring-1 ring-[#E4E2EF] sm:p-8">
-            <p className="mb-5 text-sm font-semibold text-[#6E6A88]">Most active districts</p>
-            <ol className="space-y-3">
-              {top.slice(0, 8).map((d, n) => (
-                <li key={d.en}>
-                  <button onClick={() => setDistrict(d)} className="group flex w-full items-center gap-4 text-left">
-                    <span
-                      className={cn('flex h-11 items-center justify-between rounded-2xl bg-gradient-to-r px-4 text-[15px] font-semibold text-white shadow-sm transition group-hover:brightness-110', PILL[n % PILL.length])}
-                      style={{ width: `${Math.max(34, (Math.log1p(d.pages) / Math.log1p(top[0]?.pages || 1)) * 74)}%` }}
-                    >
-                      <span className="truncate">{d.en}</span>
-                      <Building2 className="ml-2 h-4 w-4 shrink-0 opacity-80" />
-                    </span>
-                    <span className="shrink-0">
-                      <span className="block font-display text-[15px] font-bold tabular-nums">{num(d.pages)}</span>
-                      <span className="block text-[11px] text-[#9C98B3]">{d.new7 ? `+${num(d.new7)} this week` : 'businesses'}</span>
-                    </span>
-                  </button>
-                </li>
+          {/* two ways in */}
+          <div className="mx-auto mt-9 max-w-xl animate-fade-up [animation-delay:180ms]">
+            <div className="mx-auto mb-3 flex w-fit rounded-full bg-white/15 p-1 ring-1 ring-white/25 backdrop-blur" role="tablist" aria-label="What are you looking for?">
+              {[['clients', 'Find clients', Target], ['business', 'Find my business', Store]].map(([k, l, Icon]) => (
+                <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={cn('flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-semibold transition', tab === k ? 'bg-white text-brand-700 shadow' : 'text-white/85 hover:text-white')}>
+                  <Icon className="h-4 w-4" /> {l}
+                </button>
               ))}
-            </ol>
-          </div>
-          <div className="rounded-[28px] bg-white p-6 shadow-[0_8px_30px_-14px_rgba(76,52,200,0.25)] ring-1 ring-[#E4E2EF] sm:p-8">
-            <label htmlFor="pick-district" className="text-sm font-semibold text-[#6E6A88]">Explore any of the 64 districts</label>
-            <div className="relative mt-2">
-              <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9C98B3]" />
-              <select id="pick-district" value={district?.en || ''} onChange={(e) => setDistrict(top.find((d) => d.en === e.target.value) || null)} className="field cursor-pointer appearance-none pl-11">
-                <option value="">Choose a district…</option>
-                {[...top].sort((a, b) => a.en.localeCompare(b.en)).map((d) => (
-                  <option key={d.en} value={d.en}>{d.en}</option>
-                ))}
-              </select>
             </div>
-            {(district || top[0]) && <DistrictCard d={district || top[0]} total={T?.businesses} onOpenMap={onOpenMap} />}
+            {tab === 'clients' ? <EmailCapture onSubmit={onOpenMap} /> : <BizSearch go={go} dark placeholder="Type your business or Facebook Page name…" />}
+            <p className="mt-4 flex items-center justify-center gap-4 text-[13px] text-white/75">
+              {tab === 'clients' ? (
+                <>
+                  <span className="flex items-center gap-1.5"><BadgeCheck className="h-4 w-4" /> Free during launch</span>
+                  <span className="flex items-center gap-1.5"><ShieldCheck className="h-4 w-4" /> No card needed</span>
+                </>
+              ) : (
+                <span className="flex items-center gap-1.5"><Sparkles className="h-4 w-4" /> Get a free Advertiser Card to share with your customers</span>
+              )}
+            </p>
+          </div>
+        </div>
+
+        {/* three cards; the middle one is the live map */}
+        <div className="relative mx-auto mt-14 grid max-w-6xl items-end gap-5 px-5 lg:grid-cols-[250px_1fr_250px]">
+          <div className="hidden animate-fade-up [animation-delay:500ms] lg:block">
+            <div className="rotate-[-3deg] rounded-[26px] bg-white p-5 text-ink-900 shadow-float ring-4 ring-white/30">
+              <p className="text-[13px] font-bold">New advertisers</p>
+              <p className="text-[11px] text-ink-400">this week</p>
+              <p className="mt-2 font-display text-4xl font-extrabold tracking-tight text-brand-600 tabular-nums">+{T ? num(T.newThisWeek) : '—'}</p>
+              <Spark weeks={t?.weeks} />
+              <button onClick={() => onOpenMap()} className="mt-3 flex w-full items-center gap-2 rounded-2xl bg-ink-50 p-2 text-left text-[12px] font-semibold">
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-600 text-white"><Sparkles className="h-3.5 w-3.5" /></span>
+                See who they are <ArrowRight className="ml-auto h-4 w-4 text-ink-400" />
+              </button>
+            </div>
+          </div>
+          <div className="relative animate-fade-up rounded-[34px] bg-white/25 p-2.5 ring-1 ring-white/50 backdrop-blur [animation-delay:350ms]">
+            <div className="relative overflow-hidden rounded-[28px] bg-gradient-to-b from-white to-[#EEF4FF] text-ink-900">
+              <div className="flex items-start justify-between gap-4 p-5 pb-0 sm:p-6 sm:pb-0">
+                <div className="text-left">
+                  <p className="chip"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" /> Live map · 64 districts</p>
+                  <p className="mt-3 font-display text-xl font-bold tracking-tight sm:text-2xl">
+                    Tracking <span className="text-brand-600">{T ? num(T.businesses) : '—'}</span>
+                    <br /> advertisers in real time
+                  </p>
+                </div>
+                <Ring value={T ? pct(T.reachable, T.businesses) : 0} label="reachable" />
+              </div>
+              <div className="relative h-[340px] sm:h-[420px]">{t && <HexMap teaser={t} wide={wide} zoom={wide ? 6.05 : 5.5} cards={wide ? 4 : 3} />}</div>
+            </div>
+          </div>
+          <div className="hidden animate-fade-up [animation-delay:650ms] lg:block">
+            <div className="rotate-[3deg] rounded-[26px] bg-gradient-to-b from-white/25 to-white/10 p-5 shadow-float ring-1 ring-white/40 backdrop-blur-xl">
+              <p className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-2.5 py-1 text-[11px] font-semibold"><Globe className="h-3.5 w-3.5" /> No website yet</p>
+              <p className="mt-4 font-display text-4xl font-extrabold tabular-nums">{T ? `${pct(S.noWebsite, T.businesses)}%` : '—'}</p>
+              <p className="mt-1 text-[13px] leading-snug text-white/85">of advertisers sell only on Facebook or WhatsApp — {S.noWebsite ? num(S.noWebsite) : '—'} businesses that may need a website.</p>
+              <button onClick={() => onOpenMap()} className="mt-4 inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-xs font-bold text-brand-700">Find them <ArrowRight className="h-3.5 w-3.5" /></button>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* ---------- categories */}
-      <section id="categories" className="scroll-mt-24 bg-white/60 py-20">
-        <div className="mx-auto max-w-7xl px-5">
-          <SectionHead icon={Sparkles} eyebrow="Categories" title="What they are selling" sub="The Facebook categories with the most advertisers right now." />
-          <div className="mt-10 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {cats.map((c) => {
-              const i = t.categories.indexOf(c);
-              return (
-                <div key={c.name} className="rounded-2xl bg-white p-4 ring-1 ring-[#E4E2EF] transition hover:-translate-y-0.5 hover:shadow-[0_14px_30px_-16px_rgba(76,52,200,0.35)]">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="flex min-w-0 items-center gap-2">
-                      <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: colors[i] }} />
-                      <span className="truncate text-sm font-semibold">{c.name}</span>
-                    </span>
-                    <span className="text-xs text-[#9C98B3]">{pct(c.pages, T?.businesses)}%</span>
-                  </div>
-                  <p className="mt-2 font-display text-2xl font-bold tabular-nums">{num(c.pages)}</p>
-                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#F0EFF7]">
-                    <div className="h-full rounded-full" style={{ width: `${Math.max(4, (c.pages / (cats[0]?.pages || 1)) * 100)}%`, background: colors[i] }} />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-      {/* ---------- locked preview */}
-      <section className="mx-auto max-w-7xl px-5 py-20">
-        <SectionHead icon={Eye} eyebrow="Inside the map" title="Every advertiser, by name and area" sub="Free access shows names, areas, ad counts and how long they have been advertising. Full contacts are in FB Lead Finder." />
-        <div className="relative mt-10">
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {(t?.feed || []).slice(0, 6).map((f, i) => (
-              <article key={i} className="rounded-3xl bg-white p-5 ring-1 ring-[#E4E2EF]">
-                <div className="flex items-center gap-3">
-                  <div className="h-11 w-11 shrink-0 rounded-2xl bg-gradient-to-br from-brand-300 to-fuchsia-400" />
-                  <div className="min-w-0">
-                    <p className="select-none truncate font-semibold blur-[6px]" aria-hidden="true">{FAKE[i]}</p>
-                    <p className="text-sm text-[#6E6A88]">{f.cat}</p>
-                  </div>
-                </div>
-                <p className="mt-4 flex items-center gap-1.5 text-sm text-[#524E6B]"><MapPin className="h-4 w-4 text-brand-600" /> {f.place}</p>
-                <div className="mt-3 flex items-center justify-between rounded-2xl bg-[#F7F7FB] px-3.5 py-2.5 text-sm">
-                  <span className="flex items-center gap-2 text-[#6E6A88]"><Phone className="h-4 w-4" /> <span className="select-none blur-[4px]">+880 17•• ••• •••</span></span>
-                  <Lock className="h-4 w-4 text-[#9C98B3]" />
-                </div>
-                <p className="mt-3 text-xs text-[#9C98B3]">{num(f.ads)} ads · found {ago(f.at)}</p>
-              </article>
+      {/* ================= districts marquee ================= */}
+      <section className="py-12">
+        <p className="text-center text-sm font-semibold text-ink-500">Covering <span className="text-brand-600">all 64 districts</span> of Bangladesh</p>
+        <div className="relative mt-6 overflow-hidden [mask-image:linear-gradient(90deg,transparent,#000_10%,#000_90%,transparent)]">
+          <div className="flex w-max animate-marquee gap-3 pr-3">
+            {[...top.slice(0, 24), ...top.slice(0, 24)].map((d, i) => (
+              <span key={i} className="flex items-center gap-2 whitespace-nowrap rounded-2xl bg-white px-4 py-2.5 text-sm font-semibold shadow-card ring-1 ring-ink-200/70">
+                <MapPin className="h-4 w-4 text-brand-600" /> {d.en} <span className="font-normal text-ink-400">{compact(d.pages)}</span>
+              </span>
             ))}
           </div>
-          <div className="absolute inset-0 flex items-end justify-center bg-gradient-to-t from-[#F7F6FF] via-[#F7F6FF]/40 to-transparent pb-6">
-            <button onClick={onOpenMap} className="btn-primary px-7 py-4 text-base"><Lock className="h-5 w-5" /> Unlock the names — free</button>
+        </div>
+      </section>
+
+      {/* ================= opportunity signals ================= */}
+      <section id="signals" className="mx-auto max-w-7xl scroll-mt-24 px-5 py-16">
+        <Head eyebrow="Opportunity signals" title={<>Know exactly <span className="text-brand-600">what each business needs</span></>} sub="We read every advertiser's ads, page and website. These signals tell you who to pitch — and what to pitch them." center />
+        <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {[
+            [Globe, 'noWebsite', 'advertise with no website', 'Pitch a website or online store', true],
+            [MessagesSquare, 'messenger', 'take orders on Messenger', 'Pitch a chatbot or auto-replies'],
+            [MessageCircle, 'whatsappOrders', 'take orders on WhatsApp', 'Pitch WhatsApp automation'],
+            [Clapperboard, 'imageOnly', 'run image ads only — no video', 'Pitch video ads and reels'],
+            [Wrench, 'wordpress', 'run WordPress / WooCommerce', 'Pitch speed, plugins and care plans'],
+            [CalendarClock, 'longRunning', 'have advertised for 6+ months', 'Steady budgets — the best clients'],
+          ].map(([Icon, k, label, pitch, hot]) => (
+            <button key={k} onClick={() => onOpenMap()} className={cn('group rounded-[26px] p-6 text-left transition hover:-translate-y-1', hot ? 'bg-gradient-to-br from-brand-700 to-brand-900 text-white shadow-glow-lg' : 'bg-white shadow-card ring-1 ring-ink-200/70 hover:shadow-float')}>
+              <div className="flex items-center justify-between">
+                <span className={cn('flex h-11 w-11 items-center justify-center rounded-2xl', hot ? 'bg-white/15' : 'bg-brand-50 text-brand-600 ring-1 ring-brand-100')}><Icon className="h-5 w-5" /></span>
+                <span className={cn('rounded-full px-2.5 py-1 text-xs font-bold', hot ? 'bg-white/15' : 'bg-brand-50 text-brand-700')}>{T ? `${pct(S[k], T.businesses)}%` : '—'}</span>
+              </div>
+              <p className="mt-5 font-display text-4xl font-extrabold tabular-nums">{S[k] != null ? num(S[k]) : '—'}</p>
+              <p className={cn('mt-1 text-[15px]', hot ? 'text-white/85' : 'text-ink-600')}>businesses {label}</p>
+              <p className={cn('mt-4 flex items-center gap-1.5 text-sm font-semibold', hot ? 'text-white' : 'text-brand-600')}>
+                <Target className="h-4 w-4" /> {pitch} <ArrowRight className="ml-auto h-4 w-4 transition group-hover:translate-x-0.5" />
+              </p>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* ================= the Advertiser Card (for business owners) ================= */}
+      <section id="card" className="relative isolate scroll-mt-24 overflow-hidden py-20">
+        <div aria-hidden="true" className="absolute inset-x-0 top-10 -z-10 mx-auto h-[520px] max-w-5xl rounded-full bg-gradient-to-b from-brand-100 to-transparent blur-2xl" />
+        <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 lg:grid-cols-2">
+          <div>
+            <Head eyebrow="For business owners" title={<>Is your business <span className="text-brand-600">on the map?</span></>} sub="Find your business and get a free Advertiser Card — your rank in your district, your ad activity, ready to post on Facebook, Instagram and WhatsApp. Show your customers you're one of the most active brands in your area." />
+            <BizSearch go={go} className="mt-8 max-w-lg" />
+            <ul className="mt-6 space-y-2 text-sm text-ink-600">
+              {['Free — no account needed', 'Post, story and link sizes', 'Only public facts from your own ads'].map((x) => (
+                <li key={x} className="flex items-center gap-2"><BadgeCheck className="h-4 w-4 text-brand-600" /> {x}</li>
+              ))}
+            </ul>
+          </div>
+          <SampleCard />
+        </div>
+      </section>
+
+      {/* ================= the big map + districts ================= */}
+      <section id="districts" className="scroll-mt-24 py-16">
+        <div className="mx-auto max-w-7xl px-5">
+          <Head eyebrow="Districts" title={<>Where Bangladesh <span className="text-brand-600">advertises</span></>} sub="Each tile is about 8 km across. Taller and warmer means more businesses running ads." center />
+          <div className="mt-6 grid items-center gap-6 lg:grid-cols-[1fr_340px]">
+            <div className="relative h-[460px] sm:h-[600px]">{t && <HexMap teaser={t} wide={wide} zoom={wide ? 6.7 : 5.8} cards={wide ? 5 : 3} />}</div>
+            <div className="rounded-[28px] bg-white p-6 shadow-card ring-1 ring-ink-200/70">
+              <p className="text-sm font-bold">Most active districts</p>
+              <ol className="mt-4 space-y-3">
+                {top.slice(0, 7).map((d, n) => (
+                  <li key={d.en} className="flex items-center gap-3">
+                    <span className="w-5 text-right text-xs font-bold text-ink-400">{n + 1}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex justify-between text-sm"><span className="font-semibold">{d.en}</span><span className="font-bold tabular-nums">{num(d.pages)}</span></div>
+                      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-ink-100"><div className="h-full rounded-full bg-gradient-to-r from-brand-400 to-brand-600" style={{ width: `${Math.max(4, (Math.log1p(d.pages) / Math.log1p(top[0]?.pages || 1)) * 100)}%` }} /></div>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+              <button onClick={() => onOpenMap()} className="btn-primary mt-6 w-full">Explore all 64 <ArrowRight className="h-4 w-4" /></button>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* ---------- for agencies */}
-      <section id="agencies" className="scroll-mt-24 bg-white/60 py-20">
-        <div className="mx-auto max-w-7xl px-5">
-          <SectionHead icon={Target} eyebrow="For agencies & freelancers" title="Your next clients are already spending on ads" sub="A business that pays for Facebook ads has a budget, a product and a reason to grow. Find them before your competitors do." />
-          <div className="mt-10 grid gap-4 md:grid-cols-3">
+      {/* ================= market intelligence ================= */}
+      <section id="market" className="mx-auto max-w-7xl scroll-mt-24 px-5 py-16">
+        <Head eyebrow="Market intelligence" title={<>How Bangladesh <span className="text-brand-600">sells on Facebook</span></>} center />
+        <div className="mt-12 grid gap-4 lg:grid-cols-3">
+          <BarsCard title="Top categories" rows={cats.slice(0, 6).map((c) => [c.name, c.pages, colors[t.categories.indexOf(c)]])} total={T?.businesses} />
+          <BarsCard title="How they take orders" rows={(t?.market?.orderVia || []).slice(0, 5).map(([k, n]) => [k, n])} total={T?.businesses} />
+          <BarsCard title="What they offer" rows={(t?.market?.offers || []).slice(0, 6).map(([k, n]) => [k, n])} total={T?.businesses} />
+        </div>
+      </section>
+
+      {/* ================= who it's for ================= */}
+      <section id="agencies" className="scroll-mt-24 py-16">
+        <div className="mx-auto max-w-6xl px-5">
+          <Head eyebrow="Who it's for" title={<>Built for people who <span className="text-brand-600">sell to businesses</span></>} sub="A business that pays for Facebook ads has a budget, a product and a reason to grow." center />
+          <div className="mt-12 grid items-center gap-5 md:grid-cols-3">
             {[
-              [Crosshair, 'Target by district & category', 'Restaurants in Sylhet, clothing brands in Narayanganj, clinics in Chittagong — filter the map to exactly the clients you serve.'],
-              [TrendingUp, 'Pitch with proof', 'Know how many ads they run and since when. Open the conversation with what they are already doing — not a cold guess.'],
-              [Users, 'Fill your pipeline every week', `Around ${T ? compact(T.newThisWeek) : '—'} new advertisers appear every week. Be the first to reach them.`],
-            ].map(([Icon, h, p]) => (
-              <div key={h} className="rounded-3xl bg-white p-7 ring-1 ring-[#E4E2EF]">
-                <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50 text-brand-600 ring-1 ring-brand-100"><Icon className="h-6 w-6" /></span>
-                <h3 className="mt-5 font-display text-lg font-bold">{h}</h3>
-                <p className="mt-2 leading-relaxed text-[#6E6A88]">{p}</p>
+              [Users, 'Freelancers', 'Find small businesses in your city that already advertise — and offer better ads, design or pages.', false],
+              [Briefcase, 'Agencies', 'Build a pipeline by district and industry. Pitch with proof: their ad count and how long they have run ads.', true],
+              [Rocket, 'Suppliers & start-ups', 'See which shops are growing in each area and bring them your product, service or software.', false],
+            ].map(([Icon, h, p, on]) => (
+              <div key={h} className={cn('rounded-[28px] p-7', on ? 'bg-gradient-to-br from-brand-500 to-brand-700 py-10 text-white shadow-glow-lg md:scale-105' : 'bg-white shadow-card ring-1 ring-ink-200/70')}>
+                <span className={cn('flex h-12 w-12 items-center justify-center rounded-2xl', on ? 'bg-white/20' : 'bg-brand-50 text-brand-600')}><Icon className="h-6 w-6" /></span>
+                <h3 className="mt-5 font-display text-xl font-bold">{h}</h3>
+                <p className={cn('mt-2 leading-relaxed', on ? 'text-white/80' : 'text-ink-500')}>{p}</p>
+                <button onClick={() => onOpenMap()} className={cn('mt-6 inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-bold', on ? 'bg-white text-brand-700' : 'bg-brand-600 text-white')}>Start free <ArrowRight className="h-4 w-4" /></button>
               </div>
             ))}
           </div>
-          <div className="mt-12 grid gap-8 md:grid-cols-3">
-            {[
-              ['1', 'Create a free account', 'Name, phone and email — one minute.'],
-              ['2', 'Explore the map', 'Every advertiser by district, area and category.'],
-              ['3', 'Reach out', 'Get phone numbers and emails in FB Lead Finder with the same login.'],
-            ].map(([n, h, p]) => (
-              <div key={n} className="relative pl-14">
-                <span className="absolute left-0 top-0 flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-b from-brand-500 to-brand-600 font-display font-bold text-white shadow-glow">{n}</span>
-                <h3 className="font-semibold">{h}</h3>
-                <p className="mt-1 text-[#6E6A88]">{p}</p>
-              </div>
+        </div>
+      </section>
+
+      {/* ================= steps ================= */}
+      <section className="mx-auto max-w-7xl px-5 py-16">
+        <Head eyebrow="How it works" title={<>From sign-up to <span className="text-brand-600">first client</span> in minutes</>} center />
+        <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {[
+            [Mail, 'Create your free account', 'Name, phone and email. One minute, no card.'],
+            [Crosshair, 'Filter the map', 'District, area, category and opportunity signals.'],
+            [ShieldCheck, 'Check the proof', 'Every business links to its ads in Meta’s Ad Library.'],
+            [PhoneCall, 'Reach out', 'Phone numbers and emails in FB Lead Finder.'],
+          ].map(([Icon, h, p], i) => (
+            <div key={h} className="relative rounded-[24px] bg-white p-6 pt-8 shadow-card ring-1 ring-ink-200/70">
+              <span className="absolute -top-3 left-6 rounded-lg bg-brand-600 px-2.5 py-1 text-xs font-bold text-white shadow-glow">Step {i + 1}</span>
+              <h3 className="font-display text-[17px] font-bold">{h}</h3>
+              <p className="mt-2 text-sm text-ink-500">{p}</p>
+              <span className="mt-6 flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50 text-brand-600 ring-1 ring-brand-100"><Icon className="h-5 w-5" /></span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* ================= countries ================= */}
+      <section id="countries" className="mx-auto max-w-6xl scroll-mt-24 px-5 py-16">
+        <Head eyebrow="Countries" title={<>Live in Bangladesh. <span className="text-brand-600">More countries coming.</span></>} sub="Tell us where you want the map next — we'll email you the day it goes live." center />
+        <Countries />
+      </section>
+
+      {/* ================= final call + footer ================= */}
+      <section className="relative isolate mt-10 overflow-hidden text-white">
+        <div aria-hidden="true" className="absolute inset-0 -z-10" style={{ background: 'radial-gradient(80% 60% at 50% 0%, #4F8BFF 0%, #1A56F0 45%, #0E36C9 100%)' }} />
+        <div aria-hidden="true" className="absolute inset-0 -z-10 opacity-50" style={{ background: 'repeating-linear-gradient(90deg, rgba(255,255,255,0.06) 0 2px, transparent 2px 70px)' }} />
+        <div className="mx-auto max-w-4xl px-5 pb-16 pt-24 text-center">
+          <div className="mb-8 flex justify-center gap-3">
+            {[Megaphone, MapPin, Store, BarChart3, Target].map((Icon, i) => (
+              <span key={i} className="flex h-14 w-14 animate-float items-center justify-center rounded-2xl bg-white text-brand-600 shadow-[0_18px_40px_-14px_rgba(5,20,90,0.55)]" style={{ '--r': `${(i - 2) * 6}deg`, animationDelay: `${i * 0.4}s` }}>
+                <Icon className="h-6 w-6" />
+              </span>
             ))}
           </div>
+          <h2 className="font-display text-4xl font-extrabold tracking-tight sm:text-5xl">Ready to find your next client?</h2>
+          <p className="mx-auto mt-4 max-w-xl text-lg text-white/80">{T ? num(T.businesses) : ''} businesses are advertising in Bangladesh right now. See them all — free while we launch.</p>
+          <EmailCapture onSubmit={onOpenMap} className="mx-auto mt-8 max-w-xl" />
         </div>
-      </section>
-
-      {/* ---------- final call */}
-      <section className="px-5 py-20">
-        <div className="relative mx-auto max-w-7xl overflow-hidden rounded-[36px] bg-gradient-to-br from-[#6A47F0] via-[#7C4DEB] to-[#B23BD9] px-6 py-16 text-center text-white shadow-glow-lg sm:px-12">
-          <div aria-hidden="true" className="absolute -right-20 -top-24 h-72 w-72 rounded-full bg-white/10" />
-          <div aria-hidden="true" className="absolute -bottom-28 -left-16 h-72 w-72 rounded-full bg-white/10" />
-          <h2 className="relative font-display text-3xl font-extrabold tracking-tight sm:text-5xl">See who is advertising near you</h2>
-          <p className="relative mx-auto mt-4 max-w-xl text-lg text-white/85">{T ? num(T.businesses) : ''} businesses are on the map right now. Free access while we launch.</p>
-          <button onClick={onOpenMap} className="relative mt-8 inline-flex items-center gap-2 rounded-full bg-white px-8 py-4 text-lg font-bold text-brand-700 shadow-xl transition hover:scale-[1.02]">
-            Open the map <ArrowRight className="h-5 w-5" />
-          </button>
-          <p className="relative mt-5 flex items-center justify-center gap-2 text-sm text-white/75"><BadgeCheck className="h-4 w-4" /> No card needed</p>
-        </div>
-      </section>
-
-      <footer className="border-t border-[#E4E2EF] px-5 py-10 text-sm text-[#9C98B3]">
-        <div className="mx-auto flex max-w-7xl flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <p className="flex items-center gap-2"><ShieldCheck className="h-4 w-4" /> Data from public ads in the Meta Ad Library. Phone numbers and emails are never shown on this site.</p>
-          <div className="flex flex-wrap items-center gap-5">
-            <button onClick={() => setRemove(true)} className="hover:text-[#18162A]">Remove my business</button>
-            <a href="https://specter.monster" className="flex items-center gap-1.5 hover:text-[#18162A]"><Building2 className="h-4 w-4" /> FB Lead Finder</a>
+        <footer className="border-t border-white/15">
+          <div className="mx-auto flex max-w-7xl flex-col gap-4 px-5 py-8 text-sm text-white/70 md:flex-row md:items-center md:justify-between">
+            <p className="flex items-center gap-2"><ShieldCheck className="h-4 w-4" /> Data from public ads in the Meta Ad Library. Contacts are never shown on this site.</p>
+            <div className="flex flex-wrap items-center gap-5">
+              <button onClick={() => setRemove(true)} className="hover:text-white">Remove my business</button>
+              <a href="https://specter.monster" className="flex items-center gap-1.5 hover:text-white"><Building2 className="h-4 w-4" /> FB Lead Finder</a>
+            </div>
           </div>
-        </div>
-      </footer>
+        </footer>
+      </section>
 
       {remove && <RemoveModal onClose={() => setRemove(false)} />}
     </div>
   );
 }
 
-function SectionHead({ icon: Icon, eyebrow, title, sub }) {
+/* ------------------------------------------------------------------ pieces */
+
+function Nav({ signedIn, onLogin, onLogout, onOpenMap }) {
   return (
-    <div className="max-w-2xl">
-      <p className="section-eyebrow"><Icon className="h-3.5 w-3.5" /> {eyebrow}</p>
-      <h2 className="font-display text-3xl font-extrabold tracking-tight sm:text-4xl">{title}</h2>
-      {sub && <p className="mt-3 text-[17px] leading-relaxed text-[#6E6A88]">{sub}</p>}
+    <header className="absolute inset-x-0 top-0 z-30 px-3 pt-4">
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
+        <a href="/" className="flex items-center gap-2.5">
+          <img src="/favicon.png" alt="" className="h-9 w-9 rounded-[22%] ring-2 ring-white/40" />
+          <span className="whitespace-nowrap font-display text-[15px] font-extrabold tracking-tight">BD Live Ad Map</span>
+        </a>
+        <nav className="hidden items-center gap-1 rounded-full bg-white/10 p-1 text-sm font-medium ring-1 ring-white/20 backdrop-blur lg:flex">
+          {[['#signals', 'Signals'], ['#card', 'For businesses'], ['#districts', 'Districts'], ['#market', 'Market'], ['#countries', 'Countries']].map(([h, l]) => (
+            <a key={h} href={h} className="rounded-full px-4 py-1.5 text-white/85 transition hover:bg-white/15 hover:text-white">{l}</a>
+          ))}
+        </nav>
+        <div className="flex items-center gap-1.5">
+          {signedIn ? (
+            <button onClick={onLogout} className="hidden whitespace-nowrap rounded-full px-3 py-2 text-sm font-semibold text-white/85 hover:text-white sm:block">Log out</button>
+          ) : (
+            <button onClick={onLogin} className="whitespace-nowrap rounded-full px-3 py-2 text-sm font-semibold text-white/90 hover:text-white">Log in</button>
+          )}
+          <button onClick={onOpenMap} className="whitespace-nowrap rounded-full bg-white px-4 py-2 text-sm font-bold text-brand-700 shadow-[0_8px_20px_-8px_rgba(0,0,0,0.35)] transition hover:scale-[1.03]">
+            {signedIn ? 'Open the map' : 'Get started'}
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+function LiveToggle() {
+  return (
+    <span aria-hidden="true" className="relative mx-1 inline-flex h-[0.78em] w-[1.5em] translate-y-[0.06em] items-center rounded-full bg-white/20 p-[0.08em] align-baseline ring-2 ring-white/40">
+      <span className="h-[0.62em] w-[0.62em] animate-knob rounded-full bg-white shadow-[0_0_24px_rgba(255,255,255,0.9)]" style={{ '--k': '0.72em' }} />
+    </span>
+  );
+}
+
+function FloatTile({ className, r, icon: Icon, small }) {
+  return (
+    <span className={cn('absolute z-0 animate-float items-center justify-center rounded-[22px] bg-white text-brand-600 shadow-[0_18px_40px_-14px_rgba(5,20,90,0.55),inset_0_-5px_10px_rgba(26,86,240,0.12)]', small ? 'h-14 w-14' : 'h-20 w-20', className)} style={{ '--r': r }} aria-hidden="true">
+      <Icon className={small ? 'h-6 w-6' : 'h-9 w-9'} strokeWidth={2.2} />
+    </span>
+  );
+}
+
+function EmailCapture({ onSubmit, className }) {
+  const [email, setEmail] = useState('');
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSubmit(email.trim());
+      }}
+      className={cn('flex items-center gap-2 rounded-full bg-white p-1.5 pl-5 shadow-[0_18px_40px_-16px_rgba(5,20,90,0.5)]', className)}
+    >
+      <Mail className="h-4 w-4 shrink-0 text-ink-400" aria-hidden="true" />
+      <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Your work email" aria-label="Your work email" className="min-w-0 flex-1 bg-transparent py-2 text-[15px] text-ink-900 placeholder-ink-400 focus:outline-none" />
+      <button className="btn-dark shrink-0 !px-5 !py-3 text-sm">Get free access <ArrowUpRight className="h-4 w-4" /></button>
+    </form>
+  );
+}
+
+function Head({ eyebrow, title, sub, center }) {
+  return (
+    <div className={cn('max-w-3xl', center && 'mx-auto text-center')}>
+      <p className="section-eyebrow"><span className="h-1.5 w-1.5 rounded-full bg-brand-600" /> {eyebrow}</p>
+      <h2 className="font-display text-3xl font-extrabold leading-tight tracking-[-0.02em] sm:text-[2.6rem]">{title}</h2>
+      {sub && <p className="mt-4 text-[17px] leading-relaxed text-ink-500">{sub}</p>}
     </div>
   );
 }
 
-/** A ring with a percentage inside, and the number beside it (like a dashboard KPI). */
-function RingStat({ value, color, big, label }) {
-  const C = 2 * Math.PI * 26;
+function Ring({ value, label }) {
+  const C = 2 * Math.PI * 24;
   return (
-    <div className="flex items-center gap-3.5">
-      <svg width="64" height="64" viewBox="0 0 64 64" className="-rotate-90" aria-hidden="true">
-        <circle cx="32" cy="32" r="26" fill="none" stroke="#E9E6F5" strokeWidth="5" />
-        <circle cx="32" cy="32" r="26" fill="none" stroke={color} strokeWidth="5" strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C * (1 - value / 100)} style={{ transition: 'stroke-dashoffset 1.4s cubic-bezier(0.22,1,0.36,1)' }} />
-        <text x="32" y="36.5" textAnchor="middle" transform="rotate(90 32 32)" className="fill-[#18162A] font-display text-[13px] font-bold">{value}%</text>
+    <div className="flex shrink-0 flex-col items-center">
+      <svg width="60" height="60" viewBox="0 0 60 60" className="-rotate-90" aria-hidden="true">
+        <circle cx="30" cy="30" r="24" fill="none" stroke="#DCE8FF" strokeWidth="5" />
+        <circle cx="30" cy="30" r="24" fill="none" stroke="#1A56F0" strokeWidth="5" strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C * (1 - value / 100)} style={{ transition: 'stroke-dashoffset 1.4s cubic-bezier(0.22,1,0.36,1)' }} />
+        <text x="30" y="34.5" textAnchor="middle" transform="rotate(90 30 30)" className="fill-ink-900 font-display text-[13px] font-bold">{value}%</text>
       </svg>
-      <div>
-        <p className="font-display text-lg font-bold tabular-nums">{big}</p>
-        <p className="text-[13px] text-[#6E6A88]">{label}</p>
-      </div>
+      <span className="mt-1 text-[11px] font-semibold text-ink-500">{label}</span>
     </div>
   );
 }
 
-function TrendStrip({ t }) {
-  // start at the first week that has data (the platform is younger than the 26 weeks the server sends)
-  const all = t?.weeks || new Array(12).fill(0);
+function Spark({ weeks }) {
+  const all = weeks || [];
   const first = all.findIndex((v) => v > 0);
-  const w = first < 0 ? all : all.slice(Math.min(first, all.length - 4));
+  const w = first < 0 ? [] : all.slice(first);
   const max = Math.max(1, ...w);
-  const total = w.reduce((a, b) => a + b, 0);
   return (
-    <div className="rounded-[24px] bg-white/90 p-5 shadow-[0_14px_40px_-18px_rgba(76,52,200,0.35)] ring-1 ring-[#E4E2EF] backdrop-blur sm:p-6">
-      <div className="flex flex-col gap-5 sm:flex-row sm:items-end">
-        <div className="shrink-0 sm:w-56">
-          <p className="text-[13px] font-semibold text-[#6E6A88]">New advertisers per week</p>
-          <p className="mt-1 font-display text-3xl font-bold tabular-nums">{t ? `+${num(t.totals.newThisWeek)}` : '—'}</p>
-          <p className="text-xs text-[#9C98B3]">this week · {t ? num(total) : '—'} in {w.length} weeks</p>
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex h-20 items-end gap-2" role="img" aria-label={`New advertisers in each of the last ${w.length} weeks`}>
-            {w.map((v, i) => (
-              <div
-                key={i}
-                title={`${num(v)} new advertisers`}
-                className={cn('max-w-[64px] flex-1 rounded-t-[6px] transition-all duration-700', i === w.length - 1 ? 'bg-gradient-to-t from-[#E0336E] to-[#F472B6]' : 'bg-[#DCD4FF]')}
-                style={{ height: `${Math.max(4, (v / max) * 100)}%` }}
-              />
-            ))}
-          </div>
-          <div className="mt-2 flex h-1 overflow-hidden rounded-full">
-            <span className="w-[30%] bg-[#F5A524]" />
-            <span className="w-[55%] bg-[#E0336E]" />
-            <span className="flex-1 bg-[#6A47F0]" />
-          </div>
-        </div>
-      </div>
+    <div className="mt-3 flex h-12 items-end gap-1.5" aria-hidden="true">
+      {w.map((v, i) => (
+        <span key={i} className={cn('flex-1 rounded-t-md', i === w.length - 1 ? 'bg-brand-600' : 'bg-brand-100')} style={{ height: `${Math.max(8, (v / max) * 100)}%` }} />
+      ))}
     </div>
   );
 }
 
-function DistrictCard({ d, total, onOpenMap }) {
+function BarsCard({ title, rows, total }) {
+  const max = Math.max(1, ...rows.map((r) => r[1]));
   return (
-    <div className="mt-6">
-      <div className="flex items-end justify-between gap-4">
-        <div>
-          <p className="font-display text-2xl font-extrabold">{d.en}</p>
-          <p className="text-sm text-[#9C98B3]">{pct(d.pages, total)}% of all advertisers</p>
-        </div>
-        <div className="text-right">
-          <p className="font-display text-3xl font-extrabold tabular-nums grad-text">{num(d.pages)}</p>
-          <p className="text-xs text-[#9C98B3]">{d.new7 ? `+${num(d.new7)} this week` : 'businesses'}</p>
-        </div>
-      </div>
-      <p className="mt-6 text-xs font-semibold uppercase tracking-[0.12em] text-[#9C98B3]">Top categories</p>
-      <ul className="mt-2 space-y-2">
-        {(d.top || []).map(([c, n]) => (
-          <li key={c} className="flex items-center justify-between rounded-xl bg-[#F7F7FB] px-3.5 py-2.5 text-sm">
-            <span className="font-medium">{c}</span>
-            <span className="tabular-nums text-[#6E6A88]">{num(n)}</span>
+    <div className="rounded-[26px] bg-white p-6 shadow-card ring-1 ring-ink-200/70">
+      <p className="font-display text-lg font-bold">{title}</p>
+      <ul className="mt-5 space-y-3.5">
+        {rows.map(([label, n, color]) => (
+          <li key={label}>
+            <div className="flex justify-between gap-2 text-sm"><span className="truncate font-medium">{label}</span><span className="shrink-0 tabular-nums text-ink-500">{num(n)} · {pct(n, total)}%</span></div>
+            <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-ink-100"><div className="h-full rounded-full" style={{ width: `${Math.max(4, (n / max) * 100)}%`, background: color || 'linear-gradient(90deg, #5A90FF, #1A56F0)' }} /></div>
           </li>
         ))}
-        {!d.top?.length && <li className="text-sm text-[#9C98B3]">No advertisers yet</li>}
+        {!rows.length && <li className="text-sm text-ink-400">Loading…</li>}
       </ul>
-      <button onClick={onOpenMap} className="btn-primary mt-6 w-full">
-        See every advertiser in {d.en} <ArrowRight className="h-4 w-4" />
-      </button>
+    </div>
+  );
+}
+
+/** A made-up example of the Advertiser Card (the real one is a picture made for each business). */
+function SampleCard() {
+  return (
+    <div className="relative mx-auto w-full max-w-[520px]">
+      <div className="absolute -inset-4 -z-10 rotate-3 rounded-[40px] bg-gradient-to-br from-brand-200 to-brand-400 opacity-60 blur-xl" />
+      <div className="overflow-hidden rounded-[32px] p-6 text-white shadow-glow-lg" style={{ background: 'linear-gradient(135deg, #0E36C9, #1A56F0 55%, #4F8BFF)' }}>
+        <div className="flex items-center gap-2 text-sm font-bold"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white text-brand-600"><MapPin className="h-4 w-4" /></span> BD Live Ad Map</div>
+        <div className="mt-5 rounded-[24px] bg-white p-6 text-ink-900">
+          <p className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-3 py-1 text-[11px] font-bold tracking-wider text-brand-700"><span className="h-1.5 w-1.5 rounded-full bg-brand-600" /> FEATURED ON BD LIVE AD MAP</p>
+          <p className="mt-4 font-display text-3xl font-extrabold tracking-tight">Your Business Name</p>
+          <p className="mt-1 text-ink-500">Clothing (Brand) · Mirpur, Dhaka</p>
+          <div className="mt-5 grid grid-cols-3 gap-2">
+            {[['18', 'ads running'], ['Mar 2026', 'advertising since'], ['#3', 'in Dhaka']].map(([b, s]) => (
+              <div key={s} className="rounded-2xl bg-ink-50 p-3 ring-1 ring-ink-200">
+                <p className="font-display text-xl font-extrabold text-brand-600">{b}</p>
+                <p className="text-[11px] text-ink-500">{s}</p>
+              </div>
+            ))}
+          </div>
+          <p className="mt-4 inline-flex rounded-full bg-gradient-to-r from-brand-600 to-brand-400 px-4 py-2 text-sm font-bold text-white">Top 4% advertiser in Bangladesh</p>
+        </div>
+        <div className="mt-4 flex items-center justify-between text-xs text-white/80"><span>map.specter.monster</span><span className="flex items-center gap-1"><Bell className="h-3.5 w-3.5" /> Share on Facebook · Instagram · WhatsApp</span></div>
+      </div>
+    </div>
+  );
+}
+
+function Countries() {
+  const [open, setOpen] = useState(null);
+  const [email, setEmail] = useState('');
+  const [done, setDone] = useState({});
+  const [err, setErr] = useState('');
+  const send = async (e) => {
+    e.preventDefault();
+    setErr('');
+    try {
+      await api('/map/waitlist', { method: 'POST', body: { email, country: open } });
+      setDone((d) => ({ ...d, [open]: true }));
+      setOpen(null);
+    } catch (x) {
+      setErr(x.message);
+    }
+  };
+  return (
+    <div className="mt-10">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        {COUNTRIES.map(([code, name, live]) => (
+          <button
+            key={code}
+            disabled={live || done[name]}
+            onClick={() => setOpen(name)}
+            className={cn('flex items-center gap-3 rounded-2xl p-3.5 text-left transition', live ? 'bg-gradient-to-r from-brand-600 to-brand-500 text-white shadow-glow' : 'bg-white shadow-card ring-1 ring-ink-200/70 hover:ring-brand-300', open === name && 'ring-2 ring-brand-500')}
+          >
+            <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xs font-extrabold', live ? 'bg-white/20' : 'bg-ink-100 text-ink-600')}>{code}</span>
+            <span className="min-w-0">
+              <span className="block truncate text-sm font-semibold">{name}</span>
+              <span className={cn('block text-xs', live ? 'text-white/80' : 'text-ink-400')}>{live ? 'Live now' : done[name] ? 'You’re on the list ✓' : 'Coming soon · notify me'}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+      {open && (
+        <form onSubmit={send} className="mx-auto mt-6 flex max-w-lg animate-fade-up items-center gap-2 rounded-full bg-white p-1.5 pl-5 shadow-card ring-1 ring-ink-200">
+          <Mail className="h-4 w-4 shrink-0 text-ink-400" />
+          <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder={`Email me when ${open} goes live`} aria-label="Your email" className="min-w-0 flex-1 bg-transparent py-2 text-[15px] focus:outline-none" />
+          <button className="btn-primary shrink-0 !px-5 !py-3 text-sm">Notify me</button>
+        </form>
+      )}
+      {err && <p className="mt-3 text-center text-sm text-rose-600">{err}</p>}
     </div>
   );
 }

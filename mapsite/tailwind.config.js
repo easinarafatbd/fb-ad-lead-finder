@@ -1,33 +1,36 @@
 /** @type {import('tailwindcss').Config} */
-// The same brand as the app (dashboard/tailwind.config.js): violet + faint-violet neutrals, on a night-sky base.
+// The map site's own look: a clean SaaS blue on a cool off-white, deep navy ink for text.
 export default {
   content: ['./index.html', './src/**/*.{js,jsx}'],
   theme: {
     extend: {
       colors: {
-        brand: { 50: '#F4F2FF', 100: '#EBE7FF', 200: '#D9D1FF', 300: '#BFB1FF', 400: '#9F89FF', 500: '#7F63FB', 600: '#6A47F0', 700: '#5935D6', 800: '#4A2DAD', 900: '#3D2988', 950: '#251854' },
+        brand: { 50: '#EEF4FF', 100: '#DCE8FF', 200: '#BBD3FF', 300: '#8DB5FF', 400: '#5A90FF', 500: '#3170FF', 600: '#1A56F0', 700: '#1443C7', 800: '#16399E', 900: '#18347D', 950: '#111F4A' },
+        ink: { 50: '#F5F7FB', 100: '#EDF1F7', 200: '#E2E8F0', 300: '#CBD5E1', 400: '#94A3B8', 500: '#64748B', 600: '#475569', 700: '#334155', 800: '#1E293B', 900: '#0F172A' },
         night: { 950: '#07060F', 900: '#0B0A18', 800: '#120F26', 700: '#1A1636', 600: '#251F4A' },
       },
       fontFamily: {
-        sans: ['Inter', '"Hind Siliguri"', 'system-ui', 'sans-serif'],
-        bn: ['"Hind Siliguri"', 'Inter', 'system-ui', 'sans-serif'],
-        display: ['"Plus Jakarta Sans"', '"Hind Siliguri"', 'Inter', 'system-ui', 'sans-serif'],
+        sans: ['Inter', 'system-ui', 'sans-serif'],
+        display: ['"Plus Jakarta Sans"', 'Inter', 'system-ui', 'sans-serif'],
       },
       keyframes: {
         'fade-up': { '0%': { opacity: '0', transform: 'translateY(18px)' }, '100%': { opacity: '1', transform: 'none' } },
         marquee: { '0%': { transform: 'translateX(0)' }, '100%': { transform: 'translateX(-50%)' } },
-        ping2: { '0%': { transform: 'scale(1)', opacity: '0.8' }, '100%': { transform: 'scale(2.6)', opacity: '0' } },
-        float: { '0%,100%': { transform: 'translateY(0)' }, '50%': { transform: 'translateY(-8px)' } },
+        float: { '0%,100%': { transform: 'translateY(0) rotate(var(--r, 0deg))' }, '50%': { transform: 'translateY(-12px) rotate(var(--r, 0deg))' } },
+        knob: { '0%,100%': { transform: 'translateX(0)' }, '50%': { transform: 'translateX(var(--k, 0.7em))' } },
       },
       animation: {
         'fade-up': 'fade-up 0.8s cubic-bezier(0.22, 1, 0.36, 1) both',
-        marquee: 'marquee 60s linear infinite',
-        ping2: 'ping2 1.8s cubic-bezier(0, 0, 0.2, 1) infinite',
-        float: 'float 6s ease-in-out infinite',
+        marquee: 'marquee 50s linear infinite',
+        float: 'float 7s ease-in-out infinite',
+        knob: 'knob 3.2s ease-in-out infinite',
       },
       boxShadow: {
-        glow: '0 1px 0 rgba(255,255,255,0.25) inset, 0 10px 30px -8px rgba(106,71,240,0.7)',
-        'glow-lg': '0 1px 0 rgba(255,255,255,0.25) inset, 0 20px 50px -12px rgba(106,71,240,0.8)',
+        glow: '0 1px 0 rgba(255,255,255,0.3) inset, 0 12px 30px -10px rgba(26,86,240,0.65)',
+        'glow-lg': '0 1px 0 rgba(255,255,255,0.3) inset, 0 22px 50px -14px rgba(26,86,240,0.7)',
+        card: '0 1px 2px rgba(15,23,42,0.04), 0 12px 32px -16px rgba(15,23,42,0.18)',
+        float: '0 2px 6px rgba(15,23,42,0.05), 0 24px 48px -18px rgba(26,86,240,0.35)',
+        tile: '0 14px 30px -10px rgba(26,86,240,0.6), inset 0 2px 0 rgba(255,255,255,0.35), inset 0 -6px 12px rgba(10,40,140,0.35)',
       },
     },
   },

@@ -466,6 +466,19 @@ try {
     const biz = await req('GET', `/api/map/business/${at}`, { cookie: b.cookie });
     ok(biz.status === 200 && biz.json.phone === '+880 17•• ••• •••' && !JSON.stringify(biz.json).includes('00000001'), 'business card: the phone comes masked');
     ok((await req('POST', '/api/map/remove', { body: { pageUrl: 'nope', email: 'x' } })).status === 400, 'remove request checks its fields');
+    // "Is your business on the map?": search, its own page, its shareable card (anyone; public facts only)
+    const found = await req('GET', '/api/map/search?q=e2e banani');
+    const hit = found.json.results?.find((r) => r.name === 'E2E Banani Shop');
+    ok(found.status === 200 && hit && hit.slug, 'business search finds the shop by name');
+    ok((await req('GET', '/api/map/search?q=e2')).json.results.length === 0, 'search needs 3+ letters');
+    const prof = await req('GET', `/api/map/b/${hit?.slug}`);
+    ok(prof.status === 200 && prof.json.rankDistrict >= 1 && prof.json.adLibrary.includes(id(1)) && !JSON.stringify(prof.json).includes('8801700000001'), 'business page: rank and Ad Library link, no phone');
+    const png = await fetch(`${BASE}/api/map/card/${hit?.slug}.png?size=square`);
+    const bytes = Buffer.from(await png.arrayBuffer());
+    ok(png.status === 200 && png.headers.get('content-type') === 'image/png' && bytes.slice(1, 4).toString() === 'PNG', 'Advertiser Card is a PNG');
+    ok((await req('GET', '/api/map/b/no-such-business-zzzz')).status === 404, 'unknown business → 404');
+    ok((await req('POST', '/api/map/waitlist', { body: { email: `e2e-${tag}@test.local`, country: 'India' } })).status === 200, 'country waitlist accepts an email');
+    await col('mapwaitlist').deleteMany({ email: `e2e-${tag}@test.local` });
     await col('leads').deleteMany({ pageId: { $in: [id(1), id(2), id(3)] } });
   }
 

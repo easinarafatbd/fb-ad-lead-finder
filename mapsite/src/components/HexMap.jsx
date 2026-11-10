@@ -78,9 +78,9 @@ const ICONS = [
   '<path d="M3 10h18M5 10v10h14V10M7 6h10l2 4H5l2-4z" />',
   '<path d="M4 8h16v12H4zM9 8V5h6v3" />',
 ];
-const TONES = ['#7F63FB', '#38BDF8', '#F59E0B', '#EC4899', '#10B981'];
+const TONES = ['#1A56F0', '#38BDF8', '#F59E0B', '#EC4899', '#10B981'];
 
-export default function HexMap({ teaser, wide }) {
+export default function HexMap({ teaser, wide, zoom, cards }) {
   const box = useRef(null);
 
   useEffect(() => {
@@ -107,7 +107,7 @@ export default function HexMap({ teaser, wide }) {
         container: box.current,
         style: { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': 'rgba(0,0,0,0)' } }] },
         center: [90.25, 23.75],
-        zoom: wide ? 6.6 : 5.9,
+        zoom: zoom ?? (wide ? 6.6 : 5.9),
         pitch: wide ? 42 : 30,
         bearing: -6,
         interactive: false,
@@ -122,7 +122,7 @@ export default function HexMap({ teaser, wide }) {
           type: 'fill-extrusion',
           source: 'hex',
           paint: {
-            'fill-extrusion-color': ['case', ['==', ['get', 'n'], 0], '#FFFFFF', ['interpolate', ['linear'], ['get', 't'], 0, '#E6E0FF', 0.3, '#B9A9FF', 0.5, '#8E72FA', 0.68, '#6A47F0', 0.82, '#B23BD9', 0.93, '#E0336E', 1, '#C2152F']],
+            'fill-extrusion-color': ['case', ['==', ['get', 'n'], 0], '#FFFFFF', ['interpolate', ['linear'], ['get', 't'], 0, '#DCE8FF', 0.3, '#A9C6FF', 0.5, '#6E9BFF', 0.68, '#3170FF', 0.82, '#1A56F0', 0.93, '#7C3AED', 1, '#F43F5E']],
             'fill-extrusion-height': 0,
             'fill-extrusion-height-transition': { duration: 1600, delay: 200 },
             'fill-extrusion-base': 0,
@@ -137,7 +137,7 @@ export default function HexMap({ teaser, wide }) {
         const top = [];
         for (const d of teaser.districts.map((x, i) => ({ ...x, i })).filter((x) => x.pages).sort((a, b) => b.pages - a.pages)) {
           if (top.every((o) => Math.hypot(o.lng - d.lng, o.lat - d.lat) > 1.05)) top.push(d);
-          if (top.length === (wide ? 5 : 3)) break;
+          if (top.length === (cards ?? (wide ? 5 : 3))) break;
         }
         top.forEach((d, k) => {
           const el = document.createElement('div');
@@ -173,7 +173,7 @@ export default function HexMap({ teaser, wide }) {
       markers.forEach((m) => m.remove());
       map?.remove();
     };
-  }, [teaser, wide]);
+  }, [teaser, wide, zoom, cards]);
 
   return <div ref={box} className="absolute inset-0" aria-label="Map of Bangladesh: where businesses run Facebook ads" role="img" />;
 }

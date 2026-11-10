@@ -11,6 +11,7 @@ import express from 'express';
 import { col, httpError, log } from '../db.js';
 import { AREAS, DISTRICTS, DIVISIONS } from './locate.js';
 import { fillGeo, jitter } from './marketMap.js';
+import { SIZES, cardPng } from './card.js';
 
 const DAY = 86400e3;
 const EPOCH = Date.UTC(2025, 0, 1);
@@ -44,6 +45,38 @@ export function maskSite(u) {
     return '';
   }
 }
+// opportunity signals — what a business may need (bits on top of the contact bits 1–16)
+export const SIG = {
+  noWebsite: 32, messenger: 64, whatsappOrders: 128, wordpress: 256, shopify: 512, video: 1024, imageOnly: 2048, discount: 4096, cod: 8192, longRunning: 16384, newThisWeek: 32768,
+};
+function signalsOf(p, now) {
+  const via = p.orderVia || [];
+  const fmt = p.adFormats || [];
+  const offers = p.ins?.offers || [];
+  const first = /^\d{4}-\d{2}-\d{2}/.test(p.firstAdDate || '') ? Date.parse(p.firstAdDate) : NaN;
+  let f = 0;
+  if (p.siteType === 'Facebook only' || p.siteType === 'WhatsApp only') f += SIG.noWebsite;
+  if (via.includes('Messenger')) f += SIG.messenger;
+  if (via.includes('WhatsApp')) f += SIG.whatsappOrders;
+  if (/woocommerce|wordpress/i.test(p.sitePlatform || '')) f += SIG.wordpress;
+  if (/shopify/i.test(p.sitePlatform || '')) f += SIG.shopify;
+  if (fmt.includes('Video')) f += SIG.video;
+  else if (fmt.length) f += SIG.imageOnly;
+  if (offers.includes('Discount') || offers.includes('Buy 1 get 1')) f += SIG.discount;
+  if (offers.includes('Cash on delivery')) f += SIG.cod;
+  if (Number.isFinite(first) && now - first > 180 * DAY) f += SIG.longRunning;
+  if (p.createdAt && now - new Date(p.createdAt).getTime() < 7 * DAY) f += SIG.newThisWeek;
+  return f;
+}
+/** "Rupkotha Fashion House" + its id → "rupkotha-fashion-house-k3x9p" (stable, unique, URL-safe) */
+export function slugOf(name, pageId) {
+  let h = 2166136261;
+  for (const ch of String(pageId)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  const tag = (h >>> 0).toString(36).slice(0, 5);
+  const base = String(name || '').normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
+  return `${base || 'business'}-${tag}`;
+}
+
 const short = (s, n) => {
   const t = String(s || '').replace(/\s+/g, ' ').trim();
   return t.length > n ? `${t.slice(0, n - 1)}…` : t;
@@ -57,7 +90,7 @@ async function build() {
   const pages = await col('pages')
     .find(
       { 'geo.dist': { $exists: true }, mapHidden: { $ne: true }, pageName: { $nin: [null, ''] } },
-      { projection: { pageId: 1, pageName: 1, geo: 1, category: 1, adCategory: 1, adCount: 1, createdAt: 1, lastSeenAt: 1, firstAdDate: 1, phones: 1, whatsapp: 1, emails: 1, website: 1 } },
+      { projection: { pageId: 1, pageName: 1, geo: 1, category: 1, adCategory: 1, adCount: 1, createdAt: 1, lastSeenAt: 1, firstAdDate: 1, phones: 1, whatsapp: 1, emails: 1, website: 1, siteType: 1, sitePlatform: 1, orderVia: 1, adFormats: 1, 'ins.offers': 1 } },
     )
     .toArray();
   const now = Date.now();
@@ -84,6 +117,14 @@ async function build() {
   const weekNow = Math.floor(now / (7 * DAY));
   const weeks = new Array(WEEKS).fill(0);
   const distNew = new Array(DISTRICTS.length).fill(0);
+  // counts for the opportunity cards and the market charts
+  const sigCount = Object.fromEntries(Object.keys(SIG).map((k) => [k, 0]));
+  const tally = { offers: new Map(), formats: new Map(), orderVia: new Map() };
+  const bump = (m, k) => m.set(k, (m.get(k) || 0) + 1);
+  // ranks: pages come biggest advertisers first, so counting in order gives each one's rank
+  const biz = { slug: [], rd: [], rcd: [] };
+  const seenDist = new Array(DISTRICTS.length).fill(0);
+  const seenCatDist = new Map();
   for (const p of pages) {
     const g = p.geo;
     const [dx, dy] = jitter(p.pageId, g.prec === 'area' ? (AREAS[g.area]?.hood ? 0.009 : 0.03) : 0.07);
@@ -102,7 +143,17 @@ async function build() {
     cols.ads.push(Math.max(1, Number(p.adCount) || 1));
     cols.since.push(Number.isFinite(first) ? Math.max(0, Math.floor((first - EPOCH) / DAY)) : -1);
     // 1 phone, 2 WhatsApp, 4 email, 8 website, 16 ads running now — only "has one", never the value
-    cols.flags.push((p.phones?.length ? 1 : 0) + (p.whatsapp?.length ? 2 : 0) + (p.emails?.length ? 4 : 0) + (p.website ? 8 : 0) + (isActive ? 16 : 0));
+    const sig = signalsOf(p, now);
+    cols.flags.push((p.phones?.length ? 1 : 0) + (p.whatsapp?.length ? 2 : 0) + (p.emails?.length ? 4 : 0) + (p.website ? 8 : 0) + (isActive ? 16 : 0) + sig);
+    for (const [k, bit] of Object.entries(SIG)) if (sig & bit) sigCount[k]++;
+    for (const o of p.ins?.offers || []) bump(tally.offers, o);
+    for (const f of p.adFormats || []) bump(tally.formats, f);
+    for (const v of p.orderVia || []) bump(tally.orderVia, v);
+    biz.slug.push(slugOf(p.pageName, p.pageId));
+    biz.rd.push(++seenDist[g.dist]);
+    const cd = `${g.dist}:${c}`;
+    seenCatDist.set(cd, (seenCatDist.get(cd) || 0) + 1);
+    biz.rcd.push(seenCatDist.get(cd));
     distPages[g.dist]++;
     distAds[g.dist] += Math.max(1, Number(p.adCount) || 1);
     catPages[c]++;
@@ -144,7 +195,11 @@ async function build() {
     categories: categories.map((name, i) => ({ name, pages: catPages[i] })),
     grid: [...grid.entries()].map(([k, n]) => [...k.split(',').map(Number), n]),
     feed,
+    signals: sigCount,
+    market: Object.fromEntries(Object.entries(tally).map(([k, m]) => [k, [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8)])),
   };
+  biz.distTotal = distPages;
+  biz.catDistTotal = Object.fromEntries(seenCatDist);
   const data = {
     builtAt: teaser.builtAt,
     epoch: EPOCH,
@@ -153,7 +208,7 @@ async function build() {
     areas: AREAS.map((a) => a.en),
     points: cols,
   };
-  const doc = { teaser: JSON.stringify(teaser), data: JSON.stringify(data), ids: JSON.stringify(ids), at: new Date() };
+  const doc = { teaser: JSON.stringify(teaser), data: JSON.stringify(data), ids: JSON.stringify(ids), biz: JSON.stringify(biz), at: new Date() };
   await col('mapcache').updateOne({ _id: 'public' }, { $set: doc }, { upsert: true });
   log('info', `Public map: ${pages.length} businesses in the snapshot (${Date.now() - t0} ms)`).catch(() => {});
   return doc;
@@ -177,7 +232,12 @@ async function snapshot() {
   const at = (await col('mapcache').findOne({ _id: 'public' }, { projection: { at: 1 } }))?.at?.getTime();
   if (!mem || mem.at !== at) {
     const d = await col('mapcache').findOne({ _id: 'public' });
-    mem = { at: d.at.getTime(), teaser: d.teaser, data: d.data, ids: JSON.parse(d.ids) };
+    const b = d.biz ? JSON.parse(d.biz) : { slug: [], rd: [], rcd: [], distTotal: [], catDistTotal: {} };
+    const data = JSON.parse(d.data);
+    mem = {
+      at: d.at.getTime(), teaser: d.teaser, data: d.data, ids: JSON.parse(d.ids), biz: b, points: data.points, categories: data.categories,
+      bySlug: new Map(b.slug.map((x, i) => [x, i])), lower: data.points.name.map((n) => n.toLowerCase()),
+    };
   }
   return mem;
 }
@@ -215,6 +275,85 @@ publicMapRoutes.post('/map/remove', ah(async (req) => {
   return { ok: true };
 }));
 
+/** One business, as anyone may see it (only what its own public ads show; no contacts). */
+export async function profileBySlug(slug) {
+  const s = await snapshot();
+  const i = s.bySlug.get(String(slug));
+  if (i == null) return null;
+  const p = s.points;
+  const dist = p.dist[i];
+  const cat = p.cat[i];
+  const n = p.name.length;
+  return {
+    i,
+    slug: s.biz.slug[i],
+    pageId: s.ids[i],
+    name: p.name[i],
+    category: s.categories[cat],
+    place: (p.area[i] >= 0 ? `${AREAS[p.area[i]].en}, ` : '') + DISTRICTS[dist].en,
+    district: DISTRICTS[dist].en,
+    lng: p.lng[i],
+    lat: p.lat[i],
+    ads: p.ads[i],
+    since: p.since[i] >= 0 ? new Date(EPOCH + p.since[i] * DAY).toISOString().slice(0, 7) : '',
+    active: !!(p.flags[i] & 16),
+    rankDistrict: s.biz.rd[i],
+    districtTotal: s.biz.distTotal[dist],
+    rankCategoryDistrict: s.biz.rcd[i],
+    categoryDistrictTotal: s.biz.catDistTotal[`${dist}:${cat}`] || 0,
+    topPercent: Math.max(1, Math.ceil(((i + 1) / n) * 100)),
+    adLibrary: `https://www.facebook.com/ads/library/?active_status=all&ad_type=all&country=BD&view_all_page_id=${encodeURIComponent(s.ids[i])}`,
+  };
+}
+
+publicMapRoutes.get('/map/search', ah(async (req) => {
+  limit(`search:${req.ip}`, 120, 10 * 60e3);
+  const q = String(req.query.q || '').toLowerCase().trim().slice(0, 60);
+  if (q.length < 3) return { results: [] };
+  const s = await snapshot();
+  const starts = [];
+  const has = [];
+  for (let i = 0; i < s.lower.length && starts.length < 5; i++) {
+    const n = s.lower[i];
+    if (n.startsWith(q)) starts.push(i);
+    else if (has.length < 5 && n.includes(q)) has.push(i);
+  }
+  const p = s.points;
+  return {
+    results: [...starts, ...has].slice(0, 5).map((i) => ({
+      slug: s.biz.slug[i], name: p.name[i], category: s.categories[p.cat[i]], place: (p.area[i] >= 0 ? `${AREAS[p.area[i]].en}, ` : '') + DISTRICTS[p.dist[i]].en, ads: p.ads[i],
+    })),
+  };
+}));
+publicMapRoutes.get('/map/b/:slug', ah(async (req, res) => {
+  limit(`profile:${req.ip}`, 300, 10 * 60e3);
+  const prof = await profileBySlug(req.params.slug);
+  if (!prof) return res.status(404).json({ error: 'This business is not on the map' });
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  const { i, ...out } = prof;
+  return out;
+}));
+// the shareable card as a picture: link previews and downloads (only public facts, never a contact)
+publicMapRoutes.get('/map/card/:slug.png', ah(async (req, res) => {
+  limit(`card:${req.ip}`, 200, 10 * 60e3);
+  const size = SIZES[req.query.size] ? req.query.size : 'og';
+  const prof = await profileBySlug(req.params.slug);
+  if (!prof) return res.status(404).json({ error: 'This business is not on the map' });
+  const png = cardPng(prof, size, (await snapshot()).at);
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  if (req.query.download) res.setHeader('Content-Disposition', `attachment; filename="${prof.slug}-${size}.png"`);
+  res.type('image/png').send(png);
+}));
+publicMapRoutes.post('/map/waitlist', ah(async (req) => {
+  limit(`waitlist:${req.ip}`, 10, 60 * 60e3);
+  const email = short(req.body?.email, 200).toLowerCase();
+  const country = short(req.body?.country, 40);
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw httpError(400, 'Enter a valid email');
+  if (!country) throw httpError(400, 'Choose a country');
+  await col('mapwaitlist').updateOne({ email, country }, { $setOnInsert: { email, country, at: new Date() } }, { upsert: true });
+  return { ok: true };
+}));
+
 /** Signed in (and email confirmed): mounted after requireVerified. */
 export const userMapRoutes = express.Router();
 userMapRoutes.get('/map/data', ah(async (req, res) => {
@@ -228,7 +367,7 @@ userMapRoutes.get('/map/business/:i', ah(async (req) => {
   if (!pageId) throw httpError(404, 'Not found');
   const p = await col('pages').findOne(
     { pageId, mapHidden: { $ne: true } },
-    { projection: { pageName: 1, category: 1, adCount: 1, firstAdDate: 1, lastSeenAt: 1, followers: 1, geo: 1, ins: 1, phones: 1, whatsapp: 1, emails: 1, website: 1, orderVia: 1, adFormats: 1 } },
+    { projection: { pageName: 1, category: 1, adCount: 1, firstAdDate: 1, lastSeenAt: 1, followers: 1, geo: 1, ins: 1, phones: 1, whatsapp: 1, emails: 1, website: 1, orderVia: 1, adFormats: 1, siteType: 1, sitePlatform: 1 } },
   );
   if (!p) throw httpError(404, 'Not found');
   return {
@@ -241,6 +380,14 @@ userMapRoutes.get('/map/business/:i', ah(async (req) => {
     active: !!p.lastSeenAt && Date.now() - new Date(p.lastSeenAt).getTime() < 14 * DAY,
     followers: p.followers || '',
     hook: short(p.ins?.bestHook, 110),
+    offers: (p.ins?.offers || []).slice(0, 5),
+    priceMin: p.ins?.priceMin || null,
+    priceMax: p.ins?.priceMax || null,
+    siteType: p.siteType || '',
+    platform: p.sitePlatform || '',
+    lastSeen: p.lastSeenAt || null,
+    slug: s.biz.slug[Number(req.params.i)],
+    adLibrary: `https://www.facebook.com/ads/library/?active_status=all&ad_type=all&country=BD&view_all_page_id=${encodeURIComponent(pageId)}`,
     orderVia: (p.orderVia || []).slice(0, 4),
     formats: (p.adFormats || []).slice(0, 3),
     // masked here — the real values stay on the server

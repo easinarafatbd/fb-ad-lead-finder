@@ -1,6 +1,8 @@
-// Two screens: the landing page (anyone) and the full map (signed in, email confirmed).
+// Three screens: the landing page (anyone), a business's own page /b/<slug> (anyone — the shareable card), and the
+// full map (signed in, email confirmed).
 import { lazy, Suspense, useEffect, useState } from 'react';
 import Landing from './pages/Landing';
+import BusinessPage from './pages/BusinessPage';
 import AuthModal from './components/AuthModal';
 import { api } from './lib/util';
 
@@ -9,6 +11,7 @@ const MapApp = lazy(() => import('./pages/MapApp'));
 export default function App() {
   const [me, setMe] = useState(undefined); // undefined = still checking
   const [auth, setAuth] = useState(null); // 'signup' | 'login' | 'verify' | null
+  const [prefill, setPrefill] = useState('');
   const [path, setPath] = useState(window.location.pathname);
 
   useEffect(() => {
@@ -26,9 +29,12 @@ export default function App() {
     window.scrollTo(0, 0);
   };
   const ready = me && me.user?.emailVerified;
-  // "Open the map": straight in when signed in, else sign up first
-  const openMap = () => (ready ? go('/map') : setAuth(me && !me.user?.emailVerified ? 'verify' : 'signup'));
-
+  // "Open the map": straight in when signed in, else sign up first (with the email typed on the page, if any)
+  const openMap = (email) => {
+    if (ready) return go('/map');
+    if (typeof email === 'string') setPrefill(email);
+    setAuth(me && !me.user?.emailVerified ? 'verify' : 'signup');
+  };
   const onAuthed = (m) => {
     setMe(m);
     if (m.user?.emailVerified) {
@@ -36,23 +42,30 @@ export default function App() {
       go('/map');
     } else setAuth('verify');
   };
-
   const logout = async () => {
     await api('/auth/logout', { method: 'POST' }).catch(() => {});
     setMe(null);
     go('/');
   };
 
+  const biz = path.match(/^\/b\/([a-z0-9-]{3,80})$/);
+  let screen;
+  if (path.startsWith('/map') && ready) {
+    screen = (
+      <Suspense fallback={<div className="grid h-screen place-items-center bg-ink-50 text-brand-700">Loading the map…</div>}>
+        <MapApp me={me} onHome={() => go('/')} onLogout={logout} go={go} />
+      </Suspense>
+    );
+  } else if (biz) {
+    screen = <BusinessPage slug={biz[1]} me={me} go={go} onOpenMap={openMap} onLogin={() => setAuth('login')} />;
+  } else {
+    screen = <Landing me={me} go={go} onOpenMap={openMap} onLogin={() => setAuth('login')} onLogout={logout} />;
+  }
+
   return (
     <>
-      {path.startsWith('/map') && ready ? (
-        <Suspense fallback={<div className="grid h-screen place-items-center bg-[#F7F6FF] text-brand-700">Loading the map…</div>}>
-          <MapApp me={me} onHome={() => go('/')} onLogout={logout} />
-        </Suspense>
-      ) : (
-        <Landing me={me} onOpenMap={openMap} onLogin={() => setAuth('login')} onLogout={logout} />
-      )}
-      {auth && <AuthModal mode={auth} setMode={setAuth} me={me} onAuthed={onAuthed} onClose={() => setAuth(null)} />}
+      {screen}
+      {auth && <AuthModal mode={auth} setMode={setAuth} me={me} prefill={prefill} onAuthed={onAuthed} onClose={() => setAuth(null)} />}
     </>
   );
 }

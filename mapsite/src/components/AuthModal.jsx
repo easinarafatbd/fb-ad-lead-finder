@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Loader2, Lock, Mail, MapPinned, Phone, User, X } from 'lucide-react';
 import { api, cn } from '../lib/util';
 
-export default function AuthModal({ mode, setMode, me, onAuthed, onClose }) {
-  const [f, setF] = useState({ firstName: '', lastName: '', phone: '', email: '', password: '' });
+export default function AuthModal({ mode, setMode, me, prefill = '', onAuthed, onClose }) {
+  const [f, setF] = useState({ firstName: '', lastName: '', phone: '', email: prefill, password: '' });
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');

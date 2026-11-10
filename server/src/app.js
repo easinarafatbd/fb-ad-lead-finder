@@ -3,7 +3,7 @@
 //   /api/auth/*    login / logout / me
 //   /api/admin/*   admins only
 //   /api/*         logged-in users, limited to their own workspace
-import { publicMapRoutes, userMapRoutes } from './geo/publicMap.js';
+import { profileBySlug, publicMapRoutes, userMapRoutes } from './geo/publicMap.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -217,6 +217,33 @@ export function createApp() {
     setHeaders: (res, p) => {
       if (/[\\/]assets[\\/]/.test(p)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     },
+  });
+  // a business's own page: the page's HTML gets that business's link preview (Facebook / WhatsApp read these tags)
+  const htmlEsc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  app.get(/^\/b\/([a-z0-9-]{3,80})$/, (req, res, next) => {
+    if (!isMapHost(req)) return next();
+    dbReady(req, res, async () => {
+      try {
+        const p = await profileBySlug(req.params[0]);
+        const html = fs.readFileSync(path.join(mapDist, 'index.html'), 'utf8');
+        if (!p) return res.status(404).type('html').send(html);
+        const base = `https://${req.get('host')}`;
+        const title = `${p.name} is on BD Live Ad Map`;
+        const desc = `${p.category} in ${p.place} · ${p.ads} ads · #${p.rankDistrict} advertiser in ${p.district}. See every business advertising on Facebook in Bangladesh.`;
+        const tags = [
+          ['og:title', title], ['og:description', desc], ['og:image', `${base}/api/map/card/${p.slug}.png?size=og`], ['og:image:width', '1200'], ['og:image:height', '630'],
+          ['og:url', `${base}/b/${p.slug}`], ['og:type', 'website'],
+        ].map(([k, v]) => `<meta property="${k}" content="${htmlEsc(v)}" />`).join('');
+        const out = html
+          .replace(/<title>[^<]*<\/title>/, `<title>${htmlEsc(title)}</title>`)
+          .replace(/<meta property="og:[^>]*>/g, '')
+          .replace('</head>', `${tags}<meta name="twitter:image" content="${base}/api/map/card/${p.slug}.png?size=og" /></head>`);
+        res.setHeader('Cache-Control', 'no-cache');
+        res.type('html').send(out);
+      } catch (e) {
+        next(e);
+      }
+    });
   });
   app.use((req, res, next) => {
     if (!isMapHost(req) || req.path.startsWith('/api')) return next();

@@ -14,6 +14,7 @@
     "test:all": "sh ../scripts/test-engine.sh"
   },
   "dependencies": {
+    "@resvg/resvg-js": "2.6.2",
     "exceljs": "^4.4.0",
     "express": "^4.21.2",
     "libphonenumber-js": "^1.13.15",

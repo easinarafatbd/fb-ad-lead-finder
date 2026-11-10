@@ -4,17 +4,29 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import maplibregl from 'maplibre-gl';
 import {
-  ArrowLeft, ArrowRight, Calendar, ChevronUp, Globe, Layers, Loader2, LocateFixed, Lock, LogOut, Mail, MapPin, Megaphone, MessageCircle, Moon, Phone, Search, Sun, X,
+  ArrowLeft, ArrowRight, BadgeCheck, Calendar, ChevronUp, Clapperboard, ExternalLink, Globe, Layers, Loader2, LocateFixed, Lock, LogOut, Mail, MapPin, Megaphone, MessageCircle, MessagesSquare, Moon, Phone, Search, Share2, Sparkles, Sun, Tag, Wrench, X,
 } from 'lucide-react';
 import { mapStyle } from '../lib/mapStyle';
 import { api, categoryColors, cn, compact, num } from '../lib/util';
 
 const BD = { center: [90.35, 23.7], zoom: 6.4 };
 const APP = 'https://specter.monster';
+// opportunity signals (bits set by the server, geo/publicMap.js SIG) — what a business may need
+const SIGNALS = [
+  [32, 'No website', Globe, 'Pitch a website or online store'],
+  [64, 'Messenger orders', MessagesSquare, 'Pitch a chatbot or auto-replies'],
+  [128, 'WhatsApp orders', MessageCircle, 'Pitch WhatsApp automation'],
+  [2048, 'Image ads only', Clapperboard, 'Pitch video ads and reels'],
+  [256, 'WordPress / Woo', Wrench, 'Pitch speed, plugins and care plans'],
+  [512, 'Shopify', Wrench, 'Pitch Shopify apps and design'],
+  [16384, 'Advertising 6+ months', Calendar, 'A steady ad budget'],
+  [32768, 'New this week', Sparkles, 'Just started advertising'],
+  [4096, 'Runs discounts', Tag, 'Price-led seller'],
+];
 // the list (left) and the business card (right) cover parts of the map: aim the camera at the part still visible
 const pad = (card) => (window.innerWidth >= 640 ? { left: 370, right: card ? 410 : 20, top: 120, bottom: 20 } : { left: 0, right: 0, top: 120, bottom: card ? 300 : 130 });
 
-export default function MapApp({ me, onHome, onLogout }) {
+export default function MapApp({ me, onHome, onLogout, go }) {
   const box = useRef(null);
   const mapRef = useRef(null);
   const [data, setData] = useState(null);
@@ -27,8 +39,11 @@ export default function MapApp({ me, onHome, onLogout }) {
   const [inView, setInView] = useState({ n: 0, top: [] });
   const [sheet, setSheet] = useState(false);
   const [ready, setReady] = useState(false);
-  const catRef = useRef(-1); // the map's own events read the current filter from here
+  const [sig, setSig] = useState(0);
+  const catRef = useRef(-1); // the map's own events read the current filters from here
   catRef.current = cat;
+  const sigRef = useRef(0);
+  sigRef.current = sig;
 
   useEffect(() => {
     api('/map/data').then(setData).catch((e) => setErr(e.message));
@@ -40,10 +55,11 @@ export default function MapApp({ me, onHome, onLogout }) {
     const features = [];
     for (let i = 0; i < p.lng.length; i++) {
       if (cat >= 0 && p.cat[i] !== cat) continue;
+      if (sig && !(p.flags[i] & sig)) continue;
       features.push({ type: 'Feature', id: i, properties: { i, c: p.cat[i], a: p.ads[i], on: p.flags[i] & 16 ? 1 : 0 }, geometry: { type: 'Point', coordinates: [p.lng[i], p.lat[i]] } });
     }
     return { type: 'FeatureCollection', features };
-  }, [data, cat]);
+  }, [data, cat, sig]);
 
   // ---------- the map (made once per theme)
   useEffect(() => {
@@ -194,10 +210,12 @@ export default function MapApp({ me, onHome, onLogout }) {
     const b = map.getBounds();
     const p = data.points;
     const cat = catRef.current;
+    const sig = sigRef.current;
     let n = 0;
     const top = [];
     for (let i = 0; i < p.lng.length; i++) {
       if (cat >= 0 && p.cat[i] !== cat) continue;
+      if (sig && !(p.flags[i] & sig)) continue;
       if (p.lng[i] < b._sw.lng || p.lng[i] > b._ne.lng || p.lat[i] < b._sw.lat || p.lat[i] > b._ne.lat) continue;
       n++;
       // points come biggest advertisers first, so the first 40 in view are the top 40
@@ -207,7 +225,7 @@ export default function MapApp({ me, onHome, onLogout }) {
   }
   useEffect(() => {
     if (mapRef.current && ready) countInView(mapRef.current);
-  }, [cat]);
+  }, [cat, sig]);
 
   // search by name
   const results = useMemo(() => {
@@ -230,6 +248,14 @@ export default function MapApp({ me, onHome, onLogout }) {
     const n = new Array(data.categories.length).fill(0);
     for (const c of data.points.cat) n[c]++;
     return data.categories.map((name, i) => ({ name, i, n: n[i] })).filter((c) => c.name !== 'Other').sort((a, b) => b.n - a.n).slice(0, 16);
+  }, [data]);
+
+  const sigCount = useMemo(() => {
+    if (!data) return {};
+    const out = {};
+    for (const [bit] of SIGNALS) out[bit] = 0;
+    for (const f of data.points.flags) for (const [bit] of SIGNALS) if (f & bit) out[bit]++;
+    return out;
   }, [data]);
 
   const dark = theme === 'night';
@@ -295,6 +321,14 @@ export default function MapApp({ me, onHome, onLogout }) {
             </Chip>
           ))}
         </div>
+        <div className="pointer-events-auto mt-1.5 flex items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
+          <span className={cn('shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider', dark ? 'bg-white/10 text-white/70' : 'bg-brand-50 text-brand-700')}>Opportunities</span>
+          {SIGNALS.map(([bit, label, Icon]) => (
+            <Chip key={bit} on={sig === bit} dark={dark} onClick={() => setSig(sig === bit ? 0 : bit)}>
+              <Icon className="h-3.5 w-3.5" /> {label} <span className="opacity-50">{compact(sigCount[bit] || 0)}</span>
+            </Chip>
+          ))}
+        </div>
       </div>
 
       {/* ---------- left / bottom: the biggest advertisers in view */}
@@ -303,7 +337,7 @@ export default function MapApp({ me, onHome, onLogout }) {
           className={cn(
             'absolute z-10 flex flex-col overflow-hidden shadow-2xl ring-1 backdrop-blur-xl transition-all',
             panel,
-            'inset-x-0 bottom-0 rounded-t-[28px] sm:inset-x-auto sm:bottom-4 sm:left-4 sm:top-[132px] sm:w-[340px] sm:rounded-[28px]',
+            'inset-x-0 bottom-0 rounded-t-[28px] sm:inset-x-auto sm:bottom-4 sm:left-4 sm:top-[178px] sm:w-[340px] sm:rounded-[28px]',
             sheet ? 'max-h-[70svh]' : 'max-h-[118px] sm:max-h-none',
           )}
           aria-label="Businesses in this area"
@@ -338,7 +372,7 @@ export default function MapApp({ me, onHome, onLogout }) {
 
       {/* ---------- right: one business */}
       {sel != null && data && (
-        <BusinessCard i={sel} data={data} card={card} colors={colors} dark={dark} panel={panel} onClose={() => setSel(null)} />
+        <BusinessCard i={sel} data={data} card={card} colors={colors} dark={dark} panel={panel} go={go} onClose={() => setSel(null)} />
       )}
     </div>
   );
@@ -369,7 +403,7 @@ function Chip({ on, dark, onClick, children }) {
   );
 }
 
-function BusinessCard({ i, data, card, colors, dark, panel, onClose }) {
+function BusinessCard({ i, data, card, colors, dark, panel, go, onClose }) {
   const p = data.points;
   const color = colors[p.cat[i]];
   const contacts = card && !card.error
@@ -397,6 +431,29 @@ function BusinessCard({ i, data, card, colors, dark, panel, onClose }) {
         {p.flags[i] & 16 ? <p className="inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Running ads now</p> : null}
         {!card && <div className="space-y-2">{[0, 1, 2].map((k) => <div key={k} className="h-11 animate-pulse rounded-xl bg-white/[0.06]" />)}</div>}
         {card?.error && <p className="text-sm text-rose-300">{card.error}</p>}
+        {/* what this business may need */}
+        {SIGNALS.some(([bit]) => p.flags[i] & bit) && (
+          <div>
+            <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] opacity-50">Opportunity signals</p>
+            <ul className="space-y-1.5">
+              {SIGNALS.filter(([bit]) => p.flags[i] & bit).map(([bit, label, Icon, pitch]) => (
+                <li key={bit} className={cn('flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm', dark ? 'bg-white/[0.05]' : 'bg-brand-50')}>
+                  <Icon className="h-4 w-4 shrink-0 text-brand-600" />
+                  <span className="font-semibold">{label}</span>
+                  <span className="ml-auto truncate text-xs opacity-60">{pitch}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {card && !card.error && (card.offers?.length > 0 || card.orderVia?.length > 0 || card.formats?.length > 0) && (
+          <div className="flex flex-wrap gap-1.5">
+            {[...(card.orderVia || []).map((x) => `Orders via ${x}`), ...(card.formats || []), ...(card.offers || [])].map((x) => (
+              <span key={x} className={cn('rounded-full px-2.5 py-1 text-xs font-semibold', dark ? 'bg-white/10' : 'bg-ink-100 text-ink-700')}>{x}</span>
+            ))}
+            {card.priceMin ? <span className={cn('rounded-full px-2.5 py-1 text-xs font-semibold', dark ? 'bg-white/10' : 'bg-ink-100 text-ink-700')}>Prices ৳{card.priceMin}{card.priceMax && card.priceMax !== card.priceMin ? `–${card.priceMax}` : ''}</span> : null}
+          </div>
+        )}
         {card?.hook && (
           <blockquote className={cn('rounded-2xl border-l-4 px-4 py-3 text-sm italic', dark ? 'border-brand-400 bg-white/[0.04] text-white/80' : 'border-brand-500 bg-brand-50 text-slate-700')}>“{card.hook}”</blockquote>
         )}
@@ -413,6 +470,19 @@ function BusinessCard({ i, data, card, colors, dark, panel, onClose }) {
             </ul>
           </div>
         )}
+        {card && !card.error && (
+          <div className="grid grid-cols-2 gap-2">
+            <a href={card.adLibrary} target="_blank" rel="noreferrer" className={cn('flex items-center justify-center gap-1.5 rounded-2xl px-3 py-2.5 text-xs font-semibold ring-1', dark ? 'ring-white/15 hover:bg-white/10' : 'bg-white ring-ink-200 hover:text-brand-700')}>
+              <BadgeCheck className="h-4 w-4" /> Verify on Meta <ExternalLink className="h-3 w-3 opacity-60" />
+            </a>
+            {card.slug && (
+              <button onClick={() => go(`/b/${card.slug}`)} className={cn('flex items-center justify-center gap-1.5 rounded-2xl px-3 py-2.5 text-xs font-semibold ring-1', dark ? 'ring-white/15 hover:bg-white/10' : 'bg-white ring-ink-200 hover:text-brand-700')}>
+                <Share2 className="h-4 w-4" /> Advertiser Card
+              </button>
+            )}
+          </div>
+        )}
+        {card?.lastSeen && <p className="text-center text-[11px] opacity-50">Last seen advertising {new Date(card.lastSeen).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} · data from Meta's Ad Library</p>}
         {card && !card.error && (
           <a href={`${APP}/login`} target="_blank" rel="noreferrer" className="btn-primary w-full">
             See the real numbers & emails <ArrowRight className="h-4 w-4" />
