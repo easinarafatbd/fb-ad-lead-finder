@@ -57,10 +57,10 @@ export default function AuthModal({ mode, setMode, me, onAuthed, onClose }) {
     });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-night-950/70 p-0 backdrop-blur-sm sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="auth-title" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="relative w-full max-w-md animate-fade-up overflow-hidden rounded-t-[32px] bg-night-800 font-bn ring-1 ring-white/10 sm:rounded-[32px]">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#18162A]/40 p-0 backdrop-blur-sm sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="auth-title" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="relative w-full max-w-md animate-fade-up overflow-hidden rounded-t-[32px] bg-white font-bn ring-1 ring-[#E4E2EF] sm:rounded-[32px]">
         <div aria-hidden="true" className="absolute -right-16 -top-20 h-56 w-56 rounded-full bg-brand-500/25 blur-3xl" />
-        <button onClick={onClose} aria-label="বন্ধ করুন" className="absolute right-4 top-4 z-10 rounded-full p-2 text-white/60 hover:bg-white/10 hover:text-white">
+        <button onClick={onClose} aria-label="বন্ধ করুন" className="absolute right-4 top-4 z-10 rounded-full p-2 text-[#6E6A88] hover:bg-[#F0EFF7] hover:text-[#18162A]">
           <X className="h-5 w-5" />
         </button>
         <div className="relative max-h-[92svh] overflow-y-auto p-6 sm:p-8">
@@ -71,8 +71,8 @@ export default function AuthModal({ mode, setMode, me, onAuthed, onClose }) {
           {mode === 'verify' ? (
             <form onSubmit={verify}>
               <h2 id="auth-title" className="mt-5 text-2xl font-bold">ইমেইল নিশ্চিত করুন</h2>
-              <p className="mt-2 text-white/60">
-                <b className="text-white">{me?.user?.email || f.email}</b>-এ একটা ৬ সংখ্যার কোড পাঠানো হয়েছে। কোডটা নিচে লিখুন।
+              <p className="mt-2 text-[#6E6A88]">
+                <b className="text-[#18162A]">{me?.user?.email || f.email}</b>-এ একটা ৬ সংখ্যার কোড পাঠানো হয়েছে। কোডটা নিচে লিখুন।
               </p>
               <input
                 ref={first}
@@ -88,28 +88,28 @@ export default function AuthModal({ mode, setMode, me, onAuthed, onClose }) {
               <button disabled={busy || code.length < 6} className="btn-primary mt-5 w-full disabled:opacity-50">
                 {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <>ম্যাপ খুলুন <ArrowRight className="h-5 w-5" /></>}
               </button>
-              <button type="button" onClick={resend} disabled={busy} className="mt-3 w-full py-2 text-sm text-white/60 hover:text-white">
+              <button type="button" onClick={resend} disabled={busy} className="mt-3 w-full py-2 text-sm text-[#6E6A88] hover:text-[#18162A]">
                 কোড পাননি? আবার কোড পাঠান
               </button>
             </form>
           ) : mode === 'login' ? (
             <form onSubmit={login}>
               <h2 id="auth-title" className="mt-5 text-2xl font-bold">আবার স্বাগতম</h2>
-              <p className="mt-2 text-white/60">FB Lead Finder-এর একই অ্যাকাউন্ট দিয়ে লগইন করুন।</p>
+              <p className="mt-2 text-[#6E6A88]">FB Lead Finder-এর একই অ্যাকাউন্ট দিয়ে লগইন করুন।</p>
               <div className="mt-6 space-y-3">
                 <Field icon={Mail}><input ref={first} type="email" required autoComplete="email" placeholder="ইমেইল" value={f.email} onChange={set('email')} className="field pl-11" /></Field>
                 <Field icon={Lock}><input type="password" required autoComplete="current-password" placeholder="পাসওয়ার্ড" value={f.password} onChange={set('password')} className="field pl-11" /></Field>
               </div>
               <Err err={err} note={note} />
               <button disabled={busy} className="btn-primary mt-5 w-full disabled:opacity-60">{busy ? <Loader2 className="h-5 w-5 animate-spin" /> : 'লগইন'}</button>
-              <p className="mt-4 text-center text-sm text-white/55">
-                অ্যাকাউন্ট নেই? <button type="button" onClick={() => setMode('signup')} className="font-semibold text-brand-200 hover:text-white">ফ্রি সাইন আপ</button>
+              <p className="mt-4 text-center text-sm text-[#6E6A88]">
+                অ্যাকাউন্ট নেই? <button type="button" onClick={() => setMode('signup')} className="font-semibold text-brand-700 hover:text-[#18162A]">ফ্রি সাইন আপ</button>
               </p>
             </form>
           ) : (
             <form onSubmit={signup}>
               <h2 id="auth-title" className="mt-5 text-2xl font-bold">ফ্রি তে ম্যাপ খুলুন</h2>
-              <p className="mt-2 text-white/60">১ মিনিটের অ্যাকাউন্ট — বাংলাদেশের সব বিজ্ঞাপনদাতার নাম ও এলাকা দেখুন।</p>
+              <p className="mt-2 text-[#6E6A88]">১ মিনিটের অ্যাকাউন্ট — বাংলাদেশের সব বিজ্ঞাপনদাতার নাম ও এলাকা দেখুন।</p>
               <div className="mt-6 space-y-3">
                 <div className="grid grid-cols-2 gap-3">
                   <Field icon={User}><input ref={first} required autoComplete="given-name" placeholder="নামের প্রথম অংশ" value={f.firstName} onChange={set('firstName')} className="field pl-11" /></Field>
@@ -125,12 +125,12 @@ export default function AuthModal({ mode, setMode, me, onAuthed, onClose }) {
               <button disabled={busy} className="btn-primary mt-5 w-full disabled:opacity-60">
                 {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <>অ্যাকাউন্ট খুলুন <ArrowRight className="h-5 w-5" /></>}
               </button>
-              <p className="mt-3 text-center text-xs leading-relaxed text-white/40">
-                সাইন আপ করলে আপনি FB Lead Finder-এর <a href="https://specter.monster/terms" className="underline hover:text-white" target="_blank" rel="noreferrer">শর্তাবলী</a> ও{' '}
-                <a href="https://specter.monster/privacy.html" className="underline hover:text-white" target="_blank" rel="noreferrer">প্রাইভেসি নীতি</a> মেনে নিচ্ছেন।
+              <p className="mt-3 text-center text-xs leading-relaxed text-[#9C98B3]">
+                সাইন আপ করলে আপনি FB Lead Finder-এর <a href="https://specter.monster/terms" className="underline hover:text-[#18162A]" target="_blank" rel="noreferrer">শর্তাবলী</a> ও{' '}
+                <a href="https://specter.monster/privacy.html" className="underline hover:text-[#18162A]" target="_blank" rel="noreferrer">প্রাইভেসি নীতি</a> মেনে নিচ্ছেন।
               </p>
-              <p className="mt-4 text-center text-sm text-white/55">
-                আগে থেকেই অ্যাকাউন্ট আছে? <button type="button" onClick={() => setMode('login')} className="font-semibold text-brand-200 hover:text-white">লগইন</button>
+              <p className="mt-4 text-center text-sm text-[#6E6A88]">
+                আগে থেকেই অ্যাকাউন্ট আছে? <button type="button" onClick={() => setMode('login')} className="font-semibold text-brand-700 hover:text-[#18162A]">লগইন</button>
               </p>
             </form>
           )}
@@ -143,8 +143,8 @@ export default function AuthModal({ mode, setMode, me, onAuthed, onClose }) {
 function Field({ icon: Icon, prefix, children }) {
   return (
     <div className="relative">
-      <Icon className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-white/40" aria-hidden="true" />
-      {prefix && <span className="pointer-events-none absolute left-10 top-1/2 -translate-y-1/2 text-[15px] text-white/55">{prefix}</span>}
+      <Icon className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9C98B3]" aria-hidden="true" />
+      {prefix && <span className="pointer-events-none absolute left-10 top-1/2 -translate-y-1/2 text-[15px] text-[#6E6A88]">{prefix}</span>}
       {children}
     </div>
   );
@@ -153,7 +153,7 @@ function Field({ icon: Icon, prefix, children }) {
 function Err({ err, note }) {
   if (!err && !note) return null;
   return (
-    <p role={err ? 'alert' : 'status'} className={cn('mt-4 rounded-xl px-3.5 py-2.5 text-sm', err ? 'bg-rose-500/15 text-rose-200' : 'bg-emerald-500/15 text-emerald-200')}>
+    <p role={err ? 'alert' : 'status'} className={cn('mt-4 rounded-xl px-3.5 py-2.5 text-sm', err ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700')}>
       {err || note}
     </p>
   );

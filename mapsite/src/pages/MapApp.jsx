@@ -19,7 +19,7 @@ export default function MapApp({ me, onHome, onLogout }) {
   const mapRef = useRef(null);
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
-  const [theme, setTheme] = useState('night');
+  const [theme, setTheme] = useState('day');
   const [cat, setCat] = useState(-1);
   const [q, setQ] = useState('');
   const [sel, setSel] = useState(null); // point index
@@ -236,13 +236,13 @@ export default function MapApp({ me, onHome, onLogout }) {
   const panel = dark ? 'bg-night-800/90 text-white ring-white/10' : 'bg-white/90 text-slate-900 ring-black/5';
   const p = data?.points;
 
-  if (err) return <div className="grid h-screen place-items-center bg-night-900 p-6 text-center font-bn text-rose-200">{err}</div>;
+  if (err) return <div className="grid h-screen place-items-center bg-[#F7F6FF] p-6 text-center font-bn text-rose-600">{err}</div>;
 
   return (
     <div className={cn('fixed inset-0 font-bn', dark ? 'bg-night-900' : 'bg-[#F6F4FF]')}>
       <div ref={box} className="absolute inset-0" />
       {!data && (
-        <div className="absolute inset-0 grid place-items-center text-brand-200">
+        <div className="absolute inset-0 grid place-items-center text-brand-700">
           <span className="flex items-center gap-2"><Loader2 className="h-5 w-5 animate-spin" /> ব্যবসাগুলো ম্যাপে বসানো হচ্ছে…</span>
         </div>
       )}

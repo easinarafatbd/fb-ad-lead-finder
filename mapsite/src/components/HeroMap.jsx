@@ -16,7 +16,7 @@ export default function HeroMap({ teaser, onPulse }) {
     let map;
     let alive = true;
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    mapStyle('night', { labels: false }).then((style) => {
+    mapStyle('day', { labels: false }).then((style) => {
       if (!alive || !box.current) return;
       const wide = box.current.clientWidth > 900;
       map = new maplibregl.Map({
@@ -46,7 +46,7 @@ export default function HeroMap({ teaser, onPulse }) {
           type: 'fill-extrusion',
           source: 'bd',
           paint: {
-            'fill-extrusion-color': ['interpolate', ['linear'], ['get', 't'], 0, '#4a36b8', 0.35, '#6d4cf5', 0.6, '#9b6bff', 0.8, '#e055f5', 0.92, '#ff7ac3', 1, '#ffc93c'],
+            'fill-extrusion-color': ['interpolate', ['linear'], ['get', 't'], 0, '#c9bcff', 0.35, '#9b7dff', 0.6, '#7148f0', 0.8, '#b93ee0', 0.92, '#ec4f9f', 1, '#f5a524'],
             'fill-extrusion-height': 0,
             'fill-extrusion-height-transition': { duration: 2400, delay: 300 },
             'fill-extrusion-base': 0,
@@ -54,7 +54,7 @@ export default function HeroMap({ teaser, onPulse }) {
             'fill-extrusion-vertical-gradient': true,
           },
         });
-        map.addLayer({ id: 'bd-lines', type: 'line', source: 'bd', paint: { 'line-color': 'rgba(216,206,255,0.35)', 'line-width': 0.8 } });
+        map.addLayer({ id: 'bd-lines', type: 'line', source: 'bd', paint: { 'line-color': 'rgba(255,255,255,0.75)', 'line-width': 0.8 } });
         requestAnimationFrame(() => map.setPaintProperty('bd-blocks', 'fill-extrusion-height', ['+', 800, ['*', ['^', ['get', 't'], 2.4], 70000]]));
         map.addSource('grid', {
           type: 'geojson',
@@ -113,7 +113,7 @@ export default function HeroMap({ teaser, onPulse }) {
       const el = document.createElement('div');
       el.className = 'relative';
       el.innerHTML = `<span class="absolute -left-2 -top-2 h-4 w-4 rounded-full bg-emerald-400/90 animate-ping2"></span><span class="absolute -left-1.5 -top-1.5 h-3 w-3 rounded-full bg-emerald-300 ring-2 ring-emerald-200/60"></span>
-        <span class="absolute left-3 -top-3 whitespace-nowrap rounded-full bg-night-900/85 px-2 py-0.5 font-bn text-[11px] font-semibold text-emerald-200 ring-1 ring-emerald-300/30">${catBn(item.cat).replace(/[<>&]/g, '')}</span>`;
+        <span class="absolute left-3 -top-3 whitespace-nowrap rounded-full bg-white px-2 py-0.5 font-bn text-[11px] font-semibold text-emerald-700 shadow ring-1 ring-emerald-200">${catBn(item.cat).replace(/[<>&]/g, '')}</span>`;
       const marker = new maplibregl.Marker({ element: el }).setLngLat([item.lng, item.lat]).addTo(map);
       setTimeout(() => marker.remove(), 4500);
     });
