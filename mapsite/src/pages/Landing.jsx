@@ -303,7 +303,10 @@ function RingStat({ value, color, big, label }) {
 }
 
 function TrendStrip({ t }) {
-  const w = t?.weeks || new Array(26).fill(0);
+  // start at the first week that has data (the platform is younger than the 26 weeks the server sends)
+  const all = t?.weeks || new Array(12).fill(0);
+  const first = all.findIndex((v) => v > 0);
+  const w = first < 0 ? all : all.slice(Math.min(first, all.length - 4));
   const max = Math.max(1, ...w);
   const total = w.reduce((a, b) => a + b, 0);
   return (
@@ -312,15 +315,15 @@ function TrendStrip({ t }) {
         <div className="shrink-0 sm:w-56">
           <p className="text-[13px] font-semibold text-[#6E6A88]">New advertisers per week</p>
           <p className="mt-1 font-display text-3xl font-bold tabular-nums">{t ? `+${num(t.totals.newThisWeek)}` : '—'}</p>
-          <p className="text-xs text-[#9C98B3]">this week · {t ? num(total) : '—'} in 6 months</p>
+          <p className="text-xs text-[#9C98B3]">this week · {t ? num(total) : '—'} in {w.length} weeks</p>
         </div>
         <div className="min-w-0 flex-1">
-          <div className="flex h-20 items-end gap-[3px]" role="img" aria-label="New advertisers in each of the last 26 weeks">
+          <div className="flex h-20 items-end gap-2" role="img" aria-label={`New advertisers in each of the last ${w.length} weeks`}>
             {w.map((v, i) => (
               <div
                 key={i}
                 title={`${num(v)} new advertisers`}
-                className={cn('flex-1 rounded-t-[4px] transition-all duration-700', i >= w.length - 4 ? 'bg-gradient-to-t from-[#E0336E] to-[#F472B6]' : 'bg-[#DCD4FF]')}
+                className={cn('max-w-[64px] flex-1 rounded-t-[6px] transition-all duration-700', i === w.length - 1 ? 'bg-gradient-to-t from-[#E0336E] to-[#F472B6]' : 'bg-[#DCD4FF]')}
                 style={{ height: `${Math.max(4, (v / max) * 100)}%` }}
               />
             ))}
