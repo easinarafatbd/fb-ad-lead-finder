@@ -46,7 +46,7 @@ export default function App() {
   return (
     <>
       {path.startsWith('/map') && ready ? (
-        <Suspense fallback={<div className="grid h-screen place-items-center bg-[#F7F6FF] text-brand-700">ম্যাপ লোড হচ্ছে…</div>}>
+        <Suspense fallback={<div className="grid h-screen place-items-center bg-[#F7F6FF] text-brand-700">Loading the map…</div>}>
           <MapApp me={me} onHome={() => go('/')} onLogout={logout} />
         </Suspense>
       ) : (

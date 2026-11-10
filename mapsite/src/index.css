@@ -26,6 +26,18 @@
   .section-eyebrow { @apply mb-3 inline-flex items-center gap-2 rounded-full bg-brand-50 px-3.5 py-1.5 text-xs font-bold uppercase tracking-[0.14em] text-brand-700 ring-1 ring-inset ring-brand-200; }
 }
 
+/* the hero map's floating district cards (HexMap.jsx) */
+.hexcard { opacity: 0; animation: fade-up 0.7s cubic-bezier(0.22, 1, 0.36, 1) both; pointer-events: auto; }
+.hexcard-body {
+  display: flex; align-items: center; gap: 10px; padding: 8px 14px 8px 8px; border-radius: 14px; background: #fff;
+  box-shadow: 0 1px 2px rgba(24, 22, 42, 0.06), 0 14px 32px -12px rgba(76, 52, 200, 0.35); white-space: nowrap;
+}
+.hexcard-icon { display: flex; height: 32px; width: 32px; align-items: center; justify-content: center; border-radius: 10px; }
+.hexcard-name { display: block; font: 600 11px/1.2 Inter, system-ui, sans-serif; color: #6e6a88; }
+.hexcard-num { display: block; font: 800 15px/1.25 'Plus Jakarta Sans', Inter, sans-serif; color: #18162a; font-variant-numeric: tabular-nums; }
+.hexcard-pin { display: block; width: 12px; height: 12px; margin: -7px auto 0; background: #fff; transform: rotate(45deg); box-shadow: 4px 4px 8px -4px rgba(76, 52, 200, 0.3); }
+@keyframes fade-up { 0% { opacity: 0; transform: translateY(14px); } 100% { opacity: 1; transform: none; } }
+
 /* MapLibre: brand the controls and popups */
 .maplibregl-ctrl-attrib { background: rgba(255, 255, 255, 0.75) !important; color: #6e6a88 !important; font-size: 10px; }
 .maplibregl-ctrl-attrib a { color: #5935d6 !important; }

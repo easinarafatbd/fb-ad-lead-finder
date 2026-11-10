@@ -7,7 +7,7 @@ import {
   ArrowLeft, ArrowRight, Calendar, ChevronUp, Globe, Layers, Loader2, LocateFixed, Lock, LogOut, Mail, MapPin, Megaphone, MessageCircle, Moon, Phone, Search, Sun, X,
 } from 'lucide-react';
 import { mapStyle } from '../lib/mapStyle';
-import { api, bn, bnShort, catBn, categoryColors, cn } from '../lib/util';
+import { api, categoryColors, cn, compact, num } from '../lib/util';
 
 const BD = { center: [90.35, 23.7], zoom: 6.4 };
 const APP = 'https://specter.monster';
@@ -145,7 +145,7 @@ export default function MapApp({ me, onHome, onLogout }) {
           el.textContent = data.points.name[i];
           const sub = document.createElement('div');
           sub.style.cssText = 'font-weight:400;font-size:12px;opacity:.7;margin-top:2px';
-          sub.textContent = `${catBn(data.categories[data.points.cat[i]])} · ${bn(data.points.ads[i])}টি বিজ্ঞাপন`;
+          sub.textContent = `${data.categories[data.points.cat[i]]} · ${num(data.points.ads[i])} ads`;
           el.appendChild(sub);
           popup.setLngLat(e.features[0].geometry.coordinates).setDOMContent(el).addTo(map);
         });
@@ -222,7 +222,7 @@ export default function MapApp({ me, onHome, onLogout }) {
   const nearMe = () =>
     navigator.geolocation?.getCurrentPosition(
       (pos) => mapRef.current?.flyTo({ center: [pos.coords.longitude, pos.coords.latitude], zoom: 13.5, pitch: 40, padding: pad(false), duration: 1800 }),
-      () => alert('লোকেশন পাওয়া যায়নি — ব্রাউজারে লোকেশনের অনুমতি দিন।'),
+      () => alert('Could not get your location — allow location access in your browser.'),
     );
 
   const cats = useMemo(() => {
@@ -243,14 +243,14 @@ export default function MapApp({ me, onHome, onLogout }) {
       <div ref={box} className="absolute inset-0" />
       {!data && (
         <div className="absolute inset-0 grid place-items-center text-brand-700">
-          <span className="flex items-center gap-2"><Loader2 className="h-5 w-5 animate-spin" /> ব্যবসাগুলো ম্যাপে বসানো হচ্ছে…</span>
+          <span className="flex items-center gap-2"><Loader2 className="h-5 w-5 animate-spin" /> Placing businesses on the map…</span>
         </div>
       )}
 
       {/* ---------- top: search + categories */}
       <div className="pointer-events-none absolute inset-x-0 top-0 z-10 p-3 sm:p-4">
         <div className="flex items-start gap-2">
-          <button onClick={onHome} aria-label="হোম" className={cn('pointer-events-auto flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl shadow-lg ring-1 backdrop-blur-xl', panel)}>
+          <button onClick={onHome} aria-label="Home" className={cn('pointer-events-auto flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl shadow-lg ring-1 backdrop-blur-xl', panel)}>
             <img src="/favicon.png" alt="" className="h-7 w-7 rounded-[22%]" />
           </button>
           <div className="pointer-events-auto relative w-full max-w-md">
@@ -258,12 +258,12 @@ export default function MapApp({ me, onHome, onLogout }) {
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder={p ? `${bn(p.name.length)}টি ব্যবসার মধ্যে নাম খুঁজুন…` : 'নাম খুঁজুন…'}
-              aria-label="ব্যবসার নাম খুঁজুন"
+              placeholder={p ? `Search ${num(p.name.length)} businesses by name…` : 'Search by name…'}
+              aria-label="Search businesses by name"
               className={cn('h-12 w-full rounded-2xl pl-11 pr-10 text-[15px] shadow-lg ring-1 backdrop-blur-xl focus:outline-none focus:ring-2 focus:ring-brand-400', panel, dark ? 'placeholder-white/40' : 'placeholder-slate-400')}
             />
             {q && (
-              <button onClick={() => setQ('')} aria-label="মুছুন" className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 opacity-60 hover:opacity-100"><X className="h-4 w-4" /></button>
+              <button onClick={() => setQ('')} aria-label="Clear" className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 opacity-60 hover:opacity-100"><X className="h-4 w-4" /></button>
             )}
             {results.length > 0 && (
               <ul className={cn('absolute inset-x-0 top-14 overflow-hidden rounded-2xl shadow-2xl ring-1 backdrop-blur-xl', panel)}>
@@ -273,7 +273,7 @@ export default function MapApp({ me, onHome, onLogout }) {
                       <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: colors[p.cat[i]] }} />
                       <span className="min-w-0">
                         <span className="block truncate font-semibold">{p.name[i]}</span>
-                        <span className="block truncate text-xs opacity-60">{catBn(data.categories[p.cat[i]])} · {placeOf(data, i)}</span>
+                        <span className="block truncate text-xs opacity-60">{data.categories[p.cat[i]]} · {placeOf(data, i)}</span>
                       </span>
                     </button>
                   </li>
@@ -282,16 +282,16 @@ export default function MapApp({ me, onHome, onLogout }) {
             )}
           </div>
           <div className="pointer-events-auto ml-auto flex gap-2">
-            <IconBtn panel={panel} onClick={() => setTheme(dark ? 'day' : 'night')} label={dark ? 'দিনের ম্যাপ' : 'রাতের ম্যাপ'}>{dark ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}</IconBtn>
-            <IconBtn panel={panel} onClick={nearMe} label="আমার কাছে"><LocateFixed className="h-5 w-5" /></IconBtn>
-            <IconBtn panel={panel} onClick={onLogout} label="লগআউট"><LogOut className="h-5 w-5" /></IconBtn>
+            <IconBtn panel={panel} onClick={() => setTheme(dark ? 'day' : 'night')} label={dark ? 'Day map' : 'Night map'}>{dark ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}</IconBtn>
+            <IconBtn panel={panel} onClick={nearMe} label="Near me"><LocateFixed className="h-5 w-5" /></IconBtn>
+            <IconBtn panel={panel} onClick={onLogout} label="Log out"><LogOut className="h-5 w-5" /></IconBtn>
           </div>
         </div>
         <div className="pointer-events-auto mt-2.5 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
-          <Chip on={cat === -1} dark={dark} onClick={() => setCat(-1)}><Layers className="h-3.5 w-3.5" /> সব</Chip>
+          <Chip on={cat === -1} dark={dark} onClick={() => setCat(-1)}><Layers className="h-3.5 w-3.5" /> All</Chip>
           {cats.map((c) => (
             <Chip key={c.i} on={cat === c.i} dark={dark} onClick={() => setCat(cat === c.i ? -1 : c.i)}>
-              <span className="h-2 w-2 rounded-full" style={{ background: colors[c.i] }} /> {catBn(c.name)} <span className="opacity-50">{bnShort(c.n)}</span>
+              <span className="h-2 w-2 rounded-full" style={{ background: colors[c.i] }} /> {c.name} <span className="opacity-50">{compact(c.n)}</span>
             </Chip>
           ))}
         </div>
@@ -306,12 +306,12 @@ export default function MapApp({ me, onHome, onLogout }) {
             'inset-x-0 bottom-0 rounded-t-[28px] sm:inset-x-auto sm:bottom-4 sm:left-4 sm:top-[132px] sm:w-[340px] sm:rounded-[28px]',
             sheet ? 'max-h-[70svh]' : 'max-h-[118px] sm:max-h-none',
           )}
-          aria-label="এই এলাকার ব্যবসা"
+          aria-label="Businesses in this area"
         >
           <button onClick={() => setSheet((s) => !s)} className="flex items-center justify-between px-5 pb-3 pt-4 text-left sm:pointer-events-none">
             <span>
-              <span className="block text-xs font-semibold uppercase tracking-[0.12em] opacity-50">ম্যাপের এই অংশে</span>
-              <span className="font-display text-2xl font-extrabold tabular-nums">{bn(inView.n)} <span className="text-base font-semibold opacity-60">ব্যবসা</span></span>
+              <span className="block text-xs font-semibold uppercase tracking-[0.12em] opacity-50">In this part of the map</span>
+              <span className="font-display text-2xl font-extrabold tabular-nums">{num(inView.n)} <span className="text-base font-semibold opacity-60">businesses</span></span>
             </span>
             <ChevronUp className={cn('h-5 w-5 opacity-60 transition sm:hidden', sheet && 'rotate-180')} />
           </button>
@@ -322,16 +322,16 @@ export default function MapApp({ me, onHome, onLogout }) {
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-bold text-night-900" style={{ background: colors[p.cat[i]] }}>{initials(p.name[i])}</span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[14px] font-semibold">{p.name[i]}</span>
-                    <span className="block truncate text-xs opacity-55">{catBn(data.categories[p.cat[i]])} · {placeOf(data, i)}</span>
+                    <span className="block truncate text-xs opacity-55">{data.categories[p.cat[i]]} · {placeOf(data, i)}</span>
                   </span>
                   <span className="shrink-0 text-right">
-                    <span className="block font-display text-sm font-bold tabular-nums">{bn(p.ads[i])}</span>
-                    <span className="block text-[10px] opacity-50">বিজ্ঞাপন</span>
+                    <span className="block font-display text-sm font-bold tabular-nums">{num(p.ads[i])}</span>
+                    <span className="block text-[10px] opacity-50">ads</span>
                   </span>
                 </button>
               </li>
             ))}
-            {!inView.top.length && <li className="px-3 py-6 text-center text-sm opacity-60">এই অংশে কোনো ব্যবসা নেই — ম্যাপ সরিয়ে দেখুন</li>}
+            {!inView.top.length && <li className="px-3 py-6 text-center text-sm opacity-60">No businesses here — move the map</li>}
           </ul>
         </aside>
       )}
@@ -374,27 +374,27 @@ function BusinessCard({ i, data, card, colors, dark, panel, onClose }) {
   const color = colors[p.cat[i]];
   const contacts = card && !card.error
     ? [
-        [Phone, 'ফোন', card.phone],
+        [Phone, 'Phone', card.phone],
         [MessageCircle, 'WhatsApp', card.whatsapp],
-        [Mail, 'ইমেইল', card.email],
-        [Globe, 'ওয়েবসাইট', card.website],
+        [Mail, 'Email', card.email],
+        [Globe, 'Website', card.website],
       ].filter(([, , v]) => v)
     : [];
   return (
     <aside className={cn('absolute z-20 flex animate-fade-up flex-col overflow-hidden shadow-2xl ring-1 backdrop-blur-xl', panel, 'inset-x-0 bottom-0 max-h-[82svh] rounded-t-[28px] sm:inset-x-auto sm:bottom-4 sm:right-4 sm:top-4 sm:max-h-none sm:w-[380px] sm:rounded-[28px]')} aria-label={p.name[i]}>
       <div className="relative p-6 pb-5" style={{ background: `linear-gradient(135deg, ${color}55, transparent 70%)` }}>
-        <button onClick={onClose} aria-label="বন্ধ করুন" className="absolute right-4 top-4 rounded-full p-2 opacity-70 hover:bg-white/10 hover:opacity-100"><X className="h-5 w-5" /></button>
+        <button onClick={onClose} aria-label="Close" className="absolute right-4 top-4 rounded-full p-2 opacity-70 hover:bg-white/10 hover:opacity-100"><X className="h-5 w-5" /></button>
         <span className="flex h-14 w-14 items-center justify-center rounded-2xl text-lg font-bold text-night-900 shadow-lg" style={{ background: color }}>{initials(p.name[i])}</span>
         <h2 className="mt-4 pr-8 text-xl font-bold leading-snug">{p.name[i]}</h2>
-        <p className="mt-1 text-sm opacity-70">{catBn(data.categories[p.cat[i]])}</p>
+        <p className="mt-1 text-sm opacity-70">{data.categories[p.cat[i]]}</p>
         <p className="mt-3 flex items-center gap-1.5 text-sm"><MapPin className="h-4 w-4 text-brand-300" /> {placeOf(data, i)}</p>
       </div>
       <div className="flex-1 space-y-4 overflow-y-auto px-6 pb-6">
         <div className="grid grid-cols-2 gap-2.5">
-          <Stat icon={Megaphone} label="বিজ্ঞাপন" value={bn(p.ads[i])} dark={dark} />
-          <Stat icon={Calendar} label="বিজ্ঞাপন শুরু" value={p.since[i] >= 0 ? new Date(data.epoch + p.since[i] * 864e5).toLocaleDateString('bn-BD', { month: 'short', year: 'numeric' }) : '—'} dark={dark} />
+          <Stat icon={Megaphone} label="Ads" value={num(p.ads[i])} dark={dark} />
+          <Stat icon={Calendar} label="Advertising since" value={p.since[i] >= 0 ? new Date(data.epoch + p.since[i] * 864e5).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) : '—'} dark={dark} />
         </div>
-        {p.flags[i] & 16 ? <p className="inline-flex items-center gap-2 rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-400"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> এখন বিজ্ঞাপন চলছে</p> : null}
+        {p.flags[i] & 16 ? <p className="inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Running ads now</p> : null}
         {!card && <div className="space-y-2">{[0, 1, 2].map((k) => <div key={k} className="h-11 animate-pulse rounded-xl bg-white/[0.06]" />)}</div>}
         {card?.error && <p className="text-sm text-rose-300">{card.error}</p>}
         {card?.hook && (
@@ -402,12 +402,12 @@ function BusinessCard({ i, data, card, colors, dark, panel, onClose }) {
         )}
         {contacts.length > 0 && (
           <div>
-            <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] opacity-50">যোগাযোগ</p>
+            <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] opacity-50">Contacts</p>
             <ul className="space-y-2">
               {contacts.map(([Icon, label, v]) => (
                 <li key={label} className={cn('flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm', dark ? 'bg-white/[0.05]' : 'bg-slate-100')}>
                   <span className="flex items-center gap-2.5"><Icon className="h-4 w-4 opacity-60" /> <span className="select-none tabular-nums tracking-wide">{v}</span></span>
-                  <Lock className="h-4 w-4 opacity-40" aria-label="লক করা" />
+                  <Lock className="h-4 w-4 opacity-40" aria-label="Locked" />
                 </li>
               ))}
             </ul>
@@ -415,10 +415,10 @@ function BusinessCard({ i, data, card, colors, dark, panel, onClose }) {
         )}
         {card && !card.error && (
           <a href={`${APP}/login`} target="_blank" rel="noreferrer" className="btn-primary w-full">
-            আসল নম্বর ও ইমেইল দেখুন <ArrowRight className="h-4 w-4" />
+            See the real numbers & emails <ArrowRight className="h-4 w-4" />
           </a>
         )}
-        {card && !card.error && <p className="text-center text-xs opacity-55">একই অ্যাকাউন্ট দিয়ে FB Lead Finder-এ লগইন করুন — সেখানে সম্পূর্ণ যোগাযোগের তথ্য, এক্সপোর্ট আর আরও অনেক কিছু।</p>}
+        {card && !card.error && <p className="text-center text-xs opacity-55">Log in to FB Lead Finder with the same account — full contacts, exports and much more.</p>}
       </div>
     </aside>
   );

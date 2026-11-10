@@ -78,6 +78,12 @@ async function build() {
   const grid = new Map();
   let ads = 0;
   let active = 0;
+  let reachable = 0;
+  // new advertisers per week (the last 26 weeks) and per district this week — counts only
+  const WEEKS = 26;
+  const weekNow = Math.floor(now / (7 * DAY));
+  const weeks = new Array(WEEKS).fill(0);
+  const distNew = new Array(DISTRICTS.length).fill(0);
   for (const p of pages) {
     const g = p.geo;
     const [dx, dy] = jitter(p.pageId, g.prec === 'area' ? (AREAS[g.area]?.hood ? 0.009 : 0.03) : 0.07);
@@ -102,6 +108,13 @@ async function build() {
     catPages[c]++;
     ads += Math.max(1, Number(p.adCount) || 1);
     if (isActive) active++;
+    if (p.phones?.length || p.whatsapp?.length || p.emails?.length) reachable++;
+    if (p.createdAt) {
+      const created = new Date(p.createdAt).getTime();
+      const w = weekNow - Math.floor(created / (7 * DAY));
+      if (w >= 0 && w < WEEKS) weeks[WEEKS - 1 - w]++;
+      if (now - created < 7 * DAY) distNew[g.dist]++;
+    }
     // a coarse ~2 km grid for the landing page's glow: where, never who
     const k = `${Math.round(lng * 50) / 50},${Math.round(lat * 50) / 50}`;
     grid.set(k, (grid.get(k) || 0) + 1);
@@ -124,9 +137,10 @@ async function build() {
 
   const teaser = {
     builtAt: new Date().toISOString(),
-    totals: { businesses: pages.length, ads, active, districts: distPages.filter(Boolean).length },
+    totals: { businesses: pages.length, ads, active, reachable, districts: distPages.filter(Boolean).length, newThisWeek: weeks[WEEKS - 1] },
+    weeks,
     divisions: DIVISIONS.map((d) => ({ en: d.en, bn: d.bn })),
-    districts: DISTRICTS.map((d, i) => ({ en: d.en, bn: d.bn, div: d.div, lat: d.lat, lng: d.lng, pages: distPages[i], ads: distAds[i], top: topCats[i] })),
+    districts: DISTRICTS.map((d, i) => ({ en: d.en, bn: d.bn, div: d.div, lat: d.lat, lng: d.lng, pages: distPages[i], ads: distAds[i], new7: distNew[i], top: topCats[i] })),
     categories: categories.map((name, i) => ({ name, pages: catPages[i] })),
     grid: [...grid.entries()].map(([k, n]) => [...k.split(',').map(Number), n]),
     feed,

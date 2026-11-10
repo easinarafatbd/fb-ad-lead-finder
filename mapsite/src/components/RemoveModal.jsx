@@ -21,21 +21,21 @@ export default function RemoveModal({ onClose }) {
   };
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#18162A]/40 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="rm-title" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form onSubmit={send} className="relative w-full max-w-md rounded-[28px] bg-white p-7 font-bn ring-1 ring-[#E4E2EF]">
-        <button type="button" onClick={onClose} aria-label="বন্ধ করুন" className="absolute right-4 top-4 rounded-full p-2 text-[#6E6A88] hover:bg-[#F0EFF7]"><X className="h-5 w-5" /></button>
-        <h2 id="rm-title" className="text-xl font-bold">আমার ব্যবসা ম্যাপ থেকে সরান</h2>
+      <form onSubmit={send} className="relative w-full max-w-md rounded-[28px] bg-white p-7 shadow-2xl ring-1 ring-[#E4E2EF]">
+        <button type="button" onClick={onClose} aria-label="Close" className="absolute right-4 top-4 rounded-full p-2 text-[#6E6A88] hover:bg-[#F0EFF7]"><X className="h-5 w-5" /></button>
+        <h2 id="rm-title" className="font-display text-xl font-extrabold">Remove my business from the map</h2>
         {state === 'done' ? (
-          <p className="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-emerald-700">অনুরোধ পেয়েছি। যাচাই করে ২–৩ কর্মদিবসের মধ্যে সরিয়ে দেওয়া হবে।</p>
+          <p className="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-emerald-700">Request received. We'll check it and remove the business within 2–3 working days.</p>
         ) : (
           <>
-            <p className="mt-2 text-sm text-[#6E6A88]">আপনার Facebook পেজের লিংক আর ইমেইল দিন। আমরা যাচাই করে সরিয়ে দেব।</p>
+            <p className="mt-2 text-sm text-[#6E6A88]">Send the link of your Facebook Page and your email. We'll confirm and remove it.</p>
             <div className="mt-5 space-y-3">
-              <input required placeholder="https://facebook.com/আপনার-পেজ" value={f.pageUrl} onChange={(e) => setF({ ...f, pageUrl: e.target.value })} className="field" aria-label="Facebook পেজের লিংক" />
-              <input required type="email" placeholder="ইমেইল" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} className="field" aria-label="ইমেইল" />
-              <textarea rows={3} placeholder="কারণ (ঐচ্ছিক)" value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} className="field resize-none" aria-label="কারণ" />
+              <input required placeholder="https://facebook.com/your-page" value={f.pageUrl} onChange={(e) => setF({ ...f, pageUrl: e.target.value })} className="field" aria-label="Facebook Page link" />
+              <input required type="email" placeholder="Email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} className="field" aria-label="Email" />
+              <textarea rows={3} placeholder="Reason (optional)" value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} className="field resize-none" aria-label="Reason" />
             </div>
             {err && <p role="alert" className="mt-3 text-sm text-rose-600">{err}</p>}
-            <button disabled={state === 'busy'} className="btn-primary mt-5 w-full">{state === 'busy' ? <Loader2 className="h-5 w-5 animate-spin" /> : 'অনুরোধ পাঠান'}</button>
+            <button disabled={state === 'busy'} className="btn-primary mt-5 w-full">{state === 'busy' ? <Loader2 className="h-5 w-5 animate-spin" /> : 'Send request'}</button>
           </>
         )}
       </form>
