@@ -39,6 +39,11 @@ export default function MapApp({ me, onHome, onLogout, go }) {
   const [inView, setInView] = useState({ n: 0, top: [] });
   const [sheet, setSheet] = useState(false);
   const [filters, setFilters] = useState(false);
+  const [here, setHere] = useState(null); // the visitor's own spot, after "Near me"
+  const hereRef = useRef(null);
+  hereRef.current = here;
+  const [locating, setLocating] = useState(false);
+  const [locMsg, setLocMsg] = useState('');
   const [ready, setReady] = useState(false);
   const [sig, setSig] = useState(0);
   const catRef = useRef(-1); // the map's own events read the current filters from here
@@ -170,7 +175,8 @@ export default function MapApp({ me, onHome, onLogout, go }) {
         map.on('moveend', () => countInView(map));
         setReady(true);
         countInView(map);
-        if (!keep) map.flyTo({ ...BD, pitch: 35, padding: pad(false), duration: 2400, essential: true });
+        // the opening flight over Bangladesh — unless the visitor already asked for their own location
+        if (!keep && !hereRef.current) map.flyTo({ ...BD, pitch: 35, padding: pad(false), duration: 2400, essential: true });
       });
     });
     return () => {
@@ -238,11 +244,59 @@ export default function MapApp({ me, onHome, onLogout, go }) {
     return out;
   }, [q, data]);
 
-  const nearMe = () =>
-    navigator.geolocation?.getCurrentPosition(
-      (pos) => mapRef.current?.flyTo({ center: [pos.coords.longitude, pos.coords.latitude], zoom: 13.5, pitch: 40, padding: pad(false), duration: 1800 }),
-      () => alert('Could not get your location — allow location access in your browser.'),
+  // "Near me": find the visitor, fly there and mark the spot (a pulsing blue dot, "You are here", and how sure we are)
+  const nearMe = () => {
+    if (!navigator.geolocation) return setLocMsg('This browser cannot share your location.');
+    setLocating(true);
+    setLocMsg('');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLocating(false);
+        const h = { lng: pos.coords.longitude, lat: pos.coords.latitude, acc: Math.round(pos.coords.accuracy || 0) };
+        setHere(h);
+        const zoom = h.acc < 250 ? 15 : h.acc < 1500 ? 13.8 : 12.5;
+        mapRef.current?.flyTo({ center: [h.lng, h.lat], zoom, pitch: 40, padding: pad(false), duration: 1800, essential: true });
+      },
+      (e) => {
+        setLocating(false);
+        setLocMsg(
+          e.code === 1
+            ? 'Location is blocked. Allow it in your browser (the lock icon next to the address), then try again.'
+            : 'Could not find your location right now — try again in a moment.',
+        );
+      },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 },
     );
+  };
+  useEffect(() => {
+    if (!locMsg) return undefined;
+    const t = setTimeout(() => setLocMsg(''), 6000);
+    return () => clearTimeout(t);
+  }, [locMsg]);
+  // draw the visitor's spot (again after the map is rebuilt for the day / night look)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready || !here) return undefined;
+    const el = document.createElement('div');
+    el.className = 'me-pin';
+    el.innerHTML = `<span class="me-pulse"></span><span class="me-pulse me-pulse-2"></span><span class="me-dot"></span><span class="me-label">You are here${here.acc ? ` · ±${here.acc >= 1000 ? `${(here.acc / 1000).toFixed(1)} km` : `${here.acc} m`}` : ''}</span>`;
+    const marker = new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([here.lng, here.lat]).addTo(map);
+    // how sure the browser is: a soft circle of that radius
+    const r = Math.min(3000, Math.max(25, here.acc || 25));
+    const ring = [];
+    for (let k = 0; k <= 64; k++) {
+      const a = (k / 64) * 2 * Math.PI;
+      ring.push([here.lng + ((r / 111320) * Math.cos(a)) / Math.cos((here.lat * Math.PI) / 180), here.lat + (r / 110540) * Math.sin(a)]);
+    }
+    const area = { type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] } };
+    if (map.getSource('me-acc')) map.getSource('me-acc').setData(area);
+    else {
+      map.addSource('me-acc', { type: 'geojson', data: area });
+      map.addLayer({ id: 'me-acc-fill', type: 'fill', source: 'me-acc', paint: { 'fill-color': '#1A56F0', 'fill-opacity': 0.1 } });
+      map.addLayer({ id: 'me-acc-line', type: 'line', source: 'me-acc', paint: { 'line-color': '#1A56F0', 'line-opacity': 0.45, 'line-width': 1.5 } });
+    }
+    return () => marker.remove();
+  }, [here, ready]);
 
   const cats = useMemo(() => {
     if (!data) return [];
@@ -418,7 +472,9 @@ export default function MapApp({ me, onHome, onLogout, go }) {
       {/* ================= map buttons (both) ================= */}
       {data && (
         <div className="absolute right-3 top-[72px] z-10 flex flex-col gap-2 lg:right-4 lg:top-4">
-          <SmallBtn dark={dark} big onClick={nearMe} label="Near me"><LocateFixed className="h-5 w-5" /></SmallBtn>
+          <SmallBtn dark={dark} big onClick={nearMe} label="Show my location" className={here ? '!bg-brand-600 !text-white !ring-brand-500' : ''}>
+            {locating ? <Loader2 className="h-5 w-5 animate-spin" /> : <LocateFixed className="h-5 w-5" />}
+          </SmallBtn>
           <SmallBtn dark={dark} big className="lg:hidden" onClick={() => setTheme(dark ? 'day' : 'night')} label={dark ? 'Day map' : 'Night map'}>{dark ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}</SmallBtn>
         </div>
       )}
@@ -468,6 +524,13 @@ export default function MapApp({ me, onHome, onLogout, go }) {
             </div>
             <button onClick={() => setFilters(false)} className="btn-primary mt-6 w-full">Show {num(inView.n)} businesses</button>
           </div>
+        </div>
+      )}
+
+      {/* location messages: searching, or why it failed */}
+      {(locating || locMsg) && (
+        <div role="status" className="absolute left-1/2 top-20 z-30 flex max-w-[92vw] -translate-x-1/2 items-center gap-2 rounded-2xl bg-ink-900 px-4 py-2.5 text-sm font-medium text-white shadow-2xl lg:top-6">
+          {locating ? <><Loader2 className="h-4 w-4 shrink-0 animate-spin" /> Finding your location…</> : <><LocateFixed className="h-4 w-4 shrink-0 text-amber-300" /> {locMsg}</>}
         </div>
       )}
 
