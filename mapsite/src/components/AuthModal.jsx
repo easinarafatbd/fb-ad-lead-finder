@@ -1,10 +1,14 @@
 // Sign up / log in / confirm the email — a real FB Lead Finder account (the same login works on specter.monster).
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Loader2, Lock, Mail, MapPinned, Phone, User, X } from 'lucide-react';
-import { api, cn } from '../lib/util';
+import { api, cn, firstTouch, track } from '../lib/util';
+
+// "What do you do?" and "Where did you hear about us?" (server: auth.js WORK / HEARD)
+const WORK = [['freelancer', 'Freelancer'], ['agency', 'Agency owner'], ['marketer', 'Digital marketer'], ['business', 'Business owner'], ['student', 'Student'], ['job', 'Job holder'], ['other', 'Other']];
+const HEARD = [['facebook', 'Facebook'], ['youtube', 'YouTube'], ['tiktok', 'TikTok'], ['instagram', 'Instagram'], ['linkedin', 'LinkedIn'], ['google', 'Google search'], ['friend', 'A friend'], ['whatsapp', 'WhatsApp group'], ['other', 'Somewhere else']];
 
 export default function AuthModal({ mode, setMode, me, prefill = '', onAuthed, onClose }) {
-  const [f, setF] = useState({ firstName: '', lastName: '', phone: '', email: prefill, password: '' });
+  const [f, setF] = useState({ firstName: '', lastName: '', phone: '', email: prefill, password: '', work: '', heardFrom: '', heardOther: '' });
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -35,9 +39,12 @@ export default function AuthModal({ mode, setMode, me, prefill = '', onAuthed, o
 
   const signup = (e) => {
     e.preventDefault();
+    if (!f.work) return setErr('Choose what you do');
+    if (!f.heardFrom) return setErr('Tell us where you heard about us');
     run(async () => {
       const phone = f.phone.trim().startsWith('+') ? f.phone.trim() : `+880${f.phone.trim().replace(/^(\+?880|0)/, '')}`;
-      const m = await api('/auth/signup', { method: 'POST', body: { ...f, phone, country: 'BD' } });
+      const m = await api('/auth/signup', { method: 'POST', body: { ...f, phone, country: 'BD', ...firstTouch() } });
+      track('signup', { work: f.work, heard: f.heardFrom });
       if (m.codeSent === false) setNote('We could not send the email — press "Send a new code".');
       onAuthed(m);
     });
@@ -121,6 +128,30 @@ export default function AuthModal({ mode, setMode, me, prefill = '', onAuthed, o
                 <Field icon={Mail}><input type="email" required autoComplete="email" placeholder="Work email" value={f.email} onChange={set('email')} className="field pl-11" /></Field>
                 <Field icon={Lock}><input type="password" required minLength={8} autoComplete="new-password" placeholder="Password (8+ characters)" value={f.password} onChange={set('password')} className="field pl-11" /></Field>
               </div>
+              <fieldset className="mt-5">
+                <legend className="text-sm font-semibold text-[#18162A]">What do you do?</legend>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {WORK.map(([v, l]) => (
+                    <button
+                      key={v}
+                      type="button"
+                      aria-pressed={f.work === v}
+                      onClick={() => setF((x) => ({ ...x, work: v }))}
+                      className={cn('min-h-[40px] rounded-full px-3.5 py-2 text-sm font-semibold ring-1 transition', f.work === v ? 'bg-brand-600 text-white ring-brand-600' : 'bg-white text-[#3F3B57] ring-[#E4E2EF] hover:ring-brand-300')}
+                    >
+                      {l}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+              <label className="mt-4 block text-sm font-semibold text-[#18162A]" htmlFor="heard">Where did you hear about us?</label>
+              <select id="heard" required value={f.heardFrom} onChange={set('heardFrom')} className="field mt-2 cursor-pointer">
+                <option value="" disabled>Choose one</option>
+                {HEARD.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select>
+              {['other', 'friend', 'whatsapp', 'facebook'].includes(f.heardFrom) && (
+                <input value={f.heardOther} onChange={set('heardOther')} maxLength={80} placeholder={f.heardFrom === 'friend' ? "Friend's name (optional)" : f.heardFrom === 'other' ? 'Where? (optional)' : 'Which group or page? (optional)'} className="field mt-2" aria-label="More about where you heard about us" />
+              )}
               <Err err={err} note={note} />
               <button disabled={busy} className="btn-primary mt-5 w-full disabled:opacity-60">
                 {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <>Create my account <ArrowRight className="h-5 w-5" /></>}

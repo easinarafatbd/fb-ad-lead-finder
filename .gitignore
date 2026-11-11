@@ -10,3 +10,4 @@ ADMIN_LOGIN.txt
 .inspect-tmp.sh
 tools/adlib-test-out/
 dashboard/dist-ssr/
+UMAMI_LOGIN.txt

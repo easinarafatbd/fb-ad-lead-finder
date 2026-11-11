@@ -4,10 +4,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import maplibregl from 'maplibre-gl';
 import {
-  ArrowLeft, ArrowRight, BadgeCheck, Calendar, ChevronDown, ChevronUp, Clapperboard, SlidersHorizontal, ExternalLink, Globe, Layers, Loader2, LocateFixed, Lock, LogOut, Mail, MapPin, Megaphone, MessageCircle, MessagesSquare, Moon, Phone, Search, Share2, Sparkles, Sun, Tag, Wrench, X,
+  ArrowLeft, ArrowRight, BadgeCheck, Calendar, ChevronDown, ChevronUp, Clapperboard, Coins, Eye, Gift, SlidersHorizontal, ExternalLink, Globe, Layers, Loader2, LocateFixed, Lock, LogOut, Mail, MapPin, Megaphone, MessageCircle, MessagesSquare, Moon, Phone, Search, Share2, Sparkles, Sun, Tag, Wrench, X,
 } from 'lucide-react';
 import { mapStyle } from '../lib/mapStyle';
-import { api, categoryColors, cn, compact, num } from '../lib/util';
+import { api, categoryColors, cn, compact, logEvent, num, track } from '../lib/util';
+import EarnCredits from '../components/EarnCredits';
 
 const BD = { center: [90.35, 23.7], zoom: 6.4 };
 const APP = 'https://specter.monster';
@@ -51,9 +52,42 @@ export default function MapApp({ me, onHome, onLogout, go }) {
   const sigRef = useRef(0);
   sigRef.current = sig;
 
+  // credits: each one opens one business ("View details"); 10 free for sharing our poster
+  const [acct, setAcct] = useState(null);
+  const [earn, setEarn] = useState(false);
+  const [opened, setOpened] = useState(() => new Map()); // point index → real name, for businesses opened with a credit
+
   useEffect(() => {
     api('/map/data').then(setData).catch((e) => setErr(e.message));
+    api('/map/me')
+      .then((a) => {
+        setAcct(a);
+        setOpened(new Map(a.revealed.map((r) => [r.i, r.name])));
+      })
+      .catch(() => {});
   }, []);
+  const nameOf = (i) => opened.get(i) || data.points.name[i];
+  // filters and searches go to the activity list once the user stops changing them
+  useEffect(() => {
+    if (!data || (cat < 0 && !sig)) return;
+    const t = setTimeout(() => logEvent('filter', { category: cat >= 0 ? data.categories[cat] : '', signal: SIGNALS.find(([b]) => b === sig)?.[1] || '' }), 1500);
+    return () => clearTimeout(t);
+  }, [cat, sig, data]);
+  useEffect(() => {
+    if (q.trim().length < 3) return;
+    const t = setTimeout(() => logEvent('search', { q: q.trim().slice(0, 60) }), 1500);
+    return () => clearTimeout(t);
+  }, [q]);
+  useEffect(() => {
+    if (earn) logEvent('earn-open');
+  }, [earn]);
+  const reveal = async (i) => {
+    const r = await api(`/map/reveal/${i}`, { method: 'POST' });
+    setCard(r.card);
+    setAcct((a) => ({ ...a, credits: r.credits }));
+    setOpened((m) => new Map(m).set(i, r.card.name));
+    track('reveal');
+  };
   const colors = useMemo(() => (data ? categoryColors(data.categories.length) : []), [data]);
   const geojson = useMemo(() => {
     if (!data) return null;
@@ -204,6 +238,7 @@ export default function MapApp({ me, onHome, onLogout, go }) {
     const p = data.points;
     map.flyTo({ center: [p.lng[sel], p.lat[sel]], zoom: Math.max(14, map.getZoom()), pitch: 45, padding: pad(true), duration: 1400, essential: true });
     let gone = false;
+    logEvent('view-business', { category: data.categories[p.cat[sel]] || '', district: data.districts[p.dist[sel]]?.en || '' });
     api(`/map/business/${sel}`)
       .then((c) => !gone && setCard(c))
       .catch((e) => !gone && setCard({ error: e.message }));
@@ -247,6 +282,7 @@ export default function MapApp({ me, onHome, onLogout, go }) {
   // "Near me": find the visitor, fly there and mark the spot (a pulsing blue dot, "You are here", and how sure we are)
   const nearMe = () => {
     if (!navigator.geolocation) return setLocMsg('This browser cannot share your location.');
+    logEvent('near-me');
     setLocating(true);
     setLocMsg('');
     navigator.geolocation.getCurrentPosition(
@@ -376,15 +412,25 @@ export default function MapApp({ me, onHome, onLogout, go }) {
     </div>
   );
 
+  // free plan: the credits and how to get more (10 free for sharing the poster, then the paid plans)
+  const credits = acct?.credits || 0;
   const lockedNote = data?.locked && (
-    <a href={`${APP}/billing`} target="_blank" rel="noreferrer" className="flex items-center gap-3 rounded-2xl bg-gradient-to-r from-brand-600 to-brand-500 p-3 text-white shadow-glow">
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/20"><Lock className="h-4 w-4" /></span>
+    <div className="flex items-center gap-3 rounded-2xl bg-gradient-to-r from-brand-600 to-brand-500 p-3 text-white shadow-glow">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/20"><Coins className="h-4 w-4" /></span>
       <span className="min-w-0 flex-1">
-        <span className="block text-[13px] font-bold">Names are hidden on the free plan</span>
-        <span className="block text-xs text-white/80">Upgrade to see who every advertiser is</span>
+        <span className="block text-[13px] font-bold">{num(credits)} {credits === 1 ? 'credit' : 'credits'} · names hidden</span>
+        <span className="block text-xs text-white/80">1 credit shows one business in full</span>
       </span>
-      <ArrowRight className="h-4 w-4 shrink-0" />
-    </a>
+      {acct && !acct.shareClaimed ? (
+        <button onClick={() => setEarn(true)} className="flex shrink-0 items-center gap-1.5 rounded-full bg-white px-3 py-2 text-xs font-bold text-brand-700 shadow-sm hover:bg-brand-50">
+          <Gift className="h-3.5 w-3.5" /> Get {acct.shareCredits} free
+        </button>
+      ) : (
+        <a href={`${APP}/billing`} target="_blank" rel="noreferrer" className="flex shrink-0 items-center gap-1 rounded-full bg-white px-3 py-2 text-xs font-bold text-brand-700 shadow-sm hover:bg-brand-50">
+          See plans <ArrowRight className="h-3.5 w-3.5" />
+        </a>
+      )}
+    </div>
   );
 
   const list = (
@@ -392,9 +438,12 @@ export default function MapApp({ me, onHome, onLogout, go }) {
       {inView.top.map((i) => (
         <li key={i}>
           <button onClick={() => setSel(i)} className={cn('flex w-full items-center gap-3 rounded-2xl px-2.5 py-2.5 text-left transition', sel === i ? 'bg-brand-50 ring-1 ring-inset ring-brand-200' : dark ? 'hover:bg-white/[0.06]' : 'hover:bg-ink-50')}>
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-bold text-white" style={{ background: colors[p.cat[i]] }}>{initials(p.name[i])}</span>
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-bold text-white" style={{ background: colors[p.cat[i]] }}>{initials(nameOf(i))}</span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[14px] font-semibold">{p.name[i]}</span>
+              <span className="flex items-center gap-1.5 truncate text-[14px] font-semibold">
+                <span className="truncate">{nameOf(i)}</span>
+                {data.locked && opened.has(i) && <Eye className="h-3.5 w-3.5 shrink-0 text-brand-600" aria-label="Opened with a credit" />}
+              </span>
               <span className="block truncate text-xs opacity-55">{data.categories[p.cat[i]]} · {placeOf(data, i)}</span>
             </span>
             <span className="shrink-0 text-right">
@@ -536,7 +585,18 @@ export default function MapApp({ me, onHome, onLogout, go }) {
 
       {/* ================= one business ================= */}
       {sel != null && data && (
-        <BusinessCard i={sel} data={data} card={card} colors={colors} dark={dark} panel={panel} go={go} onClose={() => setSel(null)} />
+        <BusinessCard i={sel} name={nameOf(sel)} data={data} card={card} colors={colors} dark={dark} panel={panel} go={go} acct={acct} onReveal={reveal} onEarn={() => setEarn(true)} onClose={() => setSel(null)} />
+      )}
+
+      {earn && (
+        <EarnCredits
+          acct={acct}
+          districts={data?.districts || []}
+          total={data?.points.name.length || 0}
+          dark={dark}
+          onClose={() => setEarn(false)}
+          onClaimed={(c) => setAcct((a) => ({ ...a, credits: c, shareClaimed: true }))}
+        />
       )}
     </div>
   );
@@ -591,9 +651,25 @@ function Chip({ on, dark, onClick, children }) {
   );
 }
 
-function BusinessCard({ i, data, card, colors, dark, panel, go, onClose }) {
+function BusinessCard({ i, name, data, card, colors, dark, panel, go, acct, onReveal, onEarn, onClose }) {
   const p = data.points;
   const color = colors[p.cat[i]];
+  const [busy, setBusy] = useState(false);
+  const [rerr, setRerr] = useState('');
+  useEffect(() => setRerr(''), [i]);
+  const credits = acct?.credits || 0;
+  const open = async () => {
+    setBusy(true);
+    setRerr('');
+    try {
+      await onReveal(i);
+    } catch (e) {
+      setRerr(e.status === 402 ? 'You have no credits left.' : e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const title = card && !card.error && !card.locked ? card.name : name;
   const contacts = card && !card.error
     ? [
         [Phone, 'Phone', card.phone],
@@ -603,11 +679,11 @@ function BusinessCard({ i, data, card, colors, dark, panel, go, onClose }) {
       ].filter(([, , v]) => v)
     : [];
   return (
-    <aside className={cn('absolute z-20 flex animate-fade-up flex-col overflow-hidden shadow-2xl ring-1 backdrop-blur-xl', panel, 'inset-x-0 bottom-0 max-h-[78svh] rounded-t-[28px] lg:inset-x-auto lg:bottom-4 lg:right-4 lg:top-4 lg:max-h-none lg:w-[380px] lg:rounded-[28px]')} aria-label={p.name[i]}>
+    <aside className={cn('absolute z-20 flex animate-fade-up flex-col overflow-hidden shadow-2xl ring-1 backdrop-blur-xl', panel, 'inset-x-0 bottom-0 max-h-[78svh] rounded-t-[28px] lg:inset-x-auto lg:bottom-4 lg:right-4 lg:top-4 lg:max-h-none lg:w-[380px] lg:rounded-[28px]')} aria-label={title}>
       <div className="relative p-6 pb-5" style={{ background: `linear-gradient(135deg, ${color}55, transparent 70%)` }}>
         <button onClick={onClose} aria-label="Close" className="absolute right-4 top-4 rounded-full p-2 opacity-70 hover:bg-white/10 hover:opacity-100"><X className="h-5 w-5" /></button>
-        <span className="flex h-14 w-14 items-center justify-center rounded-2xl text-lg font-bold text-night-900 shadow-lg" style={{ background: color }}>{initials(p.name[i])}</span>
-        <h2 className="mt-4 pr-8 text-xl font-bold leading-snug">{p.name[i]}</h2>
+        <span className="flex h-14 w-14 items-center justify-center rounded-2xl text-lg font-bold text-night-900 shadow-lg" style={{ background: color }}>{initials(title)}</span>
+        <h2 className="mt-4 pr-8 text-xl font-bold leading-snug">{title}</h2>
         <p className="mt-1 text-sm opacity-70">{data.categories[p.cat[i]]}</p>
         <p className="mt-3 flex items-center gap-1.5 text-sm"><MapPin className="h-4 w-4 text-brand-300" /> {placeOf(data, i)}</p>
       </div>
@@ -661,8 +737,27 @@ function BusinessCard({ i, data, card, colors, dark, panel, go, onClose }) {
         {card?.locked && (
           <div className="rounded-2xl bg-gradient-to-br from-brand-600 to-brand-800 p-4 text-white">
             <p className="flex items-center gap-2 font-semibold"><Lock className="h-4 w-4" /> Name hidden on the free plan</p>
-            <p className="mt-1 text-sm text-white/80">Upgrade to see who this is — their name, their ad text, their Facebook Page and contacts.</p>
-            <a href={`${APP}/billing`} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-sm font-bold text-brand-700">See plans <ArrowRight className="h-4 w-4" /></a>
+            <p className="mt-1 text-sm text-white/80">See who this is — their name, ad text and Facebook Page.</p>
+            {credits > 0 ? (
+              <>
+                <button onClick={open} disabled={busy} className="mt-3 flex w-full items-center justify-center gap-2 rounded-full bg-white px-4 py-2.5 text-sm font-bold text-brand-700 hover:bg-brand-50 disabled:opacity-60">
+                  {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eye className="h-4 w-4" />} View details — 1 credit
+                </button>
+                <p className="mt-2 text-center text-xs text-white/75">You have {num(credits)} {credits === 1 ? 'credit' : 'credits'}</p>
+              </>
+            ) : (
+              <div className="mt-3 grid gap-2">
+                {acct && !acct.shareClaimed && (
+                  <button onClick={onEarn} className="flex items-center justify-center gap-2 rounded-full bg-white px-4 py-2.5 text-sm font-bold text-brand-700 hover:bg-brand-50">
+                    <Gift className="h-4 w-4" /> Get {acct.shareCredits} free credits
+                  </button>
+                )}
+                <a href={`${APP}/billing`} target="_blank" rel="noreferrer" className={cn('inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2.5 text-sm font-bold', acct && !acct.shareClaimed ? 'text-white ring-1 ring-white/40 hover:bg-white/10' : 'bg-white text-brand-700')}>
+                  See plans <ArrowRight className="h-4 w-4" />
+                </a>
+              </div>
+            )}
+            {rerr && <p role="alert" className="mt-2 text-center text-xs font-semibold text-amber-200">{rerr}</p>}
           </div>
         )}
         {card && !card.error && !card.locked && (

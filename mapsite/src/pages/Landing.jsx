@@ -5,12 +5,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Activity, ArrowRight, ArrowUpRight, BadgeCheck, BarChart3, Bell, Briefcase, Building2, CalendarClock, Clapperboard, Crosshair, Globe, Layers, Mail,
-  MapPin, Megaphone, MessageCircle, MessagesSquare, PhoneCall, Radar, Rocket, Search, ShieldCheck, Sparkles, Store, Target, TrendingUp, Users, Wrench,
+  MapPin, Megaphone, MessageCircle, MessagesSquare, PhoneCall, Radar, Rocket, Search, ShieldCheck, Sparkles, Store, Target, TrendingUp, Users, Wrench, Download, Gift,
 } from 'lucide-react';
 import HexMap from '../components/HexMap';
 import BizSearch from '../components/BizSearch';
 import RemoveModal from '../components/RemoveModal';
-import { api, categoryColors, cn, compact, num, pct } from '../lib/util';
+import { api, categoryColors, cn, compact, distSlug, num, pct, track } from '../lib/util';
 
 const COUNTRIES = [
   ['BD', 'Bangladesh', true], ['IN', 'India'], ['PK', 'Pakistan'], ['NP', 'Nepal'], ['LK', 'Sri Lanka'], ['AE', 'UAE'], ['SA', 'Saudi Arabia'], ['MY', 'Malaysia'], ['ID', 'Indonesia'], ['PH', 'Philippines'], ['EG', 'Egypt'], ['NG', 'Nigeria'],
@@ -36,6 +36,7 @@ export default function Landing({ me, go, onOpenMap, onLogin, onLogout }) {
   }, []);
 
   const top = useMemo(() => (t ? t.districts.map((d, i) => ({ ...d, i })).sort((a, b) => b.pages - a.pages) : []), [t]);
+  const districtsAll = useMemo(() => top.filter((d) => d.pages > 0).sort((a, b) => a.en.localeCompare(b.en)), [top]);
   const cats = t?.categories?.filter((c) => c.name !== 'Other').slice(0, 8) || [];
   const colors = useMemo(() => categoryColors(t?.categories?.length || 2), [t]);
   const T = t?.totals;
@@ -204,7 +205,7 @@ export default function Landing({ me, go, onOpenMap, onLogin, onLogout }) {
                   <li key={d.en} className="flex items-center gap-3">
                     <span className="w-5 text-right text-xs font-bold text-ink-400">{n + 1}</span>
                     <div className="min-w-0 flex-1">
-                      <div className="flex justify-between text-sm"><span className="font-semibold">{d.en}</span><span className="font-bold tabular-nums">{num(d.pages)}</span></div>
+                      <div className="flex justify-between text-sm"><a href={`/d/${distSlug(d.en)}`} onClick={(e) => { e.preventDefault(); go(`/d/${distSlug(d.en)}`); }} className="font-semibold hover:text-brand-700 hover:underline">{d.en}</a><span className="font-bold tabular-nums">{num(d.pages)}</span></div>
                       <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-ink-100"><div className="h-full rounded-full bg-gradient-to-r from-brand-400 to-brand-600" style={{ width: `${Math.max(4, (Math.log1p(d.pages) / Math.log1p(top[0]?.pages || 1)) * 100)}%` }} /></div>
                     </div>
                   </li>
@@ -214,6 +215,48 @@ export default function Landing({ me, go, onOpenMap, onLogin, onLogout }) {
             </div>
           </div>
         </div>
+      </section>
+
+      {/* ================= the poster: download, post, 10 free credits ================= */}
+      <section id="poster" className="mx-auto max-w-7xl scroll-mt-24 px-5 py-16">
+        <div className="grid items-center gap-10 rounded-[36px] bg-white p-6 shadow-card ring-1 ring-ink-200/70 sm:p-10 lg:grid-cols-[1fr_1.1fr]">
+          <div>
+            <p className="chip"><Gift className="h-3.5 w-3.5" /> 10 free credits</p>
+            <h2 className="mt-4 font-display text-3xl font-extrabold leading-tight tracking-[-0.02em] sm:text-4xl">Post the live map. <span className="text-brand-600">Get 10 businesses free.</span></h2>
+            <ol className="mt-6 space-y-4">
+              {[
+                ['Download the poster', 'All of Bangladesh, or your own district.'],
+                ['Post it on your Facebook', 'Public, with a line about it.'],
+                ['Paste the post link on the map', 'You get 10 credits. 1 credit shows one business in full — name, ad text and Facebook Page.'],
+              ].map(([a, b], k) => (
+                <li key={a} className="flex gap-3">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-600 text-sm font-bold text-white">{k + 1}</span>
+                  <span><b className="block">{a}</b><span className="text-sm text-ink-500">{b}</span></span>
+                </li>
+              ))}
+            </ol>
+            <div className="mt-7 flex flex-wrap gap-2.5">
+              <a href="/api/map/poster.png?size=square&download=1" download onClick={() => track('poster-download', { size: 'square', district: 'bd', from: 'home' })} className="btn-primary"><Download className="h-4 w-4" /> Download the poster</a>
+              <a href="/api/map/poster.png?size=story&download=1" download onClick={() => track('poster-download', { size: 'story', district: 'bd', from: 'home' })} className="btn-dark"><Download className="h-4 w-4" /> Story size</a>
+            </div>
+            <button onClick={() => onOpenMap()} className="mt-4 text-sm font-semibold text-brand-700 hover:underline">{me?.user ? 'Open the map to claim your credits →' : 'Sign up free to claim your credits →'}</button>
+          </div>
+          <img src="/api/map/poster.png?size=square" alt="Poster: businesses advertising on Facebook across Bangladesh, live" width="1080" height="1080" loading="lazy" className="aspect-square w-full rounded-[28px] bg-brand-700 shadow-float" />
+        </div>
+        {districtsAll.length > 0 && (
+          <nav aria-label="All districts" className="mt-10">
+            <p className="text-center text-sm font-semibold text-ink-500">Every district's own page and poster</p>
+            <ul className="mt-4 flex flex-wrap justify-center gap-2">
+              {districtsAll.map((d) => (
+                <li key={d.en}>
+                  <a href={`/d/${distSlug(d.en)}`} onClick={(e) => { e.preventDefault(); go(`/d/${distSlug(d.en)}`); }} className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-sm font-semibold text-ink-700 ring-1 ring-ink-200 transition hover:text-brand-700 hover:ring-brand-300">
+                    {d.en} <span className="text-xs text-ink-400">{num(d.pages)}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        )}
       </section>
 
       {/* ================= market intelligence ================= */}
@@ -316,7 +359,7 @@ function Nav({ signedIn, onLogin, onLogout, onOpenMap }) {
           <span className="whitespace-nowrap font-display text-[15px] font-extrabold tracking-tight">BD Live Ad Map</span>
         </a>
         <nav className="hidden items-center gap-1 rounded-full bg-white/10 p-1 text-sm font-medium ring-1 ring-white/20 backdrop-blur lg:flex">
-          {[['#signals', 'Signals'], ['#card', 'For businesses'], ['#districts', 'Districts'], ['#market', 'Market'], ['#countries', 'Countries']].map(([h, l]) => (
+          {[['#signals', 'Signals'], ['#card', 'For businesses'], ['#districts', 'Districts'], ['#poster', 'Free credits'], ['#market', 'Market'], ['#countries', 'Countries']].map(([h, l]) => (
             <a key={h} href={h} className="rounded-full px-4 py-1.5 text-white/85 transition hover:bg-white/15 hover:text-white">{l}</a>
           ))}
         </nav>

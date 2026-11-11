@@ -172,3 +172,111 @@ export function cardPng(profile, size, version) {
   cache.set(key, png);
   return png;
 }
+
+// ---------- the shareable poster: all of Bangladesh, or one district ("Narayanganj: 1,358 businesses advertising")
+export const distSlug = (en) => String(en).toLowerCase().replace(/'/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+const today = () => new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Dhaka' });
+
+function bubbles(t, focus, x, y, w, h) {
+  const { d, at } = outline(x, y, w, h);
+  const max = Math.max(1, ...t.districts.map((q) => q.pages));
+  const order = t.districts.map((q, i) => ({ ...q, i })).sort((a, b) => a.pages - b.pages); // small first, big on top
+  const hot = new Set(t.districts.map((q, i) => ({ q, i })).sort((a, b) => b.q.pages - a.q.pages).slice(0, 5).map((o) => o.i));
+  let out = `<path d="${d}" fill="rgba(255,255,255,0.14)" stroke="rgba(255,255,255,0.5)" stroke-width="1.5" stroke-linejoin="round"/>`;
+  for (const q of order) {
+    if (!q.pages) continue;
+    const [cx, cy] = at(q.lng, q.lat);
+    const r = 3 + Math.sqrt(q.pages / max) * (w / 9);
+    const on = focus != null ? q.i === focus : hot.has(q.i);
+    out += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${on ? 'rgba(245,158,11,0.85)' : 'rgba(255,255,255,0.32)'}" stroke="${on ? '#FFE3A3' : 'rgba(255,255,255,0.75)'}" stroke-width="${on ? 2.5 : 1.2}"/>`;
+  }
+  if (focus != null) {
+    const q = t.districts[focus];
+    const [cx, cy] = at(q.lng, q.lat);
+    const lw = 30 + q.en.length * 12;
+    out += `<rect x="${cx + 14}" y="${cy - 54}" width="${lw}" height="36" rx="18" fill="#FFFFFF"/><text x="${cx + 14 + lw / 2}" y="${cy - 30}" text-anchor="middle" font-family="Inter" font-weight="700" font-size="18" fill="#0F172A">${esc(q.en)}</text>`;
+  }
+  return out;
+}
+
+/** Up to three lines (the poster's title is longer than a card's name). */
+function threeLines(text, max) {
+  const out = [''];
+  for (const w of String(text).split(/\s+/)) {
+    const cur = out[out.length - 1];
+    if ((cur + ' ' + w).trim().length <= max) out[out.length - 1] = (cur + ' ' + w).trim();
+    else out.push(w);
+  }
+  return out.slice(0, 3);
+}
+
+function listCard(rows, title, x, y, w) {
+  const max = Math.max(1, ...rows.map((r) => r[1]));
+  let out = `<rect x="${x}" y="${y}" width="${w}" height="${86 + rows.length * 58}" rx="28" fill="#FFFFFF"/>
+    <text x="${x + 28}" y="${y + 46}" font-family="Inter" font-weight="700" font-size="20" fill="#64748B">${esc(title)}</text>`;
+  rows.forEach(([label, n], k) => {
+    const ry = y + 100 + k * 58;
+    out += `<text x="${x + 28}" y="${ry}" font-family="Inter" font-weight="700" font-size="21" fill="#0F172A">${esc(label.length > 22 ? `${label.slice(0, 21)}…` : label)}</text>
+      <text x="${x + w - 28}" y="${ry}" text-anchor="end" font-family="Plus Jakarta Sans" font-weight="800" font-size="21" fill="#1A56F0">${fmt(n)}</text>
+      <rect x="${x + 28}" y="${ry + 12}" width="${w - 56}" height="8" rx="4" fill="#EDF1F7"/>
+      <rect x="${x + 28}" y="${ry + 12}" width="${Math.max(8, ((w - 56) * Math.log1p(n)) / Math.log1p(max))}" height="8" rx="4" fill="#3170FF"/>`;
+  });
+  return out;
+}
+
+function statStrip(stats, x, y, w) {
+  const bw = (w - 24) / stats.length;
+  let out = `<rect x="${x - 12}" y="${y - 12}" width="${w + 24}" height="124" rx="30" fill="#FFFFFF"/>`;
+  stats.forEach(([big, small], k) => {
+    const bx = x + k * (bw + 12);
+    out += `<rect x="${bx}" y="${y}" width="${bw}" height="100" rx="22" fill="#F5F7FB"/>
+      <text x="${bx + 22}" y="${y + 50}" font-family="Plus Jakarta Sans" font-weight="800" font-size="32" fill="#1A56F0">${esc(big)}</text>
+      <text x="${bx + 22}" y="${y + 80}" font-family="Inter" font-weight="500" font-size="18" fill="#64748B">${esc(small)}</text>`;
+  });
+  return out;
+}
+
+function posterSvg(t, focus, size) {
+  const [W, H] = size === 'story' ? [1080, 1920] : [1080, 1080];
+  const T = t.totals;
+  const q = focus != null ? t.districts[focus] : null;
+  const title = q ? `${fmt(q.pages)} businesses in ${q.en} are advertising on Facebook` : `${fmt(T.businesses)} businesses are advertising on Facebook in Bangladesh`;
+  const rows = q
+    ? (q.top || []).filter(([c]) => c !== 'Other').slice(0, 3).map(([c, n]) => [c, n]).concat((q.areas || []).slice(0, 2).map(([a, n]) => [`Area: ${a}`, n]))
+    : [...t.districts].sort((a, b) => b.pages - a.pages).slice(0, 5).map((d) => [d.en, d.pages]);
+  const stats = q
+    ? [[fmt(q.ads), 'ads collected'], [`+${fmt(q.new7 || 0)}`, 'new this week'], [`${Math.round(((q.sig?.noWebsite || 0) / Math.max(1, q.pages)) * 100)}%`, 'have no website']]
+    : [[fmt(T.ads), 'ads collected'], ['64', 'districts covered'], [`+${fmt(T.newThisWeek || 0)}`, 'new this week']];
+  let body = background(W, H);
+  body += brand(64, 56, 1.1);
+  body += `<rect x="${W - 64 - 250}" y="62" width="250" height="44" rx="22" fill="rgba(255,255,255,0.18)"/><circle cx="${W - 64 - 226}" cy="84" r="6" fill="#34D399"/>
+    <text x="${W - 64 - 210}" y="91" font-family="Inter" font-weight="700" font-size="18" fill="#FFFFFF">LIVE · ${esc(today())}</text>`;
+  const tl = threeLines(title, size === 'story' ? 22 : 30);
+  const ts = size === 'story' ? 66 : 54;
+  const y0 = size === 'story' ? 240 : 190;
+  tl.forEach((l, k) => (body += `<text x="64" y="${y0 + k * ts * 1.12}" font-family="Plus Jakarta Sans" font-weight="800" font-size="${ts}" letter-spacing="${-ts / 40}" fill="#FFFFFF">${esc(l)}</text>`));
+  const top = y0 + tl.length * ts * 1.12;
+  if (size === 'story') {
+    body += bubbles(t, focus, 120, top + 20, 840, 720);
+    body += listCard(rows, q ? `What ${q.en} advertises` : 'Most active districts', 64, top + 770, W - 128);
+    body += statStrip(stats, 76, H - 330, W - 152);
+    body += `<text x="${W / 2}" y="${H - 120}" text-anchor="middle" font-family="Inter" font-weight="500" font-size="28" fill="#FFFFFF" opacity="0.9">See who is advertising near you</text>
+      <rect x="${W / 2 - 230}" y="${H - 96}" width="460" height="64" rx="32" fill="#FFFFFF"/>
+      <text x="${W / 2}" y="${H - 54}" text-anchor="middle" font-family="Plus Jakarta Sans" font-weight="800" font-size="28" fill="#1A56F0">map.specter.monster</text>`;
+  } else {
+    body += bubbles(t, focus, 40, top + 4, 600, 640 - (top - 230));
+    body += listCard(rows, q ? `What ${q.en} advertises` : 'Most active districts', 640, top + 20, 376);
+    body += statStrip(stats, 76, H - 230, W - 152);
+    body += `<text x="${W / 2}" y="${H - 50}" text-anchor="middle" font-family="Inter" font-weight="700" font-size="22" fill="#FFFFFF">See who is advertising near you → map.specter.monster</text>`;
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${body}</svg>`;
+}
+
+export function posterPng(teaser, focus, size, version) {
+  const key = `poster:${focus ?? 'bd'}:${size}:${version}`;
+  if (cache.has(key)) return cache.get(key);
+  const png = new Resvg(posterSvg(teaser, focus, size), { font: { fontFiles: FONTS, loadSystemFonts: false, defaultFontFamily: 'Inter' }, fitTo: { mode: 'original' } }).render().asPng();
+  if (cache.size > 400) cache.delete(cache.keys().next().value);
+  cache.set(key, png);
+  return png;
+}

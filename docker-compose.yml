@@ -16,15 +16,53 @@ services:
       WEB_PROCESSES: 3
     ports: ["127.0.0.1:3002:4000"]
     restart: unless-stopped
-    networks: [db, proxy]
+    networks: [db, proxy, stats]
     mem_limit: 6g
     cpus: 4
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
 
+  # website analytics for map.specter.monster (no cookies). Visitors reach it only through the app
+  # (/stats/script.js and /stats/api/send, app.js); its dashboard is on 127.0.0.1:3008 (this PC only).
+  # UMAMI_DB_PASSWORD and UMAMI_APP_SECRET come from ./.env
+  umami:
+    image: ghcr.io/umami-software/umami:postgresql-v2.15.1
+    container_name: fb-leads-umami
+    environment:
+      DATABASE_URL: postgresql://umami:${UMAMI_DB_PASSWORD}@umami-db:5432/umami
+      APP_SECRET: ${UMAMI_APP_SECRET}
+      DISABLE_TELEMETRY: "1"
+      CLIENT_IP_HEADER: x-client-ip
+    ports: ["127.0.0.1:3008:3000"]
+    depends_on: [umami-db]
+    restart: unless-stopped
+    networks: [stats]
+    mem_limit: 768m
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+  umami-db:
+    image: postgres:16-alpine
+    container_name: fb-leads-umami-db
+    environment:
+      POSTGRES_DB: umami
+      POSTGRES_USER: umami
+      POSTGRES_PASSWORD: ${UMAMI_DB_PASSWORD}
+    volumes: [umami-db:/var/lib/postgresql/data]
+    restart: unless-stopped
+    networks: [stats]
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  umami-db:
+
 networks:
   db:
     external: true
   proxy:
     external: true
+  stats: {} # its own network: only the app and Umami are on it

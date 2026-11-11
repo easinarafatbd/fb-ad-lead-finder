@@ -3,6 +3,7 @@
 // Creates temporary users/pages (prefix e2e-), checks multi-user isolation, the worker flow and the safety fixes,
 // then deletes everything it created.
 import crypto from 'node:crypto';
+import http from 'node:http';
 import { connect, col } from './src/db.js';
 import { createUser } from './src/auth.js';
 import { deleteWorkspaceData } from './src/projects.js';
@@ -485,6 +486,64 @@ try {
     ok((await req('GET', '/api/map/b/no-such-business-zzzz')).status === 404, 'unknown business → 404');
     ok((await req('POST', '/api/map/waitlist', { body: { email: `e2e-${tag}@test.local`, country: 'India' } })).status === 200, 'country waitlist accepts an email');
     await col('mapwaitlist').deleteMany({ email: `e2e-${tag}@test.local` });
+
+    // districts: their data, their poster, their own page (map host) — counts only, never a name
+    const dj = await req('GET', '/api/map/district/dhaka');
+    ok(dj.status === 200 && dj.json.pages >= 1 && dj.json.en === 'Dhaka' && dj.json.rank >= 1 && !JSON.stringify(dj.json).includes('Banani Shop'), 'district data: counts, no names');
+    ok((await req('GET', '/api/map/district/atlantis')).status === 404, 'unknown district → 404');
+    for (const q of ['size=square', 'size=story&district=dhaka']) {
+      const pr = await fetch(`${BASE}/api/map/poster.png?${q}`);
+      const pb = Buffer.from(await pr.arrayBuffer());
+      ok(pr.status === 200 && pb.slice(1, 4).toString() === 'PNG', `poster (${q}) is a PNG`);
+    }
+    const onMap = (path) =>
+      new Promise((resolve, reject) => {
+        const u = new URL(BASE + path);
+        http.get({ host: u.hostname, port: u.port, path: u.pathname, headers: { host: `map.localhost:${u.port}` } }, (r) => {
+          let s = '';
+          r.on('data', (c) => (s += c));
+          r.on('end', () => resolve({ status: r.statusCode, text: s }));
+        }).on('error', reject);
+      });
+    const dp = await onMap('/d/dhaka');
+    ok(dp.status === 200 && dp.text.includes('businesses in Dhaka') && dp.text.includes('/api/map/poster.png?district=dhaka') && dp.text.includes('rel="canonical"'), 'district page: title, text and poster preview in the HTML');
+    const sm = await onMap('/sitemap.xml');
+    ok(sm.status === 200 && sm.text.includes('/d/dhaka') && !sm.text.includes('/b/'), 'map sitemap: district pages, no business pages');
+    ok((await onMap('/robots.txt')).text.includes('Disallow: /b/'), 'map robots.txt keeps business pages out of search');
+    ok((await onMap(`/b/${hit?.slug}`)).text.includes('noindex'), 'business page: noindex');
+
+    // credits on the free plan: 0 at first; share the poster → 10; "View details" = 1 credit, once per business
+    const me0 = await req('GET', '/api/map/me', { cookie: b.cookie });
+    ok(me0.status === 200 && me0.json.credits === 0 && me0.json.shareClaimed === false && !me0.json.names, 'map credits: a new free account has none');
+    ok((await req('POST', `/api/map/reveal/${at}`, { cookie: b.cookie })).status === 402, 'reveal without credits → 402');
+    ok((await req('POST', '/api/map/share-claim', { cookie: b.cookie, body: { url: 'https://example.com/post/123456' } })).status === 400, 'share claim: only a Facebook link');
+    const postUrl = `https://www.facebook.com/e2e.${tag}/posts/1234567890`;
+    const sc = await req('POST', '/api/map/share-claim', { cookie: b.cookie, body: { url: postUrl } });
+    ok(sc.status === 200 && sc.json.credits === 10, 'share claim → 10 credits');
+    ok((await req('POST', '/api/map/share-claim', { cookie: b.cookie, body: { url: `${postUrl}9` } })).status === 409, 'share credits only once per account');
+    const rv = await req('POST', `/api/map/reveal/${at}`, { cookie: b.cookie });
+    ok(rv.status === 200 && rv.json.card.name === 'E2E Banani Shop' && rv.json.credits === 9 && rv.json.card.phone === '+880 17•• ••• •••', 'reveal: the name for 1 credit, phone still masked');
+    ok((await req('POST', `/api/map/reveal/${at}`, { cookie: b.cookie })).json.credits === 9, 'reveal the same business again: free');
+    ok((await req('GET', `/api/map/business/${at}`, { cookie: b.cookie })).json.locked === false, 'a revealed business stays open');
+    ok((await req('GET', '/api/map/me', { cookie: b.cookie })).json.revealed.some((r) => r.i === at && r.name === 'E2E Banani Shop'), 'map/me lists revealed businesses with names');
+    ok((await req('POST', '/api/map/event', { cookie: b.cookie, body: { type: 'hack' } })).status === 400, 'unknown activity event → 400');
+    ok((await req('POST', '/api/map/event', { cookie: b.cookie, body: { type: 'poster-download', data: { size: 'square' } } })).status === 200, 'activity event saved');
+
+    // Admin → Map users: the list, one user's activity, credits, share check; members can't see it
+    ok((await req('GET', '/api/admin/map-users/stats', { cookie: b.cookie })).status === 403, 'map users admin: members → 403');
+    const ms = await req('GET', '/api/admin/map-users/stats', { cookie: a.cookie });
+    ok(ms.status === 200 && ms.json.total >= 1 && ms.json.events.some((e) => e.type === 'reveal'), 'map users admin: stats with activity');
+    const ml = await req('GET', `/api/admin/map-users?q=${encodeURIComponent(B.email)}`, { cookie: a.cookie });
+    const mrow = ml.json.users?.find((u) => u.email === B.email);
+    ok(ml.status === 200 && mrow && mrow.reveals === 1 && mrow.credits === 9 && mrow.share?.url === postUrl, 'map users admin: the user with credits, reveals and share');
+    const mu = await req('GET', `/api/admin/map-users/${mrow?.id}`, { cookie: a.cookie });
+    ok(mu.status === 200 && mu.json.events.some((e) => e.type === 'share-claim') && mu.json.revealed[0]?.name === 'E2E Banani Shop', 'map users admin: one user\'s activity and opened businesses');
+    ok((await req('POST', `/api/admin/map-users/${mrow?.id}/map-credits`, { cookie: a.cookie, body: { delta: 5 } })).json.credits === 14, 'map users admin: add credits');
+    ok((await req('POST', `/api/admin/map-users/${mrow?.id}/share-revoke`, { cookie: a.cookie })).json.credits === 4, 'map users admin: take back a share');
+    ok((await req('GET', '/api/admin/map-users/site-stats', { cookie: a.cookie })).status === 200, 'map users admin: website analytics answers');
+    await col('mapreveals').deleteMany({ workspaceId: B.workspaceId });
+    await col('mapshares').deleteMany({ url: { $regex: `^https://www.facebook.com/e2e.${tag}/` } });
+    await col('mapevents').deleteMany({ userId: { $in: [A._id, B._id] } });
     await col('leads').deleteMany({ pageId: { $in: [id(1), id(2), id(3)] } });
   }
 

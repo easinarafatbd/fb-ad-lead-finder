@@ -61,6 +61,13 @@ async function open() {
     // asked every few seconds: "pages read today" (dashboard, engine) and "not billed yet" (every 10 s)
     db.collection('pages').createIndex({ lastAttemptAt: -1 }),
     db.collection('pages').createIndex({ 'geo.dist': 1, adCount: -1 }), // Market Map: one district's Pages
+    db.collection('mapreveals').createIndex({ workspaceId: 1, pageId: 1 }, { unique: true }), // the public map: businesses opened with a credit
+    db.collection('mapshares').createIndex({ url: 1 }, { unique: true }), // the public map: a shared post earns credits once
+    // the public map: what each signed-in user did (Admin → Map users), kept 180 days
+    db.collection('mapevents').createIndex({ userId: 1, at: -1 }),
+    db.collection('mapevents').createIndex({ at: 1 }, { expireAfterSeconds: 180 * 86400 }),
+    db.collection('mapevents').createIndex({ type: 1, at: -1 }),
+    db.collection('users').createIndex({ mapSeenAt: -1 }, { sparse: true }),
     db.collection('leads').createIndex({ ledgered: 1 }, { partialFilterExpression: { ledgered: false } }),
     db.collection('leads').createIndex({ workspaceId: 1, scrapedAt: -1 }),
     db.collection('leads').createIndex({ workspaceId: 1, status: 1 }),

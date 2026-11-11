@@ -3,7 +3,7 @@
 //   /api/auth/*    login / logout / me
 //   /api/admin/*   admins only
 //   /api/*         logged-in users, limited to their own workspace
-import { profileBySlug, publicMapRoutes, userMapRoutes } from './geo/publicMap.js';
+import { allDistricts, districtInfo, profileBySlug, publicMapRoutes, userMapRoutes } from './geo/publicMap.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -138,6 +138,57 @@ export function createApp() {
     res.type('text/plain').sendFile(path.join(here, '..', '..', 'apps-script', 'Code.gs')),
   );
 
+  // website analytics (Umami, its own container — docker-compose.yml): the map site loads the script and sends page
+  // views through here, so the browser only ever talks to our own address (the CSP stays 'self', no ad-blocker lists)
+  const UMAMI = process.env.UMAMI_URL || 'http://fb-leads-umami:3000';
+  app.get('/stats/script.js', async (req, res) => {
+    if (!isMapHost(req) || !process.env.UMAMI_WEBSITE_ID) return res.status(404).end();
+    try {
+      const r = await fetch(`${UMAMI}/script.js`, { signal: AbortSignal.timeout(5000) });
+      if (!r.ok) return res.status(502).end();
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.type('application/javascript').send(Buffer.from(await r.arrayBuffer()));
+    } catch {
+      res.status(502).end();
+    }
+  });
+  app.post('/stats/api/send', async (req, res) => {
+    if (!isMapHost(req) || !process.env.UMAMI_WEBSITE_ID) return res.status(404).end();
+    // only our own site's events
+    if (req.body?.payload?.website !== process.env.UMAMI_WEBSITE_ID) return res.status(400).end();
+    try {
+      const r = await fetch(`${UMAMI}/api/send`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'user-agent': String(req.get('user-agent') || ''), 'x-client-ip': req.get('cf-connecting-ip') || req.ip || '' },
+        body: JSON.stringify(req.body),
+        signal: AbortSignal.timeout(5000),
+      });
+      res.status(r.status).type('text/plain').send(await r.text());
+    } catch {
+      res.status(502).end();
+    }
+  });
+
+  // the map site's own robots.txt and sitemap (its home and the 64 district pages; business pages stay out)
+  app.get(['/robots.txt', '/sitemap.xml'], (req, res, next) => {
+    if (!isMapHost(req)) return next();
+    const base = `https://${req.get('host')}`;
+    res.removeHeader('Content-Security-Policy');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    if (req.path === '/robots.txt') return res.type('text/plain; charset=utf-8').send(`User-agent: *\nAllow: /\nDisallow: /map\nDisallow: /b/\nDisallow: /api/\n\nSitemap: ${base}/sitemap.xml\n`);
+    dbReady(req, res, async () => {
+      try {
+        const day = new Date().toISOString().slice(0, 10);
+        const urls = [`${base}/`, ...(await allDistricts()).filter((d) => d.pages > 0).map((d) => `${base}/d/${d.slug}`)];
+        res.type('application/xml; charset=utf-8').send(
+          `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `  <url><loc>${u}</loc><lastmod>${day}</lastmod><changefreq>daily</changefreq></url>`).join('\n')}\n</urlset>\n`,
+        );
+      } catch (e) {
+        next(e);
+      }
+    });
+  });
+
   // SEO files: handle both with and without trailing slash so Google Search Console never hits the SPA fallback
   const distDir = path.join(here, '..', '..', 'dashboard', 'dist');
   app.get(['/sitemap.xml', '/sitemap.xml/', '/sitemap_index.xml', '/sitemap-index.xml'], (req, res) => {
@@ -220,24 +271,67 @@ export function createApp() {
   });
   // a business's own page: the page's HTML gets that business's link preview (Facebook / WhatsApp read these tags)
   const htmlEsc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  // the map site's index.html with one page's own title, description, link preview and (for crawlers) its text
+  // the map site's index.html, with the analytics script when Umami is set up (.env UMAMI_WEBSITE_ID)
+  const mapIndex = () => {
+    const html = fs.readFileSync(path.join(mapDist, 'index.html'), 'utf8');
+    const id = String(process.env.UMAMI_WEBSITE_ID || '').replace(/[^a-f0-9-]/gi, '');
+    return id ? html.replace('</head>', `<script defer src="/stats/script.js" data-website-id="${id}" data-host-url="/stats" data-do-not-track="true"></script></head>`) : html;
+  };
+  const mapPage = ({ title, desc, image, w, h, url, noindex, body }) => {
+    const html = mapIndex();
+    const tags = [
+      ['og:title', title], ['og:description', desc], ['og:image', image], ['og:image:width', w], ['og:image:height', h], ['og:url', url], ['og:type', 'website'],
+    ].map(([k, v]) => `<meta property="${k}" content="${htmlEsc(v)}" />`).join('');
+    return html
+      .replace(/<title>[^<]*<\/title>/, `<title>${htmlEsc(title)}</title>`)
+      .replace(/<meta name="description"[^>]*>/, `<meta name="description" content="${htmlEsc(desc)}" />`)
+      .replace(/<meta property="og:[^>]*>/g, '')
+      .replace('</head>', `${tags}<meta name="twitter:image" content="${htmlEsc(image)}" /><link rel="canonical" href="${htmlEsc(url)}" />${noindex ? '<meta name="robots" content="noindex, follow" />' : ''}</head>`)
+      .replace('<div id="root"></div>', `<div id="root">${body || ''}</div>`);
+  };
   app.get(/^\/b\/([a-z0-9-]{3,80})$/, (req, res, next) => {
     if (!isMapHost(req)) return next();
     dbReady(req, res, async () => {
       try {
         const p = await profileBySlug(req.params[0]);
-        const html = fs.readFileSync(path.join(mapDist, 'index.html'), 'utf8');
-        if (!p) return res.status(404).type('html').send(html);
+        if (!p) return res.status(404).type('html').send(mapIndex());
         const base = `https://${req.get('host')}`;
-        const title = `${p.name} is on BD Live Ad Map`;
-        const desc = `${p.category} in ${p.place} · ${p.ads} ads · #${p.rankDistrict} advertiser in ${p.district}. See every business advertising on Facebook in Bangladesh.`;
-        const tags = [
-          ['og:title', title], ['og:description', desc], ['og:image', `${base}/api/map/card/${p.slug}.png?size=og`], ['og:image:width', '1200'], ['og:image:height', '630'],
-          ['og:url', `${base}/b/${p.slug}`], ['og:type', 'website'],
-        ].map(([k, v]) => `<meta property="${k}" content="${htmlEsc(v)}" />`).join('');
-        const out = html
-          .replace(/<title>[^<]*<\/title>/, `<title>${htmlEsc(title)}</title>`)
-          .replace(/<meta property="og:[^>]*>/g, '')
-          .replace('</head>', `${tags}<meta name="twitter:image" content="${base}/api/map/card/${p.slug}.png?size=og" /></head>`);
+        const out = mapPage({
+          title: `${p.name} is on BD Live Ad Map`,
+          desc: `${p.category} in ${p.place} · ${p.ads} ads · #${p.rankDistrict} advertiser in ${p.district}. See every business advertising on Facebook in Bangladesh.`,
+          image: `${base}/api/map/card/${p.slug}.png?size=og`, w: '1200', h: '630', url: `${base}/b/${p.slug}`,
+          noindex: true, // a business's page is for sharing, not for search results
+        });
+        res.setHeader('Cache-Control', 'no-cache');
+        res.type('html').send(out);
+      } catch (e) {
+        next(e);
+      }
+    });
+  });
+  // a district's page: full text in the HTML for search engines, the district poster as its link preview
+  app.get(/^\/d\/([a-z0-9-]{2,40})$/, (req, res, next) => {
+    if (!isMapHost(req)) return next();
+    dbReady(req, res, async () => {
+      try {
+        const d = await districtInfo(req.params[0]);
+        if (!d) return res.status(404).type('html').send(mapIndex());
+        const base = `https://${req.get('host')}`;
+        const n = d.pages.toLocaleString('en-US');
+        const noSite = Math.round(((d.sig.noWebsite || 0) / Math.max(1, d.pages)) * 100);
+        const cats = d.top.slice(0, 3).map(([c]) => c);
+        const title = `${n} businesses in ${d.en} advertising on Facebook — BD Live Ad Map`;
+        const desc = `${n} businesses in ${d.en} (${d.division}) are running Facebook ads${cats.length ? `, most in ${cats.join(', ')}` : ''}. ${noSite}% have no website. Live data for agencies, freelancers and marketers.`;
+        const li = (a) => a.map((x) => `<li>${x}</li>`).join('');
+        const body = `<main style="max-width:760px;margin:40px auto;padding:0 16px;font-family:Inter,sans-serif;color:#0F172A">
+<h1>${htmlEsc(n)} businesses in ${htmlEsc(d.en)} are advertising on Facebook</h1>
+<p>${htmlEsc(desc)}</p>
+<h2>What ${htmlEsc(d.en)} advertises</h2><ul>${li(d.top.slice(0, 8).map(([c, k]) => `${htmlEsc(c)}: ${k.toLocaleString('en-US')}`))}</ul>
+<h2>Busiest areas in ${htmlEsc(d.en)}</h2><ul>${li(d.areas.map(([a, k]) => `${htmlEsc(a)}: ${k.toLocaleString('en-US')}`))}</ul>
+<h2>More districts in ${htmlEsc(d.division)} division</h2><ul>${li(d.near.map((x) => `<a href="/d/${x.slug}">${htmlEsc(x.en)}</a>`))}</ul>
+<p><a href="/">See the live map of Bangladesh</a></p></main>`;
+        const out = mapPage({ title, desc, image: `${base}/api/map/poster.png?district=${d.slug}`, w: '1080', h: '1080', url: `${base}/d/${d.slug}`, body });
         res.setHeader('Cache-Control', 'no-cache');
         res.type('html').send(out);
       } catch (e) {
@@ -250,7 +344,11 @@ export function createApp() {
     mapStatic(req, res, () => {
       if (req.method !== 'GET') return next();
       res.setHeader('Cache-Control', 'no-cache');
-      res.sendFile(path.join(mapDist, 'index.html'), (e) => e && next());
+      try {
+        res.type('html').send(mapIndex());
+      } catch {
+        next();
+      }
     });
   });
 

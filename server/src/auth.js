@@ -100,6 +100,27 @@ export function checkProfile(b = {}) {
   return { firstName, lastName, country, phone: phone.number };
 }
 
+/** Who signed up and how they found us (asked on the map site; optional elsewhere). Shown in Admin → Map users. */
+export const WORK = ['student', 'freelancer', 'agency', 'business', 'marketer', 'job', 'other'];
+export const HEARD = ['facebook', 'youtube', 'tiktok', 'instagram', 'linkedin', 'google', 'friend', 'whatsapp', 'other'];
+export function aboutOf(req) {
+  const b = req.body || {};
+  const cut = (v, n) => String(v || '').trim().replace(/\s+/g, ' ').slice(0, n);
+  const site = /^map\./i.test(req.hostname || '') ? 'map' : 'app';
+  const work = WORK.includes(b.work) ? b.work : '';
+  const heardFrom = HEARD.includes(b.heardFrom) ? b.heardFrom : '';
+  if (site === 'map' && !work) throw httpError(400, 'Choose what you do');
+  if (site === 'map' && !heardFrom) throw httpError(400, 'Tell us where you heard about us');
+  const u = b.utm || {};
+  return {
+    site, work, heardFrom,
+    heardOther: cut(b.heardOther, 80),
+    utm: { source: cut(u.source, 60), medium: cut(u.medium, 60), campaign: cut(u.campaign, 80) },
+    referrer: cut(b.referrer, 200),
+    landing: cut(b.landing, 200),
+  };
+}
+
 // ---------------- sessions ----------------
 function readCookie(req, name) {
   for (const part of String(req.headers.cookie || '').split(';')) {
@@ -418,7 +439,7 @@ r.post('/auth/signup', ah(async (req, res) => {
   const ipKey = `signup:${clientIp(req)}`;
   if (await isLocked(ipKey, 5)) throw httpError(429, 'Too many sign-ups from this network. Try again later.');
   const { email, password } = req.body || {};
-  const profile = checkProfile(req.body);
+  const profile = { ...checkProfile(req.body), about: aboutOf(req) };
   // one phone number = one free trial (free credits are not for farming)
   if (await col('users').findOne({ phone: profile.phone })) throw httpError(409, 'An account with this phone number already exists — log in instead');
   const user = await createUser({ email, name: `${profile.firstName} ${profile.lastName}`, password, role: 'member', emailVerified: false, profile });

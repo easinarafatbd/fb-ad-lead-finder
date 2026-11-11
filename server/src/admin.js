@@ -14,6 +14,7 @@ import { onboardingMany } from './onboarding.js';
 import { OUTDATED_LIST_DAYS, isOutdated, outdatedExtensions, worker as workerState } from './worker-state.js';
 import liveRoutes from './adminLive.js';
 import marketMapRoutes from './geo/marketMap.js';
+import mapAdminRoutes from './geo/mapAdmin.js';
 import { fbAccountPublic, openFbSession, removeFbAccount, saveFbCookies } from './fbAccount.js';
 
 const r = express.Router();
@@ -21,6 +22,8 @@ const r = express.Router();
 r.use(liveRoutes);
 // Market Map: every collected Page on a map of Bangladesh — geo/marketMap.js
 r.use(marketMapRoutes);
+// Map users: the public map site's sign-ups, their activity and credits — geo/mapAdmin.js
+r.use(mapAdminRoutes);
 const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).then((out) => out !== undefined && !res.headersSent && res.json(out)).catch(next);
 
 async function userRow(u) {
