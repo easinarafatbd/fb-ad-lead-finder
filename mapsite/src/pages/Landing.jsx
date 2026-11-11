@@ -477,7 +477,10 @@ function Countries() {
             onClick={() => setOpen(name)}
             className={cn('flex items-center gap-3 rounded-2xl p-3.5 text-left transition', live ? 'bg-gradient-to-r from-brand-600 to-brand-500 text-white shadow-glow' : 'bg-white shadow-card ring-1 ring-ink-200/70 hover:ring-brand-300', open === name && 'ring-2 ring-brand-500')}
           >
-            <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xs font-extrabold', live ? 'bg-white/20' : 'bg-ink-100 text-ink-600')}>{code}</span>
+            {/* the flag as a picture (flag emoji don't show on Windows) */}
+            <span className={cn('relative flex h-10 w-14 shrink-0 overflow-hidden rounded-lg shadow-sm ring-1', live ? 'ring-white/60' : 'ring-ink-200')}>
+              <img src={`/flags/${code.toLowerCase()}.svg`} alt={`${name} flag`} width="56" height="40" loading="lazy" className="h-full w-full object-cover" />
+            </span>
             <span className="min-w-0">
               <span className="block truncate text-sm font-semibold">{name}</span>
               <span className={cn('block text-xs', live ? 'text-white/80' : 'text-ink-400')}>{live ? 'Live now' : done[name] ? 'You’re on the list ✓' : 'Coming soon · notify me'}</span>
