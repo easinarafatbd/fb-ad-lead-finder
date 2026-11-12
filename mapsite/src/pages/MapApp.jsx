@@ -96,7 +96,7 @@ export default function MapApp({ me, onHome, onLogout, go }) {
     for (let i = 0; i < p.lng.length; i++) {
       if (cat >= 0 && p.cat[i] !== cat) continue;
       if (sig && !(p.flags[i] & sig)) continue;
-      const props = { i, c: p.cat[i], a: p.ads[i], on: p.flags[i] & 16 ? 1 : 0 };
+      const props = { i, c: p.cat[i], a: p.ads[i], on: p.flags[i] & 16 ? 1 : 0, x: p.acc?.[i] ?? 0 };
       if (!data.locked) props.n = p.name[i]; // names next to the dots up close (plans that show names)
       features.push({ type: 'Feature', id: i, properties: props, geometry: { type: 'Point', coordinates: [p.lng[i], p.lat[i]] } });
     }
@@ -195,10 +195,11 @@ export default function MapApp({ me, onHome, onLogout, go }) {
           source: 'biz',
           filter: ['!', ['has', 'point_count']],
           paint: {
-            'circle-color': colorExpr,
+            // hollow: the address names only the district, so the spot is approximate
+            'circle-color': ['case', ['==', ['get', 'x'], 2], theme === 'night' ? '#1b1830' : '#ffffff', colorExpr],
             'circle-radius': radiusPlus(0, sel),
-            'circle-stroke-width': ['case', ['boolean', ['feature-state', 'sel'], false], 4, 2],
-            'circle-stroke-color': ['case', ['boolean', ['feature-state', 'sel'], false], '#fbbf24', theme === 'night' ? 'rgba(255,255,255,0.9)' : '#ffffff'],
+            'circle-stroke-width': ['case', ['boolean', ['feature-state', 'sel'], false], 4, ['==', ['get', 'x'], 2], 2.5, 2],
+            'circle-stroke-color': ['case', ['boolean', ['feature-state', 'sel'], false], '#fbbf24', ['==', ['get', 'x'], 2], colorExpr, theme === 'night' ? 'rgba(255,255,255,0.9)' : '#ffffff'],
           },
         });
         if (!data.locked) map.addLayer({
@@ -768,6 +769,7 @@ function BusinessCard({ i, name, data, card, colors, dark, panel, go, acct, onRe
         <h2 className="mt-4 pr-8 text-xl font-bold leading-snug">{title}</h2>
         <p className="mt-1 text-sm opacity-70">{data.categories[p.cat[i]]}</p>
         <p className="mt-3 flex items-center gap-1.5 text-sm"><MapPin className="h-4 w-4 text-brand-300" /> {placeOf(data, i)}</p>
+        {p.acc?.[i] === 2 && <p className="mt-1 text-xs opacity-60">Approximate spot — the business's address names only {data.districts[p.dist[i]].en}.</p>}
       </div>
       <div className="flex-1 space-y-4 overflow-y-auto px-6 pb-6">
         <div className="grid grid-cols-2 gap-2.5">

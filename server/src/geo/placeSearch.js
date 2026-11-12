@@ -16,6 +16,7 @@ const KIND = {
   city_block: ['Block', 15.4, 5],
   mall: ['Shopping mall', 16, 3],
   market: ['Market', 15.6, 4],
+  landmark: ['Landmark', 16.2, 5],
   locality: ['Place', 14.4, 6],
   village: ['Village', 14.2, 6],
   hamlet: ['Village', 14.6, 7],

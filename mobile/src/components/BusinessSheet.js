@@ -11,7 +11,7 @@ import { Btn, Label, tap } from './ui';
 import { api, num } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { catIcon, SIGNALS } from '../lib/icons';
-import { placeOf } from '../lib/mapData';
+import { placeOf, roughSpot } from '../lib/mapData';
 import { sharePicture } from '../lib/share';
 import { C, F, R, TYPE, shadow } from '../lib/theme';
 
@@ -91,7 +91,7 @@ export default function BusinessSheet({ data, i, onClose }) {
           <Text style={[TYPE.h2, { fontSize: 18 }]} numberOfLines={1}>{name}</Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 }}>
             <MapPin size={12} color={C.muted} />
-            <Text style={TYPE.small} numberOfLines={1}>{cat} · {placeOf(data, i)}</Text>
+            <Text style={TYPE.small} numberOfLines={1}>{cat} · {placeOf(data, i)}{roughSpot(data, i) ? ' (approximate)' : ''}</Text>
           </View>
         </View>
         <Pressable onPress={onClose} accessibilityLabel="Close" hitSlop={10} style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: C.field, alignItems: 'center', justifyContent: 'center' }}>

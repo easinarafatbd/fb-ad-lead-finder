@@ -11,6 +11,8 @@ export function loadMapData(force) {
   return cache;
 }
 export const placeOf = (d, i) => (d.points.area[i] >= 0 ? `${d.areas[d.points.area[i]]}, ` : '') + d.districts[d.points.dist[i]].en;
+// the address names only the district: the dot's spot is approximate
+export const roughSpot = (d, i) => d.points.acc?.[i] === 2;
 
 /** The district closest to a point (the header's "where am I looking"). */
 export function nearestDistrict(d, lng, lat) {

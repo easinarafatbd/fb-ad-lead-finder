@@ -3,13 +3,17 @@
 Reads raw/bangladesh-latest.osm.pbf (https://download.geofabrik.de/asia/bangladesh-latest.osm.pbf, ODbL) and
 dashboard/public/geo/bd-districts.json, and writes:
   server/src/geo/bd-land.bin.gz      a land grid (1 bit per ~55 m cell): inside Bangladesh and not water
-  server/src/geo/bd-osm-places.json.gz  named neighbourhoods, towns, villages, markets and malls, with their district
+  server/src/geo/bd-osm-places.json.gz  named neighbourhoods, towns, villages, markets and malls, landmarks people
+                                        write in addresses (plazas, towers, hospitals, hotels…), with their district;
+                                        and postcodes (the middle of everything tagged with each one)
+  server/src/geo/bd-osm-roads.json.gz   named roads: their district and points along them (~170 m apart)
 
 Run (no install on the PC — the official Python image):
   docker run --rm -v "$PWD/../..:/w" -w /w/tools/geo python:3.12 \
     sh -c "pip install -q osmium==4.0.2 pillow==11.0.0 numpy==2.1.3 && python build-osm.py"
 """
 import gzip
+import re
 import json
 import struct
 import time
@@ -51,7 +55,35 @@ WATER_AREA = lambda t: (
 NAME_KEYS = ('name', 'name:en', 'name:bn', 'alt_name', 'alt_name:en', 'old_name', 'int_name', 'official_name')
 
 places = []
+roads = []  # (names, [(lat, lon), …])
+postcodes = {}  # '1207' → [(lat, lon), …]
 water_areas = river_lines = 0
+
+# landmarks: buildings and spots people name in an address ("Eastern Plaza", "Dhaka Medical College Hospital")
+LANDMARK_AMENITY = {'hospital', 'college', 'university', 'bus_station', 'cinema', 'ferry_terminal', 'townhall', 'courthouse'}
+LANDMARK_WORDS = re.compile(r'plaza|tower|complex|market|mall|square|cent(er|re)|bhaban|bhavan|mansion|shopping|city|heights|point|trade', re.I)
+ROAD_TYPES = {'motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street',
+              'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link'}
+
+
+def kind_of(t):
+    if t.get('shop') == 'mall':
+        return 'mall'
+    if t.get('amenity') == 'marketplace':
+        return 'market'
+    if (t.get('amenity') in LANDMARK_AMENITY or t.get('tourism') == 'hotel' or t.get('leisure') in ('stadium', 'park')
+            or t.get('railway') == 'station' or t.get('aeroway') == 'aerodrome'):
+        return 'landmark'
+    b = t.get('building')
+    if b and (b in ('commercial', 'retail', 'office') or LANDMARK_WORDS.search(t.get('name', ''))):
+        return 'landmark'
+    return None
+
+
+def add_postcode(t, lat, lon):
+    pc = (t.get('addr:postcode') or '').strip()
+    if re.fullmatch(r'\d{4}', pc):
+        postcodes.setdefault(pc, []).append((lat, lon))
 
 
 def names_of(tags):
@@ -69,9 +101,11 @@ def names_of(tags):
 class Reader(osmium.SimpleHandler):
     def node(self, n):
         t = n.tags
+        if 'addr:postcode' in t and n.location.valid():
+            add_postcode(t, n.location.lat, n.location.lon)
         kind = t.get('place')
         if kind not in PLACE_KINDS:
-            kind = 'mall' if t.get('shop') == 'mall' else 'market' if t.get('amenity') == 'marketplace' else None
+            kind = kind_of(t)
         if not kind or 'name' not in t:
             return
         names = names_of(t)
@@ -81,12 +115,28 @@ class Reader(osmium.SimpleHandler):
     def way(self, w):
         global river_lines
         t = w.tags
-        kind = 'mall' if t.get('shop') == 'mall' else 'market' if t.get('amenity') == 'marketplace' else None
-        if kind and 'name' in t:
+        kind = kind_of(t)
+        if (kind and 'name' in t) or 'addr:postcode' in t:
             try:
                 xs = [nd.location.lon for nd in w.nodes]
                 ys = [nd.location.lat for nd in w.nodes]
-                places.append((names_of(t), kind, sum(ys) / len(ys), sum(xs) / len(xs)))
+                if kind and 'name' in t:
+                    places.append((names_of(t), kind, sum(ys) / len(ys), sum(xs) / len(xs)))
+                if 'addr:postcode' in t:
+                    add_postcode(t, sum(ys) / len(ys), sum(xs) / len(xs))
+            except (osmium.InvalidLocationError, ZeroDivisionError):
+                pass
+        # named roads: points along them, about 170 m apart
+        if t.get('highway') in ROAD_TYPES and 'name' in t:
+            try:
+                pts, last = [], None
+                for nd in w.nodes:
+                    p = (nd.location.lat, nd.location.lon)
+                    if last is None or abs(p[0] - last[0]) + abs(p[1] - last[1]) > 0.0015:
+                        pts.append(p)
+                        last = p
+                if pts and names_of(t):
+                    roads.append((names_of(t), pts))
             except osmium.InvalidLocationError:
                 pass
         # rivers drawn only as a line (no river-bank shape): about 110 m wide
@@ -133,8 +183,40 @@ for names, kind, lat, lon in places:
     d = dpx[int(x), int(y)]
     if d:
         out.append([names, kind, round(lat, 5), round(lon, 5), d - 1])
+# postcodes: the median of everything tagged with one, and how far those things spread (degrees)
+pcs = {}
+for code, pts in postcodes.items():
+    if len(pts) < 3:
+        continue
+    lat = float(np.median([p[0] for p in pts]))
+    lon = float(np.median([p[1] for p in pts]))
+    spread = float(np.median([abs(p[0] - lat) + abs(p[1] - lon) for p in pts]))
+    pcs[code] = [round(lat, 5), round(lon, 5), len(pts), round(spread, 4)]
 with gzip.open(f'{ROOT}/server/src/geo/bd-osm-places.json.gz', 'wt', encoding='utf-8') as f:
-    json.dump({'source': 'OpenStreetMap contributors (ODbL), Geofabrik extract', 'places': out}, f, ensure_ascii=False, separators=(',', ':'))
+    json.dump({'source': 'OpenStreetMap contributors (ODbL), Geofabrik extract', 'places': out, 'postcodes': pcs}, f, ensure_ascii=False, separators=(',', ':'))
+
+# roads: one entry per name and district, its points on a ~200 m grid
+road_map = {}
+for names, pts in roads:
+    if not names:
+        continue
+    for lat, lon in pts:
+        x, y = px(lon, lat)
+        if not (0 <= x < W and 0 <= y < H):
+            continue
+        d = dpx[int(x), int(y)]
+        if not d:
+            continue
+        key = (names[0], d - 1)
+        e = road_map.setdefault(key, [names, set()])
+        for n in names:
+            if n not in e[0]:
+                e[0].append(n)
+        e[1].add((round(lat / 0.002) * 0.002, round(lon / 0.002) * 0.002))
+road_out = [[e[0], k[1], [round(v, 4) for p in sorted(e[1]) for v in p]] for k, e in road_map.items()]
+with gzip.open(f'{ROOT}/server/src/geo/bd-osm-roads.json.gz', 'wt', encoding='utf-8') as f:
+    json.dump({'source': 'OpenStreetMap contributors (ODbL), Geofabrik extract', 'roads': road_out}, f, ensure_ascii=False, separators=(',', ':'))
+print(f'roads {len(road_out)}, postcodes {len(pcs)}')
 
 # the land grid: a small header, then the bits (row by row, north first)
 bits = land.convert('1').tobytes()  # PIL packs 1-bit rows, most significant bit first, rows padded to a byte

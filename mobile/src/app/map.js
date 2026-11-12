@@ -77,7 +77,7 @@ export default function MapScreen() {
     const features = [];
     for (let i = 0; i < p.lng.length; i++) {
       if (cat >= 0 && p.cat[i] !== cat) continue;
-      features.push({ type: 'Feature', id: i, properties: { i, c: p.cat[i], a: p.ads[i] }, geometry: { type: 'Point', coordinates: [p.lng[i], p.lat[i]] } });
+      features.push({ type: 'Feature', id: i, properties: { i, c: p.cat[i], a: p.ads[i], x: p.acc?.[i] ?? 0 }, geometry: { type: 'Point', coordinates: [p.lng[i], p.lat[i]] } });
     }
     return { type: 'FeatureCollection', features };
   }, [data, cat]);
@@ -160,7 +160,7 @@ export default function MapScreen() {
             <GeoJSONSource id="biz" ref={src} data={geojson} cluster clusterRadius={60} clusterMaxZoom={12}>
               {/* dots first, bubbles on top (so a dot never covers a bubble's number) */}
               <Layer type="circle" id="points-shadow" filter={['!', ['has', 'point_count']]} paint={{ 'circle-color': '#0f172a', 'circle-opacity': 0.18, 'circle-radius': radius(2), 'circle-blur': 0.9, 'circle-translate': [0, 1] }} />
-              <Layer type="circle" id="points" filter={['!', ['has', 'point_count']]} paint={{ 'circle-color': colorExpr, 'circle-radius': radius(0), 'circle-stroke-width': 1.8, 'circle-stroke-color': '#ffffff' }} />
+              <Layer type="circle" id="points" filter={['!', ['has', 'point_count']]} paint={{ 'circle-color': ['case', ['==', ['get', 'x'], 2], '#ffffff', colorExpr], 'circle-radius': radius(0), 'circle-stroke-width': ['case', ['==', ['get', 'x'], 2], 2.4, 1.8], 'circle-stroke-color': ['case', ['==', ['get', 'x'], 2], colorExpr, '#ffffff'] }} />
               <Layer type="circle" id="clusters-glow" filter={['has', 'point_count']} paint={{ 'circle-color': bubble, 'circle-radius': ['+', size, 7], 'circle-opacity': 0.16 }} />
               <Layer type="circle" id="clusters" filter={['has', 'point_count']} paint={{ 'circle-color': bubble, 'circle-radius': size, 'circle-stroke-width': 2.5, 'circle-stroke-color': '#ffffff' }} />
               <Layer type="symbol" id="cluster-count" filter={['has', 'point_count']} layout={{ 'text-field': COUNT_LABEL, 'text-font': ['Noto Sans Bold'], 'text-size': 11.5, 'text-allow-overlap': true, 'text-ignore-placement': true }} paint={{ 'text-color': '#ffffff' }} />

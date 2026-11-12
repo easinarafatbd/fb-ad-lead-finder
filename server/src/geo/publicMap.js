@@ -9,7 +9,7 @@
 // Masking happens here, on the server: the page can't "un-blur" what it never received.
 import express from 'express';
 import { col, httpError, log } from '../db.js';
-import { AREAS, DISTRICTS, DIVISIONS, spreadOf } from './locate.js';
+import { AREAS, DISTRICTS, DIVISIONS, accuracyOf, spreadOf } from './locate.js';
 import { placeOnLand } from './land.js';
 import { searchPlaces } from './placeSearch.js';
 import { fillGeo } from './marketMap.js';
@@ -112,7 +112,8 @@ async function build() {
   // biggest advertisers first: they are drawn on top and listed first
   pages.sort((a, b) => (b.adCount || 0) - (a.adCount || 0));
 
-  const cols = { name: [], cat: [], lng: [], lat: [], dist: [], area: [], ads: [], since: [], flags: [] };
+  // acc: how exact the spot is — 0 a neighbourhood / landmark / road, 1 an area or town, 2 only the district named
+  const cols = { name: [], cat: [], lng: [], lat: [], dist: [], area: [], ads: [], since: [], flags: [], acc: [] };
   const ids = [];
   const distPages = new Array(DISTRICTS.length).fill(0);
   const distAds = new Array(DISTRICTS.length).fill(0);
@@ -151,6 +152,7 @@ async function build() {
     cols.lat.push(lat);
     cols.dist.push(g.dist);
     cols.area.push(g.area ?? -1);
+    cols.acc.push(accuracyOf(g));
     cols.ads.push(Math.max(1, Number(p.adCount) || 1));
     cols.since.push(Number.isFinite(first) ? Math.max(0, Math.floor((first - EPOCH) / DAY)) : -1);
     // 1 phone, 2 WhatsApp, 4 email, 8 website, 16 ads running now — only "has one", never the value
