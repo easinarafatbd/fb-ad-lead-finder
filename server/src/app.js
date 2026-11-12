@@ -169,6 +169,35 @@ export function createApp() {
     }
   });
 
+  // the Android app (BD Ad Map): the newest APK from ./releases (outside git, mounted read-only — docker-compose.yml),
+  // on both sites; /api/app-info says whether there is one, its size and version
+  const releases = path.join(here, '..', '..', 'releases');
+  const apkFile = path.join(releases, 'bd-ad-map.apk');
+  app.get(['/download/bd-ad-map.apk', '/download/android'], (req, res, next) => {
+    fs.stat(apkFile, (e, st) => {
+      if (e) return res.status(404).type('text/plain').send('The app is not available yet.');
+      log('info', `App download (${req.get('cf-connecting-ip') || req.ip})`).catch(() => {});
+      res.removeHeader('Content-Security-Policy');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+      res.setHeader('Content-Disposition', 'attachment; filename="BD-Ad-Map.apk"');
+      res.setHeader('Content-Length', st.size);
+      fs.createReadStream(apkFile).on('error', next).pipe(res);
+    });
+  });
+  app.get('/api/app-info', (_req, res) => {
+    fs.stat(apkFile, (e, st) => {
+      let version = '';
+      try {
+        version = JSON.parse(fs.readFileSync(path.join(releases, 'app.json'), 'utf8')).version || '';
+      } catch {
+        /* no version file */
+      }
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.json(e ? { available: false } : { available: true, size: st.size, updatedAt: st.mtime, version, url: '/download/bd-ad-map.apk' });
+    });
+  });
+
   // the map site's own robots.txt and sitemap (its home and the 64 district pages; business pages stay out)
   app.get(['/robots.txt', '/sitemap.xml'], (req, res, next) => {
     if (!isMapHost(req)) return next();

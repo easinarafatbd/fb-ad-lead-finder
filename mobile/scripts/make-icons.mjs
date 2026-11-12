@@ -26,4 +26,7 @@ out('android-icon-background.png', `<svg xmlns="http://www.w3.org/2000/svg" view
 out('android-icon-foreground.png', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><g transform="translate(174 174) scale(0.66)">${pin()}</g></svg>`, 1024);
 out('android-icon-monochrome.png', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><g transform="translate(174 174) scale(0.66)">${pin('#ffffff', '#000000')}</g></svg>`, 1024);
 out('splash-icon.png', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#1A56F0"/>${bg.replace('<rect width="1024" height="1024" fill="url(#g)"/>', '<rect width="1024" height="1024" rx="230" fill="url(#g)"/>').replace('<rect width="1024" height="1024" fill="url(#glow)"/>', '<rect width="1024" height="1024" rx="230" fill="url(#glow)"/>')}${pin()}</svg>`, 512);
+// a small copy for the websites' "get the app" sections
+const web = new Resvg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><clipPath id="r"><rect width="1024" height="1024" rx="230"/></clipPath><g clip-path="url(#r)">${bg}${pin()}</g></svg>`, { fitTo: { mode: 'width', value: 256 } }).render().asPng();
+for (const p of ['../../mapsite/public/app-qr-icon.png', '../../dashboard/public/app-qr-icon.png']) fs.writeFileSync(new URL(p, import.meta.url), web);
 console.log('icons ok');

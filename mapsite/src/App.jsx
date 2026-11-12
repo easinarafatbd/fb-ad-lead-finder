@@ -4,6 +4,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import Landing from './pages/Landing';
 import BusinessPage from './pages/BusinessPage';
 import DistrictPage from './pages/DistrictPage';
+import AppPage from './pages/AppPage';
 import AuthModal from './components/AuthModal';
 import { api } from './lib/util';
 
@@ -58,6 +59,8 @@ export default function App() {
         <MapApp me={me} onHome={() => go('/')} onLogout={logout} go={go} />
       </Suspense>
     );
+  } else if (path === '/app') {
+    screen = <AppPage go={go} />;
   } else if (dist) {
     screen = <DistrictPage slug={dist[1]} me={me} go={go} onOpenMap={openMap} onLogin={() => setAuth('login')} />;
   } else if (biz) {

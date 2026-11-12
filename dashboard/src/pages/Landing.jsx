@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { SiteShell } from '../marketing/parts';
 import { Features, FinalCta, Hero, Numbers, UseCases, WhatIs, WorksWith } from '../marketing/sections';
 import Story from '../marketing/Story';
+import MapProduct from '../marketing/MapProduct';
 import { FaqSection, PricingSection, usePlans } from '../marketing/Pricing';
 
 export default function Landing() {
@@ -22,6 +23,7 @@ export default function Landing() {
       <Story />
       <Features />
       <UseCases />
+      <MapProduct />
       <PricingSection data={plans} />
       <FaqSection />
       <FinalCta />

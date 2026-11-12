@@ -82,6 +82,7 @@ const NAV = [
   ['/#story', 'How it works'],
   ['/#features', 'Features'],
   ['/#use-cases', 'Use cases'],
+  ['/#map', 'Live map'],
   ['/pricing', 'Pricing'],
   ['/#faq', 'FAQ'],
 ];
@@ -186,7 +187,7 @@ export function SiteNav() {
 }
 
 const FOOT = [
-  ['Product', [['/#story', 'How it works'], ['/#features', 'Features'], ['/pricing', 'Pricing'], ['/#faq', 'FAQ']]],
+  ['Product', [['/#story', 'How it works'], ['/#features', 'Features'], ['/pricing', 'Pricing'], ['/#faq', 'FAQ'], ['/#map', 'BD Live Ad Map'], ['https://map.specter.monster/app', 'Android app']]],
   ['Use cases', [['/#use-cases', 'Marketing agencies'], ['/#use-cases', 'Web designers'], ['/#use-cases', 'Freelancers'], ['/#use-cases', 'Sales teams']]],
   ['Account', [['/signup', 'Create a free account'], ['/login', 'Log in'], ['/privacy.html', 'Privacy policy']]],
 ];
@@ -209,7 +210,7 @@ export function SiteFooter() {
               <ul className="mt-4 space-y-2.5 text-sm">
                 {links.map(([to, label]) => (
                   <li key={label}>
-                    {to.startsWith('/#') || to.endsWith('.html') ? (
+                    {to.startsWith('/#') || to.endsWith('.html') || to.startsWith('http') ? (
                       <a href={to} className="text-slate-700 transition hover:text-indigo-600 dark:text-slate-300 dark:hover:text-white">{label}</a>
                     ) : (
                       <Link to={to} className="text-slate-700 transition hover:text-indigo-600 dark:text-slate-300 dark:hover:text-white">{label}</Link>

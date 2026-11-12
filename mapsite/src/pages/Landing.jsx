@@ -10,6 +10,7 @@ import {
 import HexMap from '../components/HexMap';
 import BizSearch from '../components/BizSearch';
 import RemoveModal from '../components/RemoveModal';
+import AppPromo from '../components/AppPromo';
 import { api, categoryColors, cn, compact, distSlug, num, pct, track } from '../lib/util';
 
 const COUNTRIES = [
@@ -259,6 +260,8 @@ export default function Landing({ me, go, onOpenMap, onLogin, onLogout }) {
         )}
       </section>
 
+      <AppPromo go={go} />
+
       {/* ================= market intelligence ================= */}
       <section id="market" className="mx-auto max-w-7xl scroll-mt-24 px-5 py-16">
         <Head eyebrow="Market intelligence" title={<>How Bangladesh <span className="text-brand-600">sells on Facebook</span></>} center />
@@ -359,7 +362,7 @@ function Nav({ signedIn, onLogin, onLogout, onOpenMap }) {
           <span className="whitespace-nowrap font-display text-[15px] font-extrabold tracking-tight">BD Live Ad Map</span>
         </a>
         <nav className="hidden items-center gap-1 rounded-full bg-white/10 p-1 text-sm font-medium ring-1 ring-white/20 backdrop-blur lg:flex">
-          {[['#signals', 'Signals'], ['#card', 'For businesses'], ['#districts', 'Districts'], ['#poster', 'Free credits'], ['#market', 'Market'], ['#countries', 'Countries']].map(([h, l]) => (
+          {[['#signals', 'Signals'], ['#card', 'For businesses'], ['#districts', 'Districts'], ['#poster', 'Free credits'], ['#app', 'App'], ['#market', 'Market']].map(([h, l]) => (
             <a key={h} href={h} className="rounded-full px-4 py-1.5 text-white/85 transition hover:bg-white/15 hover:text-white">{l}</a>
           ))}
         </nav>
