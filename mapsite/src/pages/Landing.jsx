@@ -336,6 +336,19 @@ export default function Landing({ me, go, onOpenMap, onLogin, onLogout }) {
           <EmailCapture onSubmit={onOpenMap} className="mx-auto mt-8 max-w-xl" />
         </div>
         <footer className="border-t border-white/15">
+          <div className="mx-auto flex max-w-7xl flex-col items-center gap-4 border-b border-white/15 px-5 py-6 text-center sm:flex-row sm:text-left">
+            <img src="/app-qr.svg" alt="QR code: map.specter.monster/app" width="80" height="80" className="h-20 w-20 shrink-0 rounded-xl bg-white p-1.5" loading="lazy" />
+            <div className="flex-1">
+              <p className="font-display text-lg font-bold">Get the BD Ad Map app</p>
+              <p className="text-sm text-white/70">Scan with your phone's camera, or download it straight to your Android phone.</p>
+            </div>
+            <div className="flex flex-wrap justify-center gap-2">
+              <a href="/download/bd-ad-map.apk" onClick={() => track('app-download', { from: 'footer' })} className="inline-flex h-11 items-center gap-2 rounded-full bg-white px-5 text-sm font-bold text-brand-700 transition hover:scale-[1.02]">
+                <Download className="h-4 w-4" aria-hidden="true" /> Download for Android
+              </a>
+              <a href="/app" onClick={(e) => { e.preventDefault(); go('/app'); }} className="inline-flex h-11 items-center rounded-full px-4 text-sm font-bold text-white ring-1 ring-white/40 transition hover:bg-white/10">How to install</a>
+            </div>
+          </div>
           <div className="mx-auto flex max-w-7xl flex-col gap-4 px-5 py-8 text-sm text-white/70 md:flex-row md:items-center md:justify-between">
             <p className="flex items-center gap-2"><ShieldCheck className="h-4 w-4" /> Data from public ads in the Meta Ad Library. Contacts are never shown on this site.</p>
             <div className="flex flex-wrap items-center gap-5">

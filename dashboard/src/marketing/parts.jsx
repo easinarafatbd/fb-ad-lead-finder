@@ -203,6 +203,14 @@ export function SiteFooter() {
               <span className="font-display text-base font-extrabold text-slate-900 dark:text-white">FB Lead Finder</span>
             </Link>
             <p className="mt-4 max-w-xs text-sm leading-relaxed text-slate-600 dark:text-slate-400">Your next clients are already advertising. Find them in the Meta Ad Library — with the contacts they publish.</p>
+            <div className="mt-6 flex max-w-xs items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-3 dark:border-white/10 dark:bg-white/[0.04]">
+              <img src="/app-qr.svg" alt="QR code: map.specter.monster/app" width="72" height="72" className="h-[72px] w-[72px] shrink-0 rounded-lg bg-white p-1" loading="lazy" />
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-slate-900 dark:text-white">BD Ad Map app</p>
+                <p className="text-xs text-slate-500">Scan, or tap to download</p>
+                <a href="https://map.specter.monster/download/bd-ad-map.apk" className="mt-1.5 inline-flex items-center rounded-full bg-indigo-600 px-3 py-1 text-xs font-bold text-white transition hover:bg-indigo-700">Download for Android</a>
+              </div>
+            </div>
           </div>
           {FOOT.map(([head, links]) => (
             <div key={head}>
