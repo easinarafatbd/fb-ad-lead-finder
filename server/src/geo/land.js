@@ -51,6 +51,15 @@ export function nearestLand(lng, lat, maxKm = 15) {
   return null;
 }
 
+/** On land with land all around (~55 m from any water): a dot here never touches a river bank, even rounded. */
+function inland(lng, lat) {
+  const g = grid();
+  const x = Math.floor((lng - g.lon0) / g.step);
+  const y = Math.floor((g.lat0 - lat) / g.step);
+  return !!(cell(g, x, y) && cell(g, x - 1, y) && cell(g, x + 1, y) && cell(g, x, y - 1) && cell(g, x, y + 1));
+}
+
+const r4 = (v) => Math.round(v * 1e4) / 1e4;
 const hash = (s) => {
   let h = 2166136261;
   for (const ch of String(s)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
@@ -68,8 +77,12 @@ export function placeOnLand(id, lng, lat, radius) {
     const a = ((h % 3600) / 3600) * 2 * Math.PI;
     // later tries stay closer to the centre (a narrow neighbourhood between rivers still finds land)
     const r = Math.sqrt(((h >>> 12) % 1000 + 1) / 1001) * radius * (k < 12 ? 1 : 0.5);
-    const p = [base[0] + Math.cos(a) * r, base[1] + Math.sin(a) * r * 0.92];
-    if (onLand(p[0], p[1])) return p;
+    // checked as the map stores it (4 decimals, ~11 m), so rounding can't push a dot into the water
+    const p = [r4(base[0] + Math.cos(a) * r), r4(base[1] + Math.sin(a) * r * 0.92)];
+    if (inland(p[0], p[1])) return p;
   }
-  return base;
+  // a narrow strip of land: the nearest land to the place, rounded the same way
+  const near = nearestLand(base[0], base[1], 30) || base;
+  for (const p of [[r4(near[0]), r4(near[1])], [r4(near[0] + 0.0001), r4(near[1])], [r4(near[0]), r4(near[1] + 0.0001)]]) if (onLand(p[0], p[1])) return p;
+  return near;
 }
