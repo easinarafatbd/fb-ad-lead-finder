@@ -57,6 +57,15 @@
 }
 .me-label::after { content: ''; position: absolute; left: 50%; top: 100%; transform: translateX(-50%); border: 6px solid transparent; border-top-color: #0f172a; }
 
+/* the place picked in the search (MapApp.jsx): a red pin that drops in, with its name */
+.place-pin { position: relative; display: flex; flex-direction: column; align-items: center; animation: pin-drop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1); filter: drop-shadow(0 6px 6px rgba(0, 0, 0, 0.3)); }
+.place-label {
+  position: absolute; bottom: calc(100% + 4px); white-space: nowrap; background: #fff; color: #0f172a;
+  font: 700 13px/1 Inter, system-ui, sans-serif; padding: 7px 11px; border-radius: 10px; box-shadow: 0 8px 20px -8px rgba(15, 23, 42, 0.45);
+}
+@keyframes pin-drop { 0% { transform: translateY(-28px); opacity: 0; } 100% { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .place-pin, .me-pulse { animation: none; } }
+
 /* MapLibre: brand the controls and popups */
 .maplibregl-ctrl-attrib { background: rgba(255, 255, 255, 0.75) !important; color: #64748b !important; font-size: 10px; }
 .maplibregl-ctrl-attrib a { color: #1443c7 !important; }

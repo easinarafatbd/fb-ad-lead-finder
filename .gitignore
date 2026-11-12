@@ -11,3 +11,5 @@ ADMIN_LOGIN.txt
 tools/adlib-test-out/
 dashboard/dist-ssr/
 UMAMI_LOGIN.txt
+tools/geo/raw/
+tools/geo/.venv/

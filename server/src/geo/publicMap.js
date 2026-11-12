@@ -9,8 +9,10 @@
 // Masking happens here, on the server: the page can't "un-blur" what it never received.
 import express from 'express';
 import { col, httpError, log } from '../db.js';
-import { AREAS, DISTRICTS, DIVISIONS } from './locate.js';
-import { fillGeo, jitter } from './marketMap.js';
+import { AREAS, DISTRICTS, DIVISIONS, spreadOf } from './locate.js';
+import { placeOnLand } from './land.js';
+import { searchPlaces } from './placeSearch.js';
+import { fillGeo } from './marketMap.js';
 import { SIZES, cardPng, distSlug, posterPng } from './card.js';
 import { accountOf } from '../billing.js';
 
@@ -136,9 +138,9 @@ async function build() {
   const seenCatDist = new Map();
   for (const p of pages) {
     const g = p.geo;
-    const [dx, dy] = jitter(p.pageId, g.prec === 'area' ? (AREAS[g.area]?.hood ? 0.009 : 0.03) : 0.07);
-    const lng = Math.round((g.lng + dx) * 1e4) / 1e4;
-    const lat = Math.round((g.lat + dy) * 1e4) / 1e4;
+    const [plng, plat] = placeOnLand(p.pageId, g.lng, g.lat, spreadOf(g)); // always on land, never in a river
+    const lng = Math.round(plng * 1e4) / 1e4;
+    const lat = Math.round(plat * 1e4) / 1e4;
     const c = catIdx.get(catOf(p)) ?? categories.length - 1;
     const isActive = p.lastSeenAt && now - new Date(p.lastSeenAt).getTime() < 14 * DAY;
     const first = /^\d{4}-\d{2}-\d{2}/.test(p.firstAdDate || '') ? Date.parse(p.firstAdDate) : NaN;
@@ -321,6 +323,13 @@ export async function profileBySlug(slug) {
   };
 }
 
+// places, like Google Maps ("Banani", "Jamuna Future Park", "চকবাজার") — anyone; no business names in here
+publicMapRoutes.get('/map/places', ah(async (req, res) => {
+  limit(`places:${req.ip}`, 600, 10 * 60e3);
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  const t = (await snapshot()).teaserObj;
+  return { results: searchPlaces(String(req.query.q || ''), 8, (d) => t.districts[d]?.pages || 0) };
+}));
 publicMapRoutes.get('/map/search', ah(async (req) => {
   limit(`search:${req.ip}`, 120, 10 * 60e3);
   // the owner types their business's own name: only (nearly) the whole name finds it, so the search can't be

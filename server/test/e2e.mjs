@@ -441,7 +441,7 @@ try {
     ok(r.status === 200 && r.json.districts.length === 64 && r.json.divisions.length === 8, 'admin → market map with 64 districts');
     const placed = await col('pages').find({ pageId: { $in: [id(1), id(2), id(3)] } }).toArray();
     const geo = Object.fromEntries(placed.map((p) => [p.pageId, p.geo]));
-    ok(geo[id(1)]?.prec === 'area' && r.json.areas[geo[id(1)].area].en === 'Banani', 'Banani address → the Banani area');
+    ok(['area', 'place'].includes(geo[id(1)]?.prec) && r.json.areas[geo[id(1)].area]?.en === 'Banani', 'Banani address → the Banani area');
     ok(r.json.districts[geo[id(2)]?.dist]?.en === 'Chittagong', 'Chandanaish address → Chittagong district');
     ok(geo[id(3)]?.none === true, 'a US address is not placed');
     const p = r.json.points;

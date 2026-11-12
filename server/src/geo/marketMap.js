@@ -6,7 +6,8 @@
 import express from 'express';
 import { col, log } from '../db.js';
 import { oid } from '../projects.js';
-import { AREAS, DISTRICTS, DIVISIONS, GEO_VERSION, geoOf } from './locate.js';
+import { AREAS, DISTRICTS, DIVISIONS, GEO_VERSION, geoOf, spreadOf } from './locate.js';
+import { placeOnLand } from './land.js';
 
 const DAY = 86400e3;
 const EPOCH = Date.UTC(2025, 0, 1); // "day" numbers in the map data count from here
@@ -30,14 +31,6 @@ export async function fillGeo({ batch = 1000 } = {}) {
   return done;
 }
 
-// a fixed small offset per Page, so Pages in the same area spread into a cloud instead of one dot
-export function jitter(pageId, radius) {
-  let h = 2166136261;
-  for (const ch of String(pageId)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
-  const a = ((h >>> 0) % 3600) / 3600 * 2 * Math.PI;
-  const r = Math.sqrt((((h >>> 12) % 1000) + 1) / 1001) * radius;
-  return [Math.cos(a) * r, Math.sin(a) * r * 0.92];
-}
 const r4 = (n) => Math.round(n * 1e4) / 1e4;
 const hasContact = (p) => (p.phones?.length || 0) + (p.whatsapp?.length || 0) + (p.emails?.length || 0) > 0;
 
@@ -72,16 +65,16 @@ async function build() {
   const cols = { lng: [], lat: [], dist: [], area: [], cat: [], ads: [], day: [], ws: [], flags: [] };
   for (const p of pages) {
     const g = p.geo;
-    const radius = g.prec === 'area' ? (AREAS[g.area]?.hood ? 0.009 : 0.03) : 0.07;
-    const [dx, dy] = jitter(p.pageId, radius);
+    const [plng, plat] = placeOnLand(p.pageId, g.lng, g.lat, spreadOf(g)); // always on land, never in a river
+
     let mask = 0;
     for (const w of ownersOf.get(p.pageId) || []) {
       const bit = wsBit.get(String(w)) ?? wsBit.get('others');
       if (bit != null && Math.floor(mask / 2 ** bit) % 2 === 0) mask += 2 ** bit;
     }
     const seen = p.lastSeenAt ? new Date(p.lastSeenAt).getTime() : 0;
-    cols.lng.push(r4(g.lng + dx));
-    cols.lat.push(r4(g.lat + dy));
+    cols.lng.push(r4(plng));
+    cols.lat.push(r4(plat));
     cols.dist.push(g.dist);
     cols.area.push(g.area ?? -1);
     cols.cat.push(catIdx.get(catOf(p)) ?? categories.length - 1);

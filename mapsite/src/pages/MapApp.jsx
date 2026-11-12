@@ -96,7 +96,9 @@ export default function MapApp({ me, onHome, onLogout, go }) {
     for (let i = 0; i < p.lng.length; i++) {
       if (cat >= 0 && p.cat[i] !== cat) continue;
       if (sig && !(p.flags[i] & sig)) continue;
-      features.push({ type: 'Feature', id: i, properties: { i, c: p.cat[i], a: p.ads[i], on: p.flags[i] & 16 ? 1 : 0 }, geometry: { type: 'Point', coordinates: [p.lng[i], p.lat[i]] } });
+      const props = { i, c: p.cat[i], a: p.ads[i], on: p.flags[i] & 16 ? 1 : 0 };
+      if (!data.locked) props.n = p.name[i]; // names next to the dots up close (plans that show names)
+      features.push({ type: 'Feature', id: i, properties: props, geometry: { type: 'Point', coordinates: [p.lng[i], p.lat[i]] } });
     }
     return { type: 'FeatureCollection', features };
   }, [data, cat, sig]);
@@ -140,17 +142,27 @@ export default function MapApp({ me, onHome, onLogout, go }) {
             'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 6.5, theme === 'night' ? 0.75 : 0.45, 9, 0],
           },
         });
+        // bubbles: brand blue → orange for the busiest, a soft glow ring around each
+        const bubble = ['step', ['get', 'point_count'], '#4C86FF', 50, '#2F6BFF', 300, '#1A56F0', 1500, '#F59E0B'];
+        const size = ['step', ['get', 'point_count'], 16, 50, 21, 300, 28, 1500, 37];
+        map.addLayer({
+          id: 'clusters-glow',
+          type: 'circle',
+          source: 'biz',
+          filter: ['has', 'point_count'],
+          paint: { 'circle-color': bubble, 'circle-radius': ['+', size, 9], 'circle-opacity': 0.18, 'circle-blur': 0.4 },
+        });
         map.addLayer({
           id: 'clusters',
           type: 'circle',
           source: 'biz',
           filter: ['has', 'point_count'],
           paint: {
-            'circle-color': ['step', ['get', 'point_count'], '#5A90FF', 50, '#3170FF', 300, '#1A56F0', 1500, '#F59E0B'],
-            'circle-radius': ['step', ['get', 'point_count'], 15, 50, 20, 300, 27, 1500, 36],
-            'circle-stroke-width': 6,
-            'circle-stroke-color': ['step', ['get', 'point_count'], 'rgba(90,144,255,0.28)', 50, 'rgba(49,112,255,0.28)', 300, 'rgba(26,86,240,0.28)', 1500, 'rgba(245,158,11,0.3)'],
-            'circle-opacity': ['interpolate', ['linear'], ['zoom'], 5, 0.75, 8, 0.95],
+            'circle-color': bubble,
+            'circle-radius': size,
+            'circle-stroke-width': 3,
+            'circle-stroke-color': theme === 'night' ? 'rgba(255,255,255,0.35)' : '#ffffff',
+            'circle-opacity': ['interpolate', ['linear'], ['zoom'], 5, 0.85, 8, 1],
           },
         });
         map.addLayer({
@@ -158,8 +170,24 @@ export default function MapApp({ me, onHome, onLogout, go }) {
           type: 'symbol',
           source: 'biz',
           filter: ['has', 'point_count'],
-          layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-font': ['Noto Sans Bold'], 'text-size': 12 },
+          layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-font': ['Noto Sans Bold'], 'text-size': ['step', ['get', 'point_count'], 12, 300, 13, 1500, 15], 'text-allow-overlap': true },
           paint: { 'text-color': '#ffffff' },
+        });
+        // one business: a dot in its category's colour with a white edge and a soft shadow (bigger = more ads)
+        // (MapLibre wants the zoom curve outermost: extra size goes inside each stop)
+        const sel = ['case', ['boolean', ['feature-state', 'sel'], false], 1.5, 1];
+        const radiusPlus = (extra, grow) => [
+          'interpolate', ['linear'], ['zoom'],
+          8, ['+', extra, ['*', grow, ['+', 3, ['min', 3, ['/', ['get', 'a'], 15]]]]],
+          15, ['+', extra, ['*', grow, ['+', 5.5, ['min', 6, ['/', ['get', 'a'], 8]]]]],
+          18, ['+', extra, ['*', grow, ['+', 8, ['min', 8, ['/', ['get', 'a'], 6]]]]],
+        ];
+        map.addLayer({
+          id: 'points-shadow',
+          type: 'circle',
+          source: 'biz',
+          filter: ['!', ['has', 'point_count']],
+          paint: { 'circle-color': '#0f172a', 'circle-opacity': theme === 'night' ? 0.5 : 0.22, 'circle-radius': radiusPlus(2.5, 1), 'circle-blur': 0.9, 'circle-translate': [0, 1.5] },
         });
         map.addLayer({
           id: 'points',
@@ -168,16 +196,16 @@ export default function MapApp({ me, onHome, onLogout, go }) {
           filter: ['!', ['has', 'point_count']],
           paint: {
             'circle-color': colorExpr,
-            'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, ['+', 3, ['min', 5, ['/', ['get', 'a'], 12]]], 15, ['+', 6, ['min', 9, ['/', ['get', 'a'], 6]]]],
-            'circle-stroke-width': ['case', ['boolean', ['feature-state', 'sel'], false], 4, ['==', ['get', 'on'], 1], 1.5, 0.8],
-            'circle-stroke-color': ['case', ['boolean', ['feature-state', 'sel'], false], '#fbbf24', theme === 'night' ? 'rgba(255,255,255,0.85)' : 'rgba(24,22,42,0.6)'],
+            'circle-radius': radiusPlus(0, sel),
+            'circle-stroke-width': ['case', ['boolean', ['feature-state', 'sel'], false], 4, 2],
+            'circle-stroke-color': ['case', ['boolean', ['feature-state', 'sel'], false], '#fbbf24', theme === 'night' ? 'rgba(255,255,255,0.9)' : '#ffffff'],
           },
         });
         if (!data.locked) map.addLayer({
           id: 'names',
           type: 'symbol',
           source: 'biz',
-          minzoom: 13.5,
+          minzoom: 15,
           filter: ['!', ['has', 'point_count']],
           layout: { 'text-field': ['get', 'n'], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-offset': [0, 1.3], 'text-anchor': 'top', 'text-optional': true },
           paint: { 'text-color': theme === 'night' ? '#e9e3ff' : '#27253A', 'text-halo-color': theme === 'night' ? '#0B0A18' : '#fff', 'text-halo-width': 1.3 },
@@ -269,15 +297,51 @@ export default function MapApp({ me, onHome, onLogout, go }) {
     if (mapRef.current && ready) countInView(mapRef.current);
   }, [cat, sig]);
 
-  // search by name
+  // search: places for everyone (like Google Maps), business names on plans that show names
   const results = useMemo(() => {
     const s = q.trim().toLowerCase();
-    if (!data || s.length < 2) return [];
+    if (!data || data.locked || s.length < 2) return [];
     const out = [];
     const p = data.points;
-    for (let i = 0; i < p.name.length && out.length < 8; i++) if (p.name[i].toLowerCase().includes(s)) out.push(i);
+    for (let i = 0; i < p.name.length && out.length < 5; i++) if (p.name[i].toLowerCase().includes(s)) out.push(i);
     return out;
   }, [q, data]);
+  const [places, setPlaces] = useState([]);
+  const [pin, setPin] = useState(null); // the place picked in the search: a pin on the map
+  useEffect(() => {
+    const s = q.trim();
+    if (s.length < 2) return setPlaces([]);
+    let gone = false;
+    const t = setTimeout(() => {
+      api(`/map/places?q=${encodeURIComponent(s)}`)
+        .then((r) => !gone && setPlaces(r.results))
+        .catch(() => {});
+    }, 180);
+    return () => {
+      gone = true;
+      clearTimeout(t);
+    };
+  }, [q]);
+  const goPlace = (pl) => {
+    setQ('');
+    setPlaces([]);
+    setSel(null);
+    setPin(pl);
+    setSheet(false);
+    mapRef.current?.flyTo({ center: [pl.lng, pl.lat], zoom: pl.zoom, pitch: pl.zoom > 13 ? 50 : 30, padding: pad(false), duration: 1800, essential: true });
+    logEvent('search', { place: pl.name, kind: pl.kind });
+  };
+  // the picked place's pin (again after the map is rebuilt for the day / night look)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready || !pin) return undefined;
+    const el = document.createElement('div');
+    el.className = 'place-pin';
+    el.innerHTML = '<svg viewBox="0 0 24 34" width="30" height="42" aria-hidden="true"><path d="M12 0C5.4 0 0 5.2 0 11.7 0 20.4 12 34 12 34s12-13.6 12-22.3C24 5.2 18.6 0 12 0z" fill="#EA4335"/><circle cx="12" cy="11.5" r="4.6" fill="#7A1B13"/></svg><span class="place-label"></span>';
+    el.querySelector('.place-label').textContent = pin.name;
+    const marker = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([pin.lng, pin.lat]).addTo(map);
+    return () => marker.remove();
+  }, [pin, ready]);
 
   // "Near me": find the visitor, fly there and mark the spot (a pulsing blue dot, "You are here", and how sure we are)
   const nearMe = () => {
@@ -369,18 +433,36 @@ export default function MapApp({ me, onHome, onLogout, go }) {
       <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
       <input
         value={q}
-        disabled={!!data?.locked}
+        type="search"
+        enterKeyHint="search"
         onChange={(e) => setQ(e.target.value)}
-        placeholder={data?.locked ? 'Name search (paid plans)' : p ? `Search ${compact(p.name.length)} businesses…` : 'Search…'}
-        aria-label="Search businesses by name"
-        className={cn('h-11 w-full rounded-2xl pl-11 pr-10 text-[15px] ring-1 focus:outline-none focus:ring-2 focus:ring-brand-400 disabled:cursor-not-allowed', dark ? 'bg-white/5 text-white ring-white/10 placeholder-white/40' : 'bg-ink-50 ring-ink-200 placeholder-ink-400')}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && places[0]) goPlace(places[0]);
+          else if (e.key === 'Enter' && results[0] != null) { setSel(results[0]); setQ(''); }
+          else if (e.key === 'Escape') setQ('');
+        }}
+        placeholder={data?.locked ? 'Search a place — area, market, district' : 'Search a place or a business'}
+        aria-label="Search places and businesses"
+        autoComplete="off"
+        className={cn('h-11 w-full rounded-2xl pl-11 pr-10 text-[15px] ring-1 focus:outline-none focus:ring-2 focus:ring-brand-400 [&::-webkit-search-cancel-button]:hidden', dark ? 'bg-white/5 text-white ring-white/10 placeholder-white/40' : 'bg-ink-50 ring-ink-200 placeholder-ink-400')}
       />
-      {data?.locked && <Lock className="absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" aria-hidden="true" />}
-      {q && !data?.locked && (
-        <button onClick={() => setQ('')} aria-label="Clear" className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 opacity-60 hover:opacity-100"><X className="h-4 w-4" /></button>
+      {(q || pin) && (
+        <button onClick={() => { setQ(''); setPin(null); }} aria-label={q ? 'Clear the search' : 'Remove the pin'} className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 opacity-60 hover:opacity-100"><X className="h-4 w-4" /></button>
       )}
-      {results.length > 0 && (
-        <ul className={cn('absolute inset-x-0 top-12 z-30 overflow-hidden rounded-2xl shadow-2xl ring-1', panel)}>
+      {(places.length > 0 || results.length > 0) && (
+        <ul className={cn('absolute inset-x-0 top-12 z-30 max-h-[60vh] overflow-y-auto rounded-2xl py-1 shadow-2xl ring-1', panel)}>
+          {places.map((pl) => (
+            <li key={`${pl.name}|${pl.lat}`}>
+              <button onClick={() => goPlace(pl)} className={cn('flex w-full items-center gap-3 px-4 py-2.5 text-left', dark ? 'hover:bg-white/[0.06]' : 'hover:bg-brand-50')}>
+                <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-full', dark ? 'bg-white/10' : 'bg-ink-100')}><MapPin className="h-4 w-4 text-[#EA4335]" /></span>
+                <span className="min-w-0">
+                  <span className="block truncate font-semibold">{pl.name}</span>
+                  <span className="block truncate text-xs opacity-60">{pl.kind} · {pl.sub}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+          {results.length > 0 && places.length > 0 && <li aria-hidden="true" className={cn('mx-4 my-1 border-t', dark ? 'border-white/10' : 'border-ink-100')} />}
           {results.map((i) => (
             <li key={i}>
               <button onClick={() => { setSel(i); setQ(''); }} className={cn('flex w-full items-center gap-3 px-4 py-3 text-left', dark ? 'hover:bg-white/[0.06]' : 'hover:bg-brand-50')}>
