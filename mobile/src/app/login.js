@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, Linking, Platform, Pressable, View } from 'react-native';
-import { Text, TextInput } from '../components/T';
+import { KeyboardAvoidingView, Platform, Pressable, View } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { FadeInDown } from 'react-native-reanimated';
-import { Btn, H1, P, Sky, StepHeader } from '../components/ui';
+import { LogIn } from 'lucide-react-native';
+import { Text, TextInput } from '../components/T';
+import { Btn, H1, P, PasswordInput, Sky, StepHeader } from '../components/ui';
 import { useAuth } from '../lib/auth';
-import { url } from '../lib/api';
 import { C, F, R, shadow } from '../lib/theme';
 
 const input = [{ height: 54, borderRadius: R.m, backgroundColor: '#fff', paddingHorizontal: 16, fontFamily: F.medium, fontSize: 16, color: C.ink, borderWidth: 1, borderColor: '#E7ECF5', marginBottom: 12 }, shadow(0.5)];
@@ -33,19 +33,19 @@ export default function Login() {
   return (
     <Sky>
       <SafeAreaView style={{ flex: 1 }}>
-        <StepHeader step={1} of={1} onBack={() => router.back()} />
+        <StepHeader step="Log in" onBack={() => router.back()} />
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, padding: 20 }}>
           <Animated.View entering={FadeInDown.springify()}>
             <Text style={{ fontSize: 44, textAlign: 'center' }}>👋</Text>
             <H1 style={{ textAlign: 'center', marginTop: 8 }}>Welcome back</H1>
             <P style={{ textAlign: 'center', marginTop: 6, marginBottom: 26 }}>Log in with your BD Ad Map or FB Lead Finder account.</P>
             <TextInput style={input} placeholder="Email" placeholderTextColor={C.faint} value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoComplete="email" textContentType="emailAddress" />
-            <TextInput style={input} placeholder="Password" placeholderTextColor={C.faint} value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" textContentType="password" onSubmitEditing={go} />
-            {!!err && <Text accessibilityRole="alert" style={{ padding: 12, borderRadius: 14, backgroundColor: '#FEE2E2', color: '#B91C1C', fontFamily: F.medium, textAlign: 'center', marginBottom: 12 }}>{err}</Text>}
-            <Btn title="Log in" kind="dark" loading={busy} disabled={!email || !password} onPress={go} />
-            <Pressable onPress={() => Linking.openURL(url('/').replace('map.', '') + 'forgot')} style={{ padding: 16, alignItems: 'center' }}>
-              <Text style={{ fontFamily: F.medium, color: C.brand }}>Forgot your password?</Text>
+            <PasswordInput placeholder="Password" value={password} onChangeText={setPassword} autoComplete="current-password" textContentType="password" onSubmitEditing={go} style={{ marginBottom: 6 }} />
+            <Pressable onPress={() => router.push({ pathname: '/forgot', params: { email } })} hitSlop={8} style={{ alignSelf: 'flex-end', paddingVertical: 8, marginBottom: 8 }}>
+              <Text style={{ fontFamily: F.semi, fontSize: 13.5, color: C.brand }}>Forgot password?</Text>
             </Pressable>
+            {!!err && <Text accessibilityRole="alert" style={{ padding: 12, borderRadius: 14, backgroundColor: '#FEE2E2', color: '#B91C1C', fontFamily: F.medium, textAlign: 'center', marginBottom: 12 }}>{err}</Text>}
+            <Btn title="Log in" kind="dark" icon={LogIn} loading={busy} disabled={!email || !password} onPress={go} />
           </Animated.View>
         </KeyboardAvoidingView>
       </SafeAreaView>

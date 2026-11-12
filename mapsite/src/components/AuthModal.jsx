@@ -1,6 +1,6 @@
 // Sign up / log in / confirm the email — a real FB Lead Finder account (the same login works on specter.monster).
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Loader2, Lock, Mail, MapPinned, Phone, User, X } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Loader2, Lock, Mail, MapPinned, Phone, User, X } from 'lucide-react';
 import { api, cn, firstTouch, track } from '../lib/util';
 
 // "What do you do?" and "Where did you hear about us?" (server: auth.js WORK / HEARD)
@@ -62,6 +62,22 @@ export default function AuthModal({ mode, setMode, me, prefill = '', onAuthed, o
       await api('/auth/verify/resend', { method: 'POST' });
       setNote('A new code is on its way.');
     });
+  // forgot password: email → a 6-digit code → the code + a new password → logged in
+  const [pw2, setPw2] = useState('');
+  const sendReset = (e) => {
+    e?.preventDefault();
+    run(async () => {
+      await api('/auth/forgot-code', { method: 'POST', body: { email: f.email.trim() } });
+      setCode('');
+      setMode('reset');
+      setNote('If this email has an account, a code is on its way. Check spam too.');
+    });
+  };
+  const reset = (e) => {
+    e.preventDefault();
+    if (f.password !== pw2) return setErr('The two passwords are not the same');
+    run(async () => onAuthed(await api('/auth/reset-code', { method: 'POST', body: { email: f.email.trim(), code: code.trim(), password: f.password } })));
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#18162A]/40 p-0 backdrop-blur-sm sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="auth-title" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -99,16 +115,58 @@ export default function AuthModal({ mode, setMode, me, prefill = '', onAuthed, o
                 Didn't get it? Send a new code
               </button>
             </form>
+          ) : mode === 'forgot' ? (
+            <form onSubmit={sendReset}>
+              <h2 id="auth-title" className="mt-5 font-display text-2xl font-extrabold tracking-tight">Forgot your password?</h2>
+              <p className="mt-2 text-[#6E6A88]">Enter your email. We'll send you a 6-digit code to set a new password.</p>
+              <div className="mt-6">
+                <Field icon={Mail}><input ref={first} type="email" required autoComplete="email" placeholder="Email" value={f.email} onChange={set('email')} className="field pl-11" /></Field>
+              </div>
+              <Err err={err} note={note} />
+              <button disabled={busy} className="btn-primary mt-5 w-full disabled:opacity-60">{busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <>Send me a code <ArrowRight className="h-5 w-5" /></>}</button>
+              <p className="mt-4 text-center text-sm text-[#6E6A88]">
+                Remembered it? <button type="button" onClick={() => setMode('login')} className="font-semibold text-brand-700 hover:text-brand-800">Log in</button>
+              </p>
+            </form>
+          ) : mode === 'reset' ? (
+            <form onSubmit={reset}>
+              <h2 id="auth-title" className="mt-5 font-display text-2xl font-extrabold tracking-tight">Set a new password</h2>
+              <p className="mt-2 text-[#6E6A88]">
+                Enter the code we sent to <b className="text-[#18162A]">{f.email}</b> and choose a new password.
+              </p>
+              <input
+                ref={first}
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                placeholder="••••••"
+                aria-label="6-digit code"
+                className="field mt-6 text-center font-display text-3xl tracking-[0.5em]"
+              />
+              <div className="mt-3 space-y-3">
+                <PasswordField autoComplete="new-password" minLength={8} placeholder="New password (8+ characters)" value={f.password} onChange={set('password')} />
+                <PasswordField autoComplete="new-password" minLength={8} placeholder="Type it again" value={pw2} onChange={(e) => setPw2(e.target.value)} />
+              </div>
+              <Err err={err} note={note} />
+              <button disabled={busy || code.length < 6} className="btn-primary mt-5 w-full disabled:opacity-50">{busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <>Save and open the map <ArrowRight className="h-5 w-5" /></>}</button>
+              <button type="button" onClick={sendReset} disabled={busy} className="mt-3 w-full py-2 text-sm text-[#6E6A88] hover:text-[#18162A]">
+                Didn't get it? Send a new code
+              </button>
+            </form>
           ) : mode === 'login' ? (
             <form onSubmit={login}>
               <h2 id="auth-title" className="mt-5 font-display text-2xl font-extrabold tracking-tight">Welcome back</h2>
               <p className="mt-2 text-[#6E6A88]">Log in with your FB Lead Finder account.</p>
               <div className="mt-6 space-y-3">
                 <Field icon={Mail}><input ref={first} type="email" required autoComplete="email" placeholder="Email" value={f.email} onChange={set('email')} className="field pl-11" /></Field>
-                <Field icon={Lock}><input type="password" required autoComplete="current-password" placeholder="Password" value={f.password} onChange={set('password')} className="field pl-11" /></Field>
+                <PasswordField autoComplete="current-password" placeholder="Password" value={f.password} onChange={set('password')} />
+              </div>
+              <div className="mt-2 text-right">
+                <button type="button" onClick={() => { setNote(''); setMode('forgot'); }} className="text-sm font-semibold text-brand-700 hover:text-brand-800">Forgot password?</button>
               </div>
               <Err err={err} note={note} />
-              <button disabled={busy} className="btn-primary mt-5 w-full disabled:opacity-60">{busy ? <Loader2 className="h-5 w-5 animate-spin" /> : 'Log in'}</button>
+              <button disabled={busy} className="btn-primary mt-4 w-full disabled:opacity-60">{busy ? <Loader2 className="h-5 w-5 animate-spin" /> : 'Log in'}</button>
               <p className="mt-4 text-center text-sm text-[#6E6A88]">
                 New here? <button type="button" onClick={() => setMode('signup')} className="font-semibold text-brand-700 hover:text-brand-800">Get free access</button>
               </p>
@@ -126,7 +184,7 @@ export default function AuthModal({ mode, setMode, me, prefill = '', onAuthed, o
                   <input required type="tel" inputMode="tel" autoComplete="tel-national" placeholder="1712 345678" value={f.phone} onChange={set('phone')} className="field pl-[88px]" aria-label="Mobile number" />
                 </Field>
                 <Field icon={Mail}><input type="email" required autoComplete="email" placeholder="Work email" value={f.email} onChange={set('email')} className="field pl-11" /></Field>
-                <Field icon={Lock}><input type="password" required minLength={8} autoComplete="new-password" placeholder="Password (8+ characters)" value={f.password} onChange={set('password')} className="field pl-11" /></Field>
+                <PasswordField minLength={8} autoComplete="new-password" placeholder="Password (8+ characters)" value={f.password} onChange={set('password')} />
               </div>
               <fieldset className="mt-5">
                 <legend className="text-sm font-semibold text-[#18162A]">What do you do?</legend>
@@ -167,6 +225,26 @@ export default function AuthModal({ mode, setMode, me, prefill = '', onAuthed, o
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** A password box with an eye button to show / hide what was typed. */
+function PasswordField(props) {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="relative">
+      <Lock className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9C98B3]" aria-hidden="true" />
+      <input {...props} type={show ? 'text' : 'password'} required className="field pl-11 pr-12" />
+      <button
+        type="button"
+        onClick={() => setShow((s) => !s)}
+        aria-label={show ? 'Hide password' : 'Show password'}
+        aria-pressed={show}
+        className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-[#6E6A88] hover:bg-[#F0EFF7] hover:text-[#18162A]"
+      >
+        {show ? <EyeOff className="h-[18px] w-[18px]" /> : <Eye className="h-[18px] w-[18px]" />}
+      </button>
     </div>
   );
 }

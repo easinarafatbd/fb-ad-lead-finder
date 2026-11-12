@@ -381,6 +381,65 @@ r.post('/auth/forgot', ah(async (req) => {
   return { ok: true };
 }));
 
+// ---- forgot password with a 6-digit code (the map website and the phone app): email → code → new password.
+// 15 minutes, 5 tries, a new code at most once a minute; never tells a stranger whether an address has an account.
+r.post('/auth/forgot-code', ah(async (req) => {
+  const email = normEmail(req.body?.email);
+  if (!validEmail(email)) throw httpError(400, 'Enter a valid email address');
+  const ipKey = `forgot:${clientIp(req)}`;
+  if ((await isLocked(ipKey, 10)) || (await isLocked(`forgotmail:${email}`, 5))) throw httpError(429, 'Too many requests — wait 15 minutes');
+  await addFail(ipKey);
+  await addFail(`forgotmail:${email}`);
+  const user = await col('users').findOne({ email, disabled: { $ne: true } });
+  if (user) {
+    const prev = await col('authtokens').findOne({ _id: `reset:${user._id}` });
+    if (prev?.sentAt && Date.now() - new Date(prev.sentAt).getTime() < CODE_RESEND_MS) return { ok: true }; // the last code is still on its way
+    const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+    await col('authtokens').updateOne(
+      { _id: `reset:${user._id}` },
+      { $set: { userId: user._id, kind: 'resetcode', hash: sha(`${user._id}:reset:${code}`), tries: 0, sentAt: new Date(), expiresAt: new Date(Date.now() + CODE_TTL_MS) } },
+      { upsert: true },
+    );
+    const html = `<!doctype html><html><body style="margin:0;background:#f1f5f9;font-family:Segoe UI,Arial,sans-serif"><table role="presentation" width="100%" style="padding:28px 12px"><tr><td align="center">
+  <table role="presentation" width="100%" style="max-width:480px;background:#fff;border-radius:16px;border:1px solid #e2e8f0"><tr><td style="padding:28px;text-align:center">
+  <div style="font-size:13px;color:#1a56f0;font-weight:700">BD Live Ad Map · FB Lead Finder</div>
+  <div style="font-size:20px;font-weight:800;color:#0f172a;margin-top:6px">Reset your password</div>
+  <div style="margin:22px auto;font-size:36px;letter-spacing:10px;font-weight:800;color:#0f172a;background:#eaf0ff;border-radius:12px;padding:14px 0;width:260px">${code}</div>
+  <p style="font-size:14px;color:#334155;line-height:1.6">Enter this code with your new password. It works for 15 minutes.</p>
+  <p style="font-size:12px;color:#94a3b8;margin-top:18px">If you didn't ask for this, ignore this email — your password stays the same.</p>
+  </td></tr></table></td></tr></table></body></html>`;
+    await sendEmail(user.email, `${code} is your password reset code`, html, `Your password reset code: ${code} (valid 15 minutes)`).catch((e) => log('warn', `Reset code to ${user.email}: ${e.message}`));
+  }
+  return { ok: true };
+}));
+r.post('/auth/reset-code', ah(async (req, res) => {
+  const email = normEmail(req.body?.email);
+  const ipKey = `resetcode:${clientIp(req)}`;
+  if (await isLocked(ipKey, 20)) throw httpError(429, 'Too many tries — wait 15 minutes');
+  checkPasswordRules(req.body?.password);
+  const user = email ? await col('users').findOne({ email, disabled: { $ne: true } }) : null;
+  const t = user && (await col('authtokens').findOne({ _id: `reset:${user._id}` }));
+  if (!t || new Date(t.expiresAt) < new Date()) {
+    await addFail(ipKey);
+    throw httpError(400, 'This code has expired — ask for a new one');
+  }
+  if (t.tries >= CODE_TRIES) throw httpError(429, 'Too many wrong codes — ask for a new one');
+  if (!safeEqual(t.hash, sha(`${user._id}:reset:${String(req.body?.code || '').replace(/\D/g, '')}`))) {
+    await addFail(ipKey);
+    await col('authtokens').updateOne({ _id: t._id }, { $inc: { tries: 1 } });
+    const left = CODE_TRIES - t.tries - 1;
+    throw httpError(400, left > 0 ? `Wrong code — ${left} ${left === 1 ? 'try' : 'tries'} left` : 'Too many wrong codes — ask for a new one');
+  }
+  await col('authtokens').deleteOne({ _id: t._id });
+  // the emailed code proves the address too; every other device is logged out
+  await col('users').updateOne({ _id: user._id }, { $set: { passwordHash: await hashPassword(req.body.password), emailVerified: true } });
+  await col('sessions').deleteMany({ userId: user._id });
+  await clearFails(`email:${email}`);
+  await log('info', `Password reset with a code: ${user.email}`);
+  await startSession(req, res, user);
+  return meDTO(await col('users').findOne({ _id: user._id }));
+}));
+
 r.post('/auth/reset', ah(async (req, res) => {
   checkPasswordRules(req.body?.password);
   const user = await useToken(req.body?.token, 'reset');

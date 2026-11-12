@@ -1,12 +1,12 @@
 // Shared pieces: the sky background, buttons, the round "next" button with its progress ring, chips, headers.
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import Animated, { useAnimatedStyle, useSharedValue, withRepeat, withSequence, withTiming, Easing } from 'react-native-reanimated';
 import Svg, { Circle } from 'react-native-svg';
-import { ArrowRight, ChevronLeft } from 'lucide-react-native';
-import { Text } from './T';
+import { ArrowRight, ChevronLeft, Eye, EyeOff } from 'lucide-react-native';
+import { Text, TextInput } from './T';
 import { C, F, R, TYPE, shadow } from '../lib/theme';
 
 export const tap = () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -131,6 +131,32 @@ export function StepHeader({ step, of, onBack }) {
       </Pressable>
       {of ? <Text style={TYPE.small}>{step} of {of}</Text> : <Text style={[TYPE.h2, { fontSize: 17 }]}>{step}</Text>}
       <View style={{ width: 40 }} />
+    </View>
+  );
+}
+
+/** A password box with an eye button to show / hide what was typed. */
+export function PasswordInput({ style, ...p }) {
+  const [show, setShow] = useState(false);
+  return (
+    <View style={[{ justifyContent: 'center' }, style]}>
+      <TextInput
+        {...p}
+        secureTextEntry={!show}
+        autoCapitalize="none"
+        autoCorrect={false}
+        placeholderTextColor={C.faint}
+        style={[{ height: 54, borderRadius: R.m, backgroundColor: '#fff', paddingLeft: 16, paddingRight: 52, fontFamily: F.medium, fontSize: 16, color: C.ink, borderWidth: 1, borderColor: '#E7ECF5' }, shadow(0.5)]}
+      />
+      <Pressable
+        onPress={() => setShow((s) => !s)}
+        accessibilityRole="button"
+        accessibilityLabel={show ? 'Hide password' : 'Show password'}
+        hitSlop={8}
+        style={{ position: 'absolute', right: 6, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
+      >
+        {show ? <EyeOff size={20} color={C.muted} /> : <Eye size={20} color={C.muted} />}
+      </Pressable>
     </View>
   );
 }

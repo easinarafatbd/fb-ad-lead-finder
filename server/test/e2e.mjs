@@ -550,6 +550,23 @@ try {
   // ---------- logout ----------
   await req('POST', '/api/auth/logout', { cookie: b.cookie });
   ok((await req('GET', '/api/stats', { cookie: b.cookie })).status === 401, 'after logout the old cookie is dead');
+
+  // ---------- forgot password with a 6-digit code (map site + phone app) ----------
+  ok((await req('POST', '/api/auth/forgot-code', { body: { email: 'not-an-email' } })).status === 400, 'forgot-code checks the email');
+  ok((await req('POST', '/api/auth/forgot-code', { body: { email: `nobody-${tag}@test.local` } })).json.ok === true, 'forgot-code never tells whether an account exists');
+  ok((await req('POST', '/api/auth/forgot-code', { body: { email: B.email } })).json.ok === true, 'forgot-code for a real account');
+  const rt = await col('authtokens').findOne({ _id: `reset:${B._id}` });
+  ok(rt && rt.hash && !JSON.stringify(rt).match(/"\d{6}"/), 'the reset code is stored only as a hash');
+  // plant a known code (the real one went by email)
+  await col('authtokens').updateOne({ _id: `reset:${B._id}` }, { $set: { hash: crypto.createHash('sha256').update(`${B._id}:reset:123456`).digest('hex') } });
+  const newPw = `New-${crypto.randomBytes(6).toString('hex')}`;
+  const wrong = await req('POST', '/api/auth/reset-code', { body: { email: B.email, code: '000000', password: newPw } });
+  ok(wrong.status === 400 && /Wrong code/.test(wrong.json.error), 'a wrong reset code is refused');
+  ok((await req('POST', '/api/auth/reset-code', { body: { email: B.email, code: '123456', password: 'short' } })).status === 400, 'reset-code checks the new password');
+  const good = await req('POST', '/api/auth/reset-code', { body: { email: B.email, code: '123456', password: newPw } });
+  ok(good.status === 200 && good.json.user?.email === B.email && (good.setCookie || '').includes('fblf_sid='), 'the right code sets the new password and logs in');
+  ok((await login(B.email, pw)).status === 401 && (await login(B.email, newPw)).status === 200, 'old password dead, new password works');
+  ok((await req('POST', '/api/auth/reset-code', { body: { email: B.email, code: '123456', password: newPw } })).status === 400, 'a reset code works only once');
 } catch (e) {
   failed++;
   console.log('ERROR', e.stack);

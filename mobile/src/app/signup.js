@@ -6,7 +6,7 @@ import { Text, TextInput } from '../components/T';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { FadeIn, FadeInRight, FadeOutLeft } from 'react-native-reanimated';
-import { H1, NextButton, P, Sky, StepHeader, tap } from '../components/ui';
+import { H1, NextButton, P, PasswordInput, Sky, StepHeader, tap } from '../components/ui';
 import { useAuth } from '../lib/auth';
 import { C, F, R, shadow } from '../lib/theme';
 
@@ -135,7 +135,10 @@ export default function Signup() {
                 </View>
                 <Field label="Mobile number" value={f.phone} onChangeText={set('phone')} placeholder="01712 345678" keyboardType="phone-pad" autoComplete="tel" textContentType="telephoneNumber" />
                 <Field label="Email" value={f.email} onChangeText={set('email')} placeholder="you@example.com" keyboardType="email-address" autoCapitalize="none" autoComplete="email" textContentType="emailAddress" />
-                <Field label="Password (8+ characters)" value={f.password} onChangeText={set('password')} secureTextEntry autoComplete="new-password" textContentType="newPassword" />
+                <View style={{ marginBottom: 12 }}>
+                  <Text style={{ fontFamily: F.semi, fontSize: 12.5, color: C.muted, marginBottom: 6, marginLeft: 4 }}>Password (8+ characters)</Text>
+                  <PasswordInput value={f.password} onChangeText={set('password')} autoComplete="new-password" textContentType="newPassword" />
+                </View>
               </Animated.View>
             )}
             {!!err && (
