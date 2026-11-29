@@ -61,7 +61,7 @@ function keepCookies(jar, res) {
 const cookieHeader = (jar) => [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
 
 /** GET the page through the proxy, following up to 4 redirects ourselves (a redirect to /login = wall). */
-async function getHtml(url, proxy) {
+export async function getHtml(url, proxy) {
   let u = url;
   const jar = jarFor(proxy);
   for (let hop = 0; hop < 5; hop++) {
@@ -154,6 +154,9 @@ const jsonText = (html, re) => {
 };
 
 /** Turn the page HTML into the same result object the extension sends. */
+/** The ID the Ad Library knows the Page by: the old-style Page behind a profile-style one ("delegate_page"). */
+export const adPageIdOf = (html) => String(html || '').match(/"delegate_page":\{"id":"(\d+)"/)?.[1] || '';
+
 export function parsePageHtml(html, finalUrl) {
   const items = introItems(html);
   const lines = ['Intro'];
@@ -198,6 +201,7 @@ export function parsePageHtml(html, finalUrl) {
     sections: { Page: text },
     fullText: text,
     via: 'server',
+    adPageId: adPageIdOf(html),
     introItems: items.length,
   };
 }

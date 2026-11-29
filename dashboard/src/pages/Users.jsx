@@ -271,6 +271,19 @@ export default function Users() {
                         <option value="member">Member</option>
                         <option value="admin">Admin</option>
                       </select>
+                      <label
+                        className="mt-1.5 flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-500"
+                        title={u.role === 'admin' ? 'An admin always has full AI access' : 'AI Connect (MCP) with no limits: no daily call limit, any number of rows, files of any size, and the write tools'}
+                      >
+                        <input
+                          type="checkbox"
+                          className="h-3.5 w-3.5 accent-indigo-600"
+                          checked={!!u.aiFull}
+                          disabled={u.role === 'admin'}
+                          onChange={(e) => patch(u, { aiUnlimited: e.target.checked }, e.target.checked ? 'Full AI access on' : 'Full AI access off')}
+                        />
+                        Full AI access
+                      </label>
                     </td>
                     <td className="px-4 py-3 text-right tabular-nums">{formatNumber(u.leads)}</td>
                     <td className="px-4 py-3">

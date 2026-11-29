@@ -4,8 +4,9 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
 import {
   ArrowDownToLine, BellRing, ChevronDown, Lock, CloudUpload, Copy, FileSpreadsheet, Gauge, Network, PlugZap, RotateCcw, Save, Server, Settings as SettingsIcon,
-  ShieldCheck, Timer,
+  ShieldCheck, Timer, Eye, EyeOff, Radar,
 } from 'lucide-react';
+import AdCheckSettings from '../components/AdCheckSettings';
 import { api } from '../lib/api';
 import { cn } from '../lib/utils';
 import { Button, PageHeader, Skeleton } from '../components/ui';
@@ -197,6 +198,7 @@ function IpHealth({ status }) {
 
 // ---------------- the two proxy groups: Static and Rotating ----------------
 function ProxyGroup({ id, title, hint, on, onToggle, value, onChange, count, placeholder, testing, onTest, note }) {
+  const [show, setShow] = useState(false);
   return (
     <div className={cn('rounded-xl border p-4 transition', on ? 'border-indigo-200 bg-indigo-50/30 dark:border-indigo-500/30 dark:bg-indigo-500/5' : 'border-slate-200 dark:border-white/10')}>
       <div className="flex items-start justify-between gap-3">
@@ -213,8 +215,27 @@ function ProxyGroup({ id, title, hint, on, onToggle, value, onChange, count, pla
         <Toggle id={`${id}-on`} checked={on} onChange={onToggle} label={on ? 'On' : 'Off'} />
       </div>
       {note && <p className="mt-3 rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-900 dark:bg-sky-500/10 dark:text-sky-100">{note}</p>}
-      <label htmlFor={id} className="label mb-1.5 mt-3">One per line: host:port:user:pass</label>
-      <textarea id={id} rows={5} spellCheck={false} className="input font-mono text-xs leading-relaxed" placeholder={placeholder} value={value} onChange={onChange} />
+      <div className="mb-1.5 mt-3 flex items-center justify-between gap-2">
+        <label htmlFor={id} className="label mb-0">One per line: host:port:user:pass</label>
+        {value && (
+          <button type="button" onClick={() => setShow((s) => !s)} aria-pressed={show} className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-300">
+            {show ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Eye className="h-3.5 w-3.5" aria-hidden="true" />} {show ? 'Hide' : 'Show / edit'}
+          </button>
+        )}
+      </div>
+      {/* the user name and password stay hidden until "Show / edit" (someone may be looking at the screen) */}
+      {value && !show ? (
+        <textarea
+          id={id}
+          rows={5}
+          readOnly
+          onFocus={() => setShow(true)}
+          className="input cursor-pointer font-mono text-xs leading-relaxed text-slate-500"
+          value={value.split(/\r?\n/).map((l) => (l.trim() ? l.split(':').slice(0, 2).join(':') + ':••••:••••' : l)).join('\n')}
+        />
+      ) : (
+        <textarea id={id} rows={5} spellCheck={false} className="input font-mono text-xs leading-relaxed" placeholder={placeholder} value={value} onChange={onChange} />
+      )}
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <Button size="sm" loading={testing} onClick={onTest}><PlugZap className="h-3.5 w-3.5" /> Test the first line</Button>
         <p className="text-xs text-slate-500">A login wall rests only the line that got it — the others keep reading.</p>
@@ -279,6 +300,7 @@ function GroupCompare({ groups }) {
 const TABS = [
   { id: 'proxy', label: 'Proxy & reading', icon: ShieldCheck, text: 'IPs that read the Facebook pages', admin: true },
   { id: 'worker', label: 'Worker', icon: Gauge, text: 'Speed, limits, the Chrome extension', admin: true },
+  { id: 'adcheck', label: 'Ad check', icon: Radar, text: 'Who is running ads now — automatic', admin: true },
   { id: 'sheet', label: 'Google Sheet', icon: FileSpreadsheet, text: 'Sync your leads to a Sheet' },
   { id: 'notify', label: 'Notifications', icon: BellRing, text: 'Email & phone when a search is done' },
   { id: 'extension', label: 'Extension', icon: PlugZap, text: 'Your Chrome and computers' },
@@ -626,6 +648,7 @@ export default function Settings() {
           {tab === 'notify' && (canNotify ? <NotifyPanel /> : <LockedFeature perk="notifications" />)}
           {tab === 'sheet' && !canSheet && <LockedFeature perk="sheetSync" />}
           {tab === 'extension' && <ExtensionPanel />}
+          {tab === 'adcheck' && admin && <AdCheckSettings />}
 
           {tab === 'sheet' && canSheet && (
             <>

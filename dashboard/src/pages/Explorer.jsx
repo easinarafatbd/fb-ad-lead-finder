@@ -4,15 +4,18 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
 import {
   ArrowDownWideNarrow, ArrowLeft, ArrowUp, ChevronRight, ExternalLink, FolderOpen, FolderPlus, FilePlus2, HardDrive, LayoutGrid, List,
-  Pencil, Play, RefreshCw, Search, Trash2, RotateCw, Plus, Globe2, Lightbulb, Link2,
+  Pencil, Play, RefreshCw, Search, Trash2, RotateCw, Plus, Globe2, Lightbulb, Link2, Radar,
 } from 'lucide-react';
 import { api, kickExtension } from '../lib/api';
 import { useFolderNav } from '../lib/nav';
 import { clockTime, cn, fmtDate, formatNumber, PHASE, timeAgo } from '../lib/utils';
 import { Badge, Button, EmptyState, Modal, Progress, PromptModal, Skeleton } from '../components/ui';
 import { FolderIcon, SheetIcon } from '../components/FileIcons';
+import CountryPicker, { CountryFlag, countryName } from '../components/CountryPicker';
+import { AdCheckDialog, AdStatusCounts, useAdCheck } from '../components/AdCheck';
 
 const VIEW_KEY = 'fblf_view';
+const PAGE_STEP = 120; // projects drawn at a time
 const SORT_KEY = 'fblf_project_sort';
 // How the project folders are ordered. `rank` = show #1, #2, #3… on the tiles (it means "biggest first").
 const byTime = (i) => new Date(i.createdAt || 0).getTime();
@@ -32,6 +35,26 @@ function subtitle(item) {
   if (item.type === 'project') return `${formatNumber(item.leads)} leads · ${formatNumber(item.withContact)} contact`;
   if (item.type === 'folder') return `${item.count} item${item.count === 1 ? '' : 's'}`;
   return `${formatNumber(item.count)} ${item.kind === 'ads' ? 'ads' : 'rows'}`;
+}
+
+/** "● 80 live · ● 12 ran" under a project — its leads by ad status (adCheck.js). Nothing until a page is checked. */
+function ProjectAdLine({ item, className }) {
+  const parts = [
+    ['adLive', 'live', 'bg-emerald-500'],
+    ['adRan', 'ran before', 'bg-amber-500'],
+    ['adNone', 'no ads', 'bg-slate-400'],
+  ].filter(([k]) => item[k] > 0);
+  if (item.type !== 'project' || !parts.length) return null;
+  return (
+    <span className={cn('flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[10px] font-medium text-slate-500 dark:text-slate-400', className)}>
+      {parts.map(([k, label, dot]) => (
+        <span key={k} className="inline-flex items-center gap-1 tabular-nums">
+          <span className={cn('h-1.5 w-1.5 rounded-full', dot)} aria-hidden="true" />
+          {formatNumber(item[k])} {label}
+        </span>
+      ))}
+    </span>
+  );
 }
 
 function ItemIcon({ item, size }) {
@@ -255,7 +278,7 @@ function DeleteModal({ item, onClose, onConfirm }) {
   );
 }
 
-function ProjectDetails({ project, onCollect, onDelete, onContinue }) {
+function ProjectDetails({ project, onCollect, onDelete, onContinue, onCheckAds, adKey, checking }) {
   if (!project) return null;
   const phase = PHASE[project.phase] || PHASE.done;
   const scraped = Math.max(0, project.leads - project.pending);
@@ -269,7 +292,7 @@ function ProjectDetails({ project, onCollect, onDelete, onContinue }) {
           {links ? (
             <span className="inline-flex items-center gap-1 font-semibold text-sky-600 dark:text-sky-300"><Link2 className="h-3.5 w-3.5" /> Pasted links</span>
           ) : (
-            <>{project.country} · {project.runs} search run{project.runs === 1 ? '' : 's'}</>
+            <><CountryFlag code={project.country} className="mr-1 inline-block h-3 w-3.5 align-[-2px]" />{countryName(project.country)} · {project.runs} search run{project.runs === 1 ? '' : 's'}</>
           )}
         </p>
         <Badge tone={phase.tone} dot={project.phase === 'done' ? true : 'pulse'} className="mt-3">
@@ -289,6 +312,23 @@ function ProjectDetails({ project, onCollect, onDelete, onContinue }) {
           </div>
         ))}
       </dl>
+      <div className="border-b border-slate-100 p-4 dark:border-white/5">
+        <div className="mb-2 flex items-center justify-between">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Ad status</p>
+          {onCheckAds && (
+            <button
+              type="button"
+              onClick={onCheckAds}
+              disabled={checking}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-50 disabled:opacity-50 dark:text-emerald-300 dark:hover:bg-emerald-500/10"
+              title={checking ? 'A check is running — see the progress at the bottom' : 'Is each page running ads right now?'}
+            >
+              <Radar className="h-3.5 w-3.5" aria-hidden="true" /> Check ads
+            </button>
+          )}
+        </div>
+        <AdStatusCounts projectId={project.id} refreshKey={adKey} />
+      </div>
       <div className="space-y-3 p-4">
         <div>
           <div className="mb-1.5 flex justify-between text-xs font-medium text-slate-500">
@@ -364,6 +404,10 @@ export default function Explorer() {
     }
   };
   const [menu, setMenu] = useState(null);
+  // "Check ads": a project (checkFor = project) or all of them (checkFor = 'all') — adCheck.js on the server
+  const [checkFor, setCheckFor] = useState(null);
+  const [adKey, setAdKey] = useState(0);
+  const adCheck = useAdCheck({ onDone: () => setAdKey((k) => k + 1) });
   const [prompt, setPrompt] = useState(null); // {title,label,initial,onSubmit}
   const [confirm, setConfirm] = useState(null); // {item}
   // "Remove empty projects": projects with 0 leads (the server decides which — see emptyProjects)
@@ -375,9 +419,12 @@ export default function Explorer() {
   // Projects tabs: every project, the keyword searches, or the lists made from pasted links (in the address bar)
   const [params, setParams] = useSearchParams();
   const source = ['search', 'links'].includes(params.get('source')) ? params.get('source') : 'all';
-  const setSource = (s) => setParams(s === 'all' ? {} : { source: s }, { replace: true });
+  const setSource = (s) => setParams((p) => { const n = new URLSearchParams(p); if (s === 'all') n.delete('source'); else n.set('source', s); return n; }, { replace: true });
+  // country filter: ?country=SA (projects are one per keyword + country, so Saudi and Bangladesh searches never mix)
+  const countryF = /^[A-Z]{2,3}$/.test(params.get('country') || '') ? params.get('country') : '';
+  const setCountryF = (c) => setParams((p) => { const n = new URLSearchParams(p); if (!c) n.delete('country'); else n.set('country', c); return n; }, { replace: true });
 
-  // a project that is collecting or reading pages refreshes every 3 s, otherwise every 20 s
+  // a project that is collecting or reading pages refreshes every 10 s, otherwise every 30 s
   const busyRef = useRef(false);
   const working = (p) => p && ['collecting', 'queued', 'scraping'].includes(p.phase);
   const load = useCallback(
@@ -385,10 +432,11 @@ export default function Explorer() {
       if (!quiet) setLoading(true);
       try {
         if (atRoot) {
-          const [list, e] = await Promise.all([api('/projects'), api('/projects/empty').catch(() => null)]);
+          // the "empty projects" check reads every lead — only when the page opens (and after removing), not on every refresh
+          const [list, e] = await Promise.all([api('/projects'), quiet ? Promise.resolve(undefined) : api('/projects/empty').catch(() => null)]);
           busyRef.current = list.some(working);
           setProjects(list);
-          setEmpty(e);
+          if (e !== undefined) setEmpty(e);
         } else {
           const d = await api(`/projects/${pid}/items${fid ? `?parent=${fid}` : ''}`);
           busyRef.current = working(d.project);
@@ -416,7 +464,7 @@ export default function Explorer() {
       toast.success(`${formatNumber(r.deleted)} empty project${r.deleted === 1 ? '' : 's'} removed`);
       setConfirmEmpty(false);
       setSelected(null);
-      await load(true);
+      await load(); // the empty-projects list is checked again too
     } catch (e) {
       toast.error(e.message);
     } finally {
@@ -429,7 +477,7 @@ export default function Explorer() {
       timer = setTimeout(async () => {
         if (!document.hidden) await load(true);
         loop();
-      }, busyRef.current ? 3000 : 20000);
+      }, busyRef.current ? 10000 : 30000);
     };
     loop();
     return () => clearTimeout(timer);
@@ -437,15 +485,26 @@ export default function Explorer() {
 
   const items = useMemo(() => {
     const list = atRoot
-      ? (projects || []).filter((p) => source === 'all' || (p.source || 'search') === source).map((p) => ({ ...p, type: 'project' }))
+      ? (projects || []).filter((p) => (source === 'all' || (p.source || 'search') === source) && (!countryF || p.country === countryF)).map((p) => ({ ...p, type: 'project' }))
       : data?.items || [];
     // projects are ranked over the whole list, so "#3" stays #3 while you type in the search box
     if (atRoot) [...list].sort(SORTS[sort].cmp).forEach((p, i) => (p.rank = i + 1));
     const q = filter.trim().toLowerCase();
     const shown = q ? list.filter((i) => i.name.toLowerCase().includes(q)) : list;
     return atRoot ? shown.sort((a, b) => a.rank - b.rank) : shown;
-  }, [atRoot, projects, data, filter, sort, source]);
-  const countOf = (s) => (projects || []).filter((p) => s === 'all' || (p.source || 'search') === s).length;
+  }, [atRoot, projects, data, filter, sort, source, countryF]);
+  // thousands of projects: draw the first ones, more on "Show more" (drawing 4,500 folders at once froze the page)
+  const [limit, setLimit] = useState(PAGE_STEP);
+  useEffect(() => setLimit(PAGE_STEP), [atRoot, pid, fid, filter, sort, source, countryF]);
+  const visible = useMemo(() => items.slice(0, limit), [items, limit]);
+  const countOf = (s) => (projects || []).filter((p) => (s === 'all' || (p.source || 'search') === s) && (!countryF || p.country === countryF)).length;
+  // projects per country, for the filter (only shown when there is more than one country)
+  const countryCounts = useMemo(() => {
+    const m = {};
+    for (const p of projects || []) if (p.country) m[p.country] = (m[p.country] || 0) + 1;
+    return m;
+  }, [projects]);
+  const countryCodes = Object.keys(countryCounts);
   const showRank = atRoot && SORTS[sort].rank;
 
   const setViewMode = (v) => {
@@ -519,6 +578,7 @@ export default function Explorer() {
     { label: 'Open', icon: FolderOpen, hint: 'Enter', run: () => open(item) },
     { label: 'Rename', icon: Pencil, hint: 'F2', run: () => rename(item) },
     ...(item.type === 'project' && item.source !== 'links' ? [{ label: 'Collect more ads', icon: RotateCw, run: () => collectMore(item) }] : []),
+    ...(item.type === 'project' && adCheck.allowed ? [{ label: 'Check ads', icon: Radar, run: () => setCheckFor(item) }] : []),
     '-',
     { label: 'Delete', icon: Trash2, hint: 'Del', danger: true, run: () => setConfirm({ item }) },
   ];
@@ -623,6 +683,23 @@ export default function Explorer() {
                 </button>
               ))}
             </div>
+            {adCheck.allowed && (
+              <Button onClick={() => setCheckFor('all')} disabled={!!adCheck.current} title={adCheck.current ? 'A check is running — see the progress at the bottom' : 'Is each page of every project running ads right now?'}>
+                <Radar className="h-4 w-4 text-emerald-600" /> Check ads
+              </Button>
+            )}
+            {(countryCodes.length > 1 || countryF) && (
+              <CountryPicker
+                id="project-country"
+                value={countryF || '*'}
+                onChange={(c) => setCountryF(c === '*' ? '' : c)}
+                options={countryCodes}
+                counts={countryCounts}
+                allOption={['*', 'All countries']}
+                className="w-52"
+                buttonClassName="h-9 py-0 text-sm font-medium"
+              />
+            )}
             {empty?.count > 0 && (
               <Button
                 variant="ghost"
@@ -740,7 +817,7 @@ export default function Explorer() {
             />
           ) : view === 'grid' ? (
             <ul className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2" onClick={(e) => e.target === e.currentTarget && setSelected(null)}>
-              {items.map((item, i) => (
+              {visible.map((item, i) => (
                 <motion.li key={item.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i * 0.03, 0.3), duration: 0.2 }}>
                   <button
                     data-item
@@ -765,7 +842,11 @@ export default function Explorer() {
                       <ItemIcon item={item} size={84} />
                     </span>
                     <span className="mt-1.5 line-clamp-2 w-full break-words text-[13px] font-semibold leading-snug text-slate-800 dark:text-slate-100">{item.name}</span>
-                    <span className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">{subtitle(item)}</span>
+                    <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                      {item.type === 'project' && item.country && <CountryFlag code={item.country} className="h-3 w-3" />}
+                      {subtitle(item)}
+                    </span>
+                    <ProjectAdLine item={item} className="mt-1" />
                     {item.type === 'project' && item.source === 'links' && (
                       <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
                         <Link2 className="h-3 w-3" /> Pasted links
@@ -791,7 +872,7 @@ export default function Explorer() {
                 </tr>
               </thead>
               <tbody>
-                {items.map((item) => (
+                {visible.map((item) => (
                   <tr
                     key={item.id}
                     data-item
@@ -811,10 +892,18 @@ export default function Explorer() {
                         {showRank && <RankBadge rank={item.rank} />}
                         <ItemIcon item={item} size={28} />
                         {item.name}
+                        {item.type === 'project' && item.country && (
+                          <span className="ml-1 inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-white/10" title={countryName(item.country)}>
+                            <CountryFlag code={item.country} className="h-2.5 w-3" /> {item.country}
+                          </span>
+                        )}
                       </span>
                     </td>
                     <td className="px-3 py-2 text-slate-500">{item.type === 'sheet' ? 'Sheet' : item.type === 'project' ? (item.source === 'links' ? 'Pasted links' : 'Search') : 'Folder'}</td>
-                    <td className="px-3 py-2 tabular-nums text-slate-500">{subtitle(item)}</td>
+                    <td className="px-3 py-2 tabular-nums text-slate-500">
+                      {subtitle(item)}
+                      <ProjectAdLine item={item} className="mt-0.5 justify-start" />
+                    </td>
                     <td className="hidden whitespace-nowrap px-3 py-2 sm:table-cell" title={fmtDate(item.createdAt)}>
                       <span className="block tabular-nums text-slate-600 dark:text-slate-300">{clockTime(item.createdAt)}</span>
                       <span className="block text-[11px] text-slate-400">{timeAgo(item.createdAt)}</span>
@@ -824,6 +913,14 @@ export default function Explorer() {
               </tbody>
             </table>
           )}
+          {items.length > visible.length && (
+            <div className="mt-4 flex flex-col items-center gap-1">
+              <Button onClick={() => setLimit((n) => n + PAGE_STEP)}>Show more</Button>
+              <span className="text-[11px] tabular-nums text-slate-400">
+                Showing {formatNumber(visible.length)} of {formatNumber(items.length)} — or type in the search box
+              </span>
+            </div>
+          )}
         </section>
 
         {/* ---------- details ---------- */}
@@ -832,6 +929,9 @@ export default function Explorer() {
             <ProjectDetails
               project={detailProject}
               onCollect={() => collectMore(detailProject)}
+              onCheckAds={adCheck.allowed ? () => setCheckFor(detailProject) : null}
+              checking={!!adCheck.current}
+              adKey={adKey}
               onDelete={() => setConfirm({ item: { ...detailProject, type: 'project' } })}
               onContinue={async () => {
                 try {
@@ -854,6 +954,13 @@ export default function Explorer() {
       </div>
 
       <ContextMenu menu={menu} onClose={() => setMenu(null)} />
+      <AdCheckDialog
+        open={!!checkFor}
+        onClose={() => setCheckFor(null)}
+        projectId={checkFor && checkFor !== 'all' ? checkFor.id : null}
+        projectName={checkFor && checkFor !== 'all' ? checkFor.name : ''}
+        onStart={adCheck.start}
+      />
       <PromptModal
         open={!!prompt}
         title={prompt?.title}

@@ -135,7 +135,7 @@ const mine = (req) => (req.workerWs ? { workspaceId: req.workerWs } : {});
 export const MIN_COLLECT_VERSION = '3.5.5';
 const versionNum = (v) => String(v || '0').split('.').map((x) => Number(x) || 0).reduce((a, x) => a * 1000 + x, 0) * (String(v || '').split('.').length === 3 ? 1 : 0);
 export const canCollect = (v) => versionNum(v) >= versionNum(MIN_COLLECT_VERSION);
-const OUTDATED = `This extension is outdated — download version ${MIN_COLLECT_VERSION} or newer from the Connect page, then press Reload in chrome://extensions`;
+const OUTDATED = `This extension is outdated — update to version ${MIN_COLLECT_VERSION} or newer: chrome://extensions → Developer mode → Update (or add it again from the Chrome Web Store)`;
 const extVersion = (req) => String(req.get('x-ext-version') || '');
 
 r.get('/next-collect', ah(async (req) => {
@@ -218,7 +218,11 @@ r.post('/manual-job', ah(async (req, res) => {
 }));
 
 r.post('/ads', ah(async (req, res) => {
-  const { jobId, ads } = req.body || {};
+  const { jobId } = req.body || {};
+  let ads = req.body?.ads;
+  // a customer's own extension: only real Ad Library ads (Facebook's ad and page ids are numbers) — what it sends
+  // goes into the shared pages and ads every account and the public map see
+  if (req.workerWs) ads = (Array.isArray(ads) ? ads : []).filter((a) => a && /^\d{5,25}$/.test(String(a.adId)) && /^\d{5,25}$/.test(String(a.pageId)));
   const job = await col('jobs').findOne({ _id: oid(jobId), ...mine(req) });
   if (!job) return res.status(404).json({ error: 'Job not found' });
   if (job.phase === 'stopped') return res.status(409).json({ error: 'stopped', stopped: true });
@@ -396,6 +400,8 @@ r.post('/result', ah(async (req) => {
   if (!(await ownsClaim(req, pageId))) return { ok: false, ignored: 'not a page this extension is reading' };
   // a customer's Chrome never has the team's proxies
   await recordResult(String(pageId), result || {}, req.workerWs ? null : proxyId);
+  // who read it: a customer's computer (its workspace) or the team — to find the source if a page shows wrong contacts
+  await col('pages').updateOne({ pageId: String(pageId) }, { $set: { readBy: req.workerWs ? String(req.workerWs) : 'team' } });
   return { ok: true };
 }));
 

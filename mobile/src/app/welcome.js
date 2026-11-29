@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { FadeInDown, FadeInUp, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming, Easing } from 'react-native-reanimated';
 import { ArrowRight } from 'lucide-react-native';
 import { Btn, P, Sky } from '../components/ui';
+import GoogleButton from '../components/GoogleButton';
 import { api, num } from '../lib/api';
 import { C, F, shadow } from '../lib/theme';
 
@@ -43,6 +44,7 @@ function Bubble({ item, i, w, h }) {
 export default function Welcome() {
   const { width } = useWindowDimensions();
   const [t, setT] = useState(null);
+  const [gErr, setGErr] = useState('');
   useEffect(() => {
     api('/map/teaser').then(setT).catch(() => {});
   }, []);
@@ -79,6 +81,8 @@ export default function Welcome() {
             Every business running Facebook ads in Bangladesh, on a live map — by district, area and category.
           </P>
           <Btn title="Get started" kind="lime" icon={ArrowRight} onPress={() => router.push('/signup')} style={{ marginTop: 24, alignSelf: 'stretch' }} />
+          <GoogleButton onError={setGErr} style={{ marginTop: 12, alignSelf: 'stretch' }} />
+          {!!gErr && <Text accessibilityRole="alert" style={{ marginTop: 10, padding: 10, borderRadius: 12, backgroundColor: '#FEE2E2', color: '#B91C1C', fontFamily: F.medium, textAlign: 'center', alignSelf: 'stretch' }}>{gErr}</Text>}
           <Pressable onPress={() => router.push('/login')} style={{ padding: 14 }}>
             <Text style={{ fontFamily: F.medium, color: C.muted }}>
               Already have an account? <Text style={{ fontFamily: F.bold, color: C.brand }}>Log in</Text>

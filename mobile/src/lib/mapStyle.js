@@ -1,17 +1,26 @@
 // The basemap: OpenFreeMap "positron" (free, OpenStreetMap), repainted like Google Maps — the same look as the
 // website (mapsite/src/lib/mapStyle.js): grey land, blue water, green parks, yellow / orange main roads, 3D buildings.
+// "night" is the same map in deep navy (the same colours as the website's night map).
 const SOURCE = 'https://tiles.openfreemap.org/styles/positron';
 let cached = null;
 
-const T = {
-  background: '#F5F4F1', land: '#F5F4F1', residential: '#EFEDE8', park: '#CDEBD3', wood: '#C3E5CA', water: '#A9D3F5', waterway: '#9CCBF2',
-  building: '#E6E3DD', building3d: '#E2DED6', casing: '#D8D6D1', roadMinor: '#FFFFFF', roadMajor: '#FFF3B8', roadMajorCase: '#F2D480',
-  roadMotor: '#FCC77D', roadMotorCase: '#E7A54E', rail: '#CFCBC4', aeroway: '#E3E0EA', boundary: '#A7A3B5',
-  label: '#3C4043', labelHalo: '#FFFFFF', labelMinor: '#5F6368', water_label: '#3F7FC1', road_label: '#5F6368', poi: '#6B5E4A',
+const THEMES = {
+  day: {
+    background: '#F5F4F1', land: '#F5F4F1', residential: '#EFEDE8', park: '#CDEBD3', wood: '#C3E5CA', water: '#A9D3F5', waterway: '#9CCBF2',
+    building: '#E6E3DD', building3d: '#E2DED6', casing: '#D8D6D1', roadMinor: '#FFFFFF', roadMajor: '#FFF3B8', roadMajorCase: '#F2D480',
+    roadMotor: '#FCC77D', roadMotorCase: '#E7A54E', rail: '#CFCBC4', aeroway: '#E3E0EA', boundary: '#A7A3B5',
+    label: '#3C4043', labelHalo: '#FFFFFF', labelMinor: '#5F6368', water_label: '#3F7FC1', road_label: '#5F6368', poi: '#6B5E4A',
+  },
+  night: {
+    background: '#0E1626', land: '#111B2E', residential: '#14203A', park: '#13312A', wood: '#122D27', water: '#0A2B4E', waterway: '#0F3863',
+    building: '#1B2741', building3d: '#22304E', casing: '#0B1220', roadMinor: '#26324C', roadMajor: '#3B4A6B', roadMajorCase: '#1C2740',
+    roadMotor: '#7A6431', roadMotorCase: '#3F3420', rail: '#2A3550', aeroway: '#1D2840', boundary: '#5E6E96',
+    label: '#E3E8F2', labelHalo: '#0E1626', labelMinor: '#A5B0C6', water_label: '#6FA8DC', road_label: '#B5BED0', poi: '#C7B998',
+  },
 };
 const NAME = ['coalesce', ['get', 'name:en'], ['get', 'name_en'], ['get', 'name:latin'], ['get', 'name']];
 
-function paint(l) {
+function paint(l, T) {
   const id = l.id;
   const p = { ...(l.paint || {}) };
   if (l.type === 'background') p['background-color'] = T.background;
@@ -37,13 +46,15 @@ function widen(l) {
   return { ...l, paint: { ...l.paint, 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 8, w[0] + edge / 4, 13, w[1] + edge, 18, w[2] + edge] } };
 }
 
-export async function mapStyle() {
+/** The style for MapLibre; theme: 'day' | 'night'. */
+export async function mapStyle(theme = 'day') {
+  const T = THEMES[theme] || THEMES.day;
   cached ||= fetch(SOURCE).then((r) => r.json());
   const base = JSON.parse(JSON.stringify(await cached));
   const layers = [];
   for (const l of base.layers) {
     if (/shield|subtle|ne2_shaded/.test(l.id) || l.source === 'ne2_shaded') continue;
-    const out = widen({ ...l, paint: paint(l), ...(l.type === 'symbol' && l.layout?.['text-field'] ? { layout: { ...l.layout, 'text-field': NAME } } : {}) });
+    const out = widen({ ...l, paint: paint(l, T), ...(l.type === 'symbol' && l.layout?.['text-field'] ? { layout: { ...l.layout, 'text-field': NAME } } : {}) });
     layers.push(out);
     if (l.id === 'building') {
       out.maxzoom = 15.5;

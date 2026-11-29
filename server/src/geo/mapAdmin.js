@@ -207,13 +207,13 @@ r.post('/map-users/:id/map-credits', ah(async (req) => {
   return { credits: next };
 }));
 
-/** A fake or deleted share: take the 10 credits back (as far as they are unspent) and let them share again. */
+/** A fake or deleted post: take its credits back (as far as they are unspent) and let them post again. */
 r.post('/map-users/:id/share-revoke', ah(async (req) => {
   const u = await col('users').findOne({ _id: oid(req.params.id) }, { projection: { workspaceId: 1, email: 1 } });
   if (!u) throw httpError(404, 'No such user');
   const w = await col('workspaces').findOne({ _id: u.workspaceId }, { projection: { mapCredits: 1, mapShare: 1 } });
   if (!w?.mapShare) throw httpError(400, 'This user has not shared yet');
-  const take = Math.min(w.mapCredits || 0, 10);
+  const take = Math.min(w.mapCredits || 0, w.mapShare.credits || 10);
   await col('workspaces').updateOne({ _id: u.workspaceId }, { $unset: { mapShare: '' }, $inc: { mapCredits: -take } });
   await col('mapshares').deleteOne({ url: w.mapShare.url });
   await log('info', `${req.user.email}: revoked the map share of ${u.email} (${w.mapShare.url}), -${take} credits`);

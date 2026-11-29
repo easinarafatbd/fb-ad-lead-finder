@@ -64,3 +64,10 @@ export function AuthProvider({ children }) {
 }
 
 export const useAuth = () => useContext(Ctx);
+
+/** Free credits this account can still earn (welcome, connect Facebook / LinkedIn, one post; "coming soon" ones don't count). */
+export function freeLeft(acct) {
+  const b = acct?.bonus;
+  if (!b) return acct && !acct.shareClaimed ? acct.shareCredits || 0 : 0;
+  return ['welcome', 'facebook', 'linkedin', 'post'].reduce((n, k) => n + (b[k] && !b[k].done && b[k].ready !== false ? b[k].credits : 0), 0);
+}

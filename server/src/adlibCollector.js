@@ -180,7 +180,7 @@ export function normalizeAdNode(n, searchQ = '') {
 }
 
 /** Walk a parsed JSON value, collecting normalized ads and the latest pagination cursor. */
-function extractFromJson(o, adsMap, state, searchQ, depth = 0) {
+export function extractFromJson(o, adsMap, state, searchQ, depth = 0) {
   if (!o || typeof o !== 'object' || depth > 80) return;
   if (Array.isArray(o)) {
     for (const x of o) extractFromJson(x, adsMap, state, searchQ, depth + 1);
@@ -239,7 +239,7 @@ async function refreshDocIdFromHtml(html, agent) {
  * 2. If Facebook returns the 403 `/__rd_verify_...` JS challenge, POST to it to receive `rd_challenge` cookie and reload
  * 3. Extract `_js_datr` into `datr` cookie, `LSD` token, `searchVars`, initial ads, and `end_cursor`.
  */
-async function openAdlibSession(proxy, url) {
+export async function openAdlibSession(proxy, url) {
   const agent = makeAgent(proxy);
   const jar = new Map();
   let u = url;

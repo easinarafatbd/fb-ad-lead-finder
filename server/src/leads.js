@@ -4,6 +4,7 @@
 //   leads  — one per (workspace, page): the user's own copy for filtering/export + status, notes, keywords.
 //            The scraped fields are copied from `pages` (syncLeads); fields the user edited by hand
 //            are listed in `overrides` and never overwritten.
+import { ObjectId } from 'mongodb';
 import { geoOf } from './geo/locate.js';
 import { col, log, pageActivity } from './db.js';
 import { getSettings } from './settings.js';
@@ -13,6 +14,7 @@ import { payForPage } from './billing.js';
 import { queueChanged } from './queueSignal.js';
 import { formatName, linkKind, orderChannel, refreshPageAdFacts, refreshSiteType } from './adFacts.js';
 import { insightsAfterIngest } from './insights.js';
+import { noteAdsSeen } from './adCheck.js';
 
 /** A link to the Facebook (or Instagram) page itself. */
 export const isPageUrl = (u) => /^https?:\/\/([a-z0-9-]+\.)*(facebook|fb|instagram)\.com\//i.test(String(u || ''));
@@ -30,13 +32,14 @@ import {
   parseCount,
   uniq,
   uniqPhones,
+  urlKeyOf,
 } from './util.js';
 
 const str = (v, max = 500) => (v == null ? '' : String(v)).slice(0, max);
 
 export const STATUSES = ['New', 'Contacted', 'Interested', 'Not Interested', 'Closed'];
 
-function sanitizeAd(a) {
+export function sanitizeAd(a) {
   return {
     adId: str(a.adId, 40),
     pageId: str(a.pageId, 40),
@@ -64,6 +67,8 @@ const SYNC_FIELDS = [
   // from the ads (adFacts.js) and the advertiser's website
   'firstAdDate', 'orderVia', 'adFormats', 'siteType', 'sitePlatform',
   'ins', // ad insights without AI (insights.js)
+  // is it running ads now, and per month (adCheck.js)
+  'adStatus', 'adsNow', 'adCheckedAt', 'lastAdAt', 'adHistory',
 ];
 /** Fields a user can correct by hand (then they are theirs and never overwritten). */
 export const OVERRIDABLE = ['pageName', 'pageUrl', 'category', 'website', 'websites', 'instagram', 'phones', 'whatsapp', 'emails'];
@@ -82,7 +87,8 @@ export async function syncLeads(pageIds, { touch = false } = {}) {
     // pay keeps waiting ("waiting for credits") and sees nothing of the page yet
     const billable = p.scrapeStatus === 'done' && p.lastError !== 'Page not available';
     if (billable) await payForPage(p.pageId);
-    const set = touch ? { updatedAt: '$$NOW' } : {};
+    // changedAt: something of the lead may have changed (a sheet compares it before merging again, projects.js)
+    const set = { changedAt: '$$NOW', ...(touch ? { updatedAt: '$$NOW' } : {}) };
     for (const f of SYNC_FIELDS) {
       if (p[f] === undefined) continue;
       const value = { $literal: p[f] };
@@ -94,12 +100,14 @@ export async function syncLeads(pageIds, { touch = false } = {}) {
       } else set[f] = value;
     }
     // a read page's data goes only to the leads that paid for it; the others wait and see nothing yet
-    ops.push({ updateMany: { filter: billable ? { pageId: p.pageId, charged: true } : { pageId: p.pageId }, update: [{ $set: set }] } });
-    if (billable) ops.push({ updateMany: { filter: { pageId: p.pageId, charged: { $ne: true } }, update: { $set: { scrapeStatus: 'pending' } } } });
+    ops.push({ updateMany: { filter: billable ? { pageId: p.pageId, charged: true } : { pageId: p.pageId }, update: [{ $set: set }, ...SX_STAGE] } }); // + the search text (sx)
+    if (billable) ops.push({ updateMany: { filter: { pageId: p.pageId, charged: { $ne: true } }, update: { $set: { scrapeStatus: 'pending', changedAt: new Date() } } } });
   }
   // one call for every page (each page's own updates stay in order)
   if (ops.length) await col('leads').bulkWrite(ops, { ordered: true });
 }
+
+const withoutVersions = ({ versions, ...rest }) => rest;
 
 /** Saves ads from the Ad Library, creates/updates the shared page and the workspace's lead. */
 export async function ingestAds(job, rawAds) {
@@ -111,9 +119,12 @@ export async function ingestAds(job, rawAds) {
     ads.map(({ ad }) => ({
       updateOne: {
         filter: { adId: ad.adId },
+        // an ad already saved keeps its text: a later sender (another account's extension) can't rewrite what every
+        // account sees — it only counts as seen again, with more versions and keywords
         update: {
-          $set: { ...ad, updatedAt: now },
-          $setOnInsert: { createdAt: now, keyword: job.keyword },
+          $set: { updatedAt: now },
+          $max: { versions: ad.versions },
+          $setOnInsert: { ...withoutVersions(ad), createdAt: now, keyword: job.keyword },
           $addToSet: { keywords: job.keyword, projectIds: { $each: job.projectId ? [job.projectId] : [] } },
         },
         upsert: true,
@@ -151,7 +162,10 @@ export async function ingestAds(job, rawAds) {
     if (!existing?.pageName && first.pageName) set.pageName = str(first.pageName, 200);
     // only a Facebook/Instagram address is the page's link — a click-to-WhatsApp ad gives a wa.me /
     // api.whatsapp.com link here, which can't be read (the page is then reached by its id instead)
-    if (!existing?.pageUrl && isPageUrl(first.pageUrl)) set.pageUrl = str(first.pageUrl, 300);
+    if (!existing?.pageUrl && isPageUrl(first.pageUrl)) {
+      set.pageUrl = str(first.pageUrl, 300);
+      set.urlKey = urlKeyOf(set.pageUrl); // a pasted link finds this page by it (linkImport.js)
+    }
     if (categories) set.adCategory = str(categories, 200); // kept separately so a scrape can never overwrite it
     if (!validCategory(existing?.category) && categories) set.category = str(categories, 200);
     if (!existing?.likes && first.pageLikes) set.likes = String(first.pageLikes);
@@ -184,7 +198,7 @@ export async function ingestAds(job, rawAds) {
         filter: { workspaceId: job.workspaceId, pageId },
         update: {
           $setOnInsert: { workspaceId: job.workspaceId, pageId, createdAt: now, status: 'New', notes: '', overrides: [], syncedAt: null },
-          $set: { updatedAt: now },
+          $set: { updatedAt: now, changedAt: now },
           // sources: where the lead came from — 'search' (here) and/or 'links' (pasted, linkImport.js)
           $addToSet: { keywords: job.keyword, jobIds: job.id, projectIds: { $each: job.projectId ? [job.projectId] : [] }, sources: 'search' },
         },
@@ -207,6 +221,7 @@ export async function ingestAds(job, rawAds) {
   await refreshPageAdFacts([...byPage.keys()]); // advertising since, order channels, ad formats, site type
   await insightsAfterIngest(ads.map((x) => x.ad.adId)); // hooks, offers, prices (insights.js — never throws)
   await syncLeads([...byPage.keys()]);
+  noteAdsSeen([...byPage.keys()]); // running ads now (adCheck.js — saved every 30 s)
   return { ads: ads.length, pages: byPage.size };
 }
 
@@ -450,9 +465,11 @@ export async function applyResult(pageId, r = {}) {
     lastError: r.notFound ? 'Page not available' : '',
     contactSource: (r.emails || []).length || (r.phones || []).length ? 'page' : l.contactSource || 'none',
   };
+  if (/^\d{5,25}$/.test(String(r.adPageId || ''))) set.adPageId = String(r.adPageId); // pageReader.js adPageIdOf
   set.geo = geoOf(set.address); // where in Bangladesh, from the address (geo/locate.js)
   if (!l.pageUrl && r.finalUrl && !/\/(login|checkpoint)/.test(r.finalUrl)) {
     set.pageUrl = r.finalUrl.replace(/\/about.*$/, '').replace(/[?&]sk=about.*$/, '');
+    set.urlKey = urlKeyOf(set.pageUrl);
   }
   await col('pages').updateOne({ pageId }, { $set: set, $unset: { wantedBy: '' } });
   await refreshSiteType(pageId); // its own website may be known now
@@ -467,7 +484,7 @@ export async function applyResult(pageId, r = {}) {
         .then(async (sitePlatform) => {
           if (!sitePlatform) return;
           await col('pages').updateOne({ pageId }, { $set: { sitePlatform } });
-          await col('leads').updateMany({ pageId }, { $set: { sitePlatform } });
+          await col('leads').updateMany({ pageId }, { $set: { sitePlatform, changedAt: new Date() } });
         })
         .catch(() => {}),
     );
@@ -479,7 +496,7 @@ export async function applyResult(pageId, r = {}) {
       .then(async (extra) => {
         if (extra.platform && linkKind(/^https?:\/\//.test(site) ? site : `https://${site}`) === 'site') {
           await col('pages').updateOne({ pageId }, { $set: { sitePlatform: extra.platform } });
-          await col('leads').updateMany({ pageId }, { $set: { sitePlatform: extra.platform } });
+          await col('leads').updateMany({ pageId }, { $set: { sitePlatform: extra.platform, changedAt: new Date() } });
         }
         if (!extra.emails.length && !extra.phones.length) return;
         const cur = await col('pages').findOne({ pageId });
@@ -502,16 +519,64 @@ export async function applyResult(pageId, r = {}) {
   }
 }
 
+// ---------- the search box (sx) ----------
+// Before: a case-insensitive search through 10 fields of every lead — 3–14 s on an account with 1.9 lakh leads.
+// Now every lead keeps one lowercase text of what can be searched, with an index on { workspaceId, sx }: the
+// search reads only the index. Mongo's $toLower changes only A–Z, so the typed text is lowered the same way.
+export const lowerAscii = (t) => String(t).replace(/[A-Z]/g, (c) => c.toLowerCase());
+const sxText = (f) => ({ $toString: { $ifNull: [`$${f}`, ''] } });
+const sxList = (f) => ({ $reduce: { input: { $cond: [{ $isArray: `$${f}` }, `$${f}`, []] }, initialValue: '', in: { $concat: ['$$value', ' ', { $toString: '$$this' }] } } });
+const sxCut = (f, n) => ({ $substrCP: [sxText(f), 0, n] });
+/** Pipeline update: (re)compute the search text of the leads it is applied to. */
+export const SX_STAGE = [
+  {
+    $set: {
+      sx: {
+        $toLower: {
+          $substrCP: [
+            { $concat: [sxText('pageName'), ' ', sxText('category'), sxList('phones'), sxList('whatsapp'), sxList('emails'), ' ', sxText('website'), sxList('keywords'), ' ', sxText('pageId'), ' ', sxCut('address', 160), ' ', sxCut('notes', 200)] },
+            0,
+            800,
+          ],
+        },
+      },
+    },
+  },
+];
+export const SX_INDEX = 'workspaceId_1_sx_1';
+/** Recompute the search text of these leads (after their name, contacts, notes … changed). */
+export const refreshSx = (filter) => col('leads').updateMany(filter, SX_STAGE);
+// the index can be missing for a moment (first start): only then the search runs without the hint
+let sxIndexAt = 0;
+let sxIndexOk = false;
+export async function sxHint() {
+  if (Date.now() - sxIndexAt > 5 * 60e3) {
+    sxIndexAt = Date.now();
+    sxIndexOk = (await col('leads').indexes().catch(() => [])).some((i) => i.name === SX_INDEX);
+  }
+  return sxIndexOk ? SX_INDEX : undefined;
+}
+/** Engine: leads without a search text get one (new ones, and every lead once after this change), then the index. */
+export async function fillSearchText() {
+  const r = await refreshSx({ sx: { $exists: false } });
+  await col('leads').createIndex({ workspaceId: 1, sx: 1 });
+  return r.modifiedCount;
+}
+/** Count leads for a filter — with the search box, through the search index. */
+export async function countLeads(filter, q = {}) {
+  const hint = String(q.q || '').trim() ? await sxHint() : undefined;
+  return col('leads').countDocuments(filter, hint ? { hint } : {});
+}
+
 // ---------- listing ----------
 /** Lead list filter — always limited to one workspace. Query values are forced to strings (no `kw[$ne]=` tricks). */
 export function buildFilter(ws, q = {}) {
   const s = (v) => (v == null ? '' : String(v));
   const and = [{ workspaceId: ws }];
   if (s(q.q)) {
-    const re = new RegExp(escapeRe(s(q.q).slice(0, 200)), 'i');
-    and.push({
-      $or: [{ pageName: re }, { category: re }, { emails: re }, { phones: re }, { whatsapp: re }, { website: re }, { address: re }, { notes: re }, { keywords: re }, { pageId: s(q.q) }],
-    });
+    // the search box looks inside one short text per lead (sx: name, category, phones, emails, website, keywords,
+    // page id, address, notes — lowercased), read straight from its index: no lead is opened to test it
+    and.push({ sx: new RegExp(escapeRe(lowerAscii(s(q.q).trim().slice(0, 200)))) });
   }
   if (s(q.kw)) and.push({ keywords: s(q.kw) });
   if (s(q.status)) and.push({ status: s(q.status) });
@@ -531,6 +596,14 @@ export function buildFilter(ws, q = {}) {
   for (const n of s(q.need).split(',')) if (NEED[n]) and.push(NEED[n]);
   if (s(q.cat)) and.push({ category: new RegExp(escapeRe(s(q.cat).slice(0, 100)), 'i') });
   if (s(q.country)) and.push({ country: s(q.country) });
+  if (/^[a-f0-9]{24}$/.test(s(q.project))) and.push({ projectIds: new ObjectId(s(q.project)) }); // one project's leads
+  // is it running ads (adCheck.js): live, ran (before, not now), none, unchecked — several comma-separated
+  const adSt = s(q.ads).split(',').filter((x) => ['live', 'ran', 'none', 'unchecked'].includes(x));
+  if (adSt.length) {
+    const known = adSt.filter((x) => x !== 'unchecked');
+    const or = [...(known.length ? [{ adStatus: { $in: known } }] : []), ...(adSt.includes('unchecked') ? [{ adStatus: { $exists: false } }] : [])];
+    and.push(or.length === 1 ? or[0] : { $or: or });
+  }
   const num = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0);
   if (num(q.minFollowers)) and.push({ followersNum: { $gte: num(q.minFollowers) } });
   if (num(q.maxFollowers)) and.push({ followersNum: { $lte: num(q.maxFollowers) } });
@@ -578,7 +651,14 @@ export const buildSort = (sort, dir) => ({ [SORTS[sort] || 'updatedAt']: (dir ==
 export function leadsCursor(ws, q, { skip = 0, limit }) {
   const filter = buildFilter(ws, q);
   const sort = buildSort(q.sort, q.dir);
-  if (q.sort !== 'contacts') return col('leads').find(filter).sort(sort).skip(skip).limit(limit);
+  // the search box: find the matches through the search index, then sort them (on disk if there are many)
+  const searching = !!String(q.q || '').trim();
+  if (searching) sxHint().catch(() => {});
+  const hint = searching && sxIndexOk ? SX_INDEX : undefined;
+  if (q.sort !== 'contacts') {
+    const c = col('leads').find(filter).sort(sort).skip(skip).limit(limit);
+    return hint ? c.hint(hint).allowDiskUse(true) : c;
+  }
   const size = (f) => ({ $size: { $ifNull: [`$${f}`, []] } });
   return col('leads').aggregate(
     [
@@ -589,7 +669,7 @@ export function leadsCursor(ws, q, { skip = 0, limit }) {
       { $limit: limit },
       { $project: { _contacts: 0 } },
     ],
-    { allowDiskUse: true },
+    { allowDiskUse: true, ...(hint ? { hint } : {}) },
   );
 }
 
@@ -602,7 +682,11 @@ export const LEAD_HEADERS = [
   'Advertising Since', 'Running Days', 'Orders Via', 'Ad Formats', 'Website Type', 'Website Platform',
   'Best Ad Hook', 'Offers', 'Ad Price Range',
   'Source',
+  'Ad Status', 'Ads Running Now', 'Ads Last Seen', 'Ads Checked At', 'Ads Per Month',
 ];
+export const AD_STATUS_LABEL = { live: 'Running ads now', ran: 'Ran ads before', none: 'No ads' };
+/** "2026-11: 5, 2026-10: 2" — newest first, the last 12 months with ads. */
+export const adHistoryText = (h) => (Array.isArray(h) ? [...h].reverse().slice(0, 12).map((x) => `${x.m}: ${x.n}`).join(', ') : '');
 /** "search", "links" or both — where the lead came from (old leads: search). */
 const sourceOf = (l) => (l.sources?.length ? [...l.sources].sort().reverse().join(' + ') : 'search');
 
@@ -646,6 +730,11 @@ export const leadRow = (l) => [
   (l.ins?.offers || []).join(', '),
   priceRange(l.ins),
   sourceOf(l),
+  AD_STATUS_LABEL[l.adStatus] || 'Not checked',
+  l.adStatus === 'live' ? l.adsNow || 0 : 0,
+  l.lastAdAt || '',
+  fmtDate(l.adCheckedAt),
+  adHistoryText(l.adHistory),
 ];
 
 /** "৳950 – ৳2,450" from the insights' price range. */

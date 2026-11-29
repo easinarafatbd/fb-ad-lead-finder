@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { AlertTriangle, CheckCircle2, ChevronDown, FolderOpen, Link2, Loader2, Zap } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, FileUp, FolderOpen, Info, Link2, Loader2, Zap } from 'lucide-react';
 import { api } from '../lib/api';
 import { cn, formatNumber, timeAgo } from '../lib/utils';
 import { Button, PageHeader, Progress } from '../components/ui';
 import { useStats } from '../components/Layout';
+import { UploadLinksModal, UploadsCard } from '../components/LinkUpload';
 
 const EXAMPLE = [
   'https://www.facebook.com/ShopName',
@@ -71,10 +72,19 @@ export default function PasteLinks() {
     return () => clearTimeout(t);
   }, [text]);
 
-  const loadRecent = () => api('/jobs').then((jobs) => setRecent(jobs.filter((j) => j.kind === 'links').slice(0, 8))).catch(() => {});
+  // the batches of an uploaded file are shown with their file (Uploaded files), not one by one here
+  const loadRecent = () => api('/jobs').then((jobs) => setRecent(jobs.filter((j) => j.kind === 'links' && !j.dripId).slice(0, 8))).catch(() => {});
+  const [uploads, setUploads] = useState({ allowed: false, drips: [] });
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const loadUploads = () => api('/links/drips').then(setUploads).catch(() => {});
   useEffect(() => {
     loadRecent();
-    const t = setInterval(() => !document.hidden && loadRecent(), 8000);
+    loadUploads();
+    const t = setInterval(() => {
+      if (document.hidden) return;
+      loadRecent();
+      loadUploads();
+    }, 8000);
     return () => clearInterval(t);
   }, []);
 
@@ -100,12 +110,21 @@ export default function PasteLinks() {
 
   return (
     <div className="pb-16">
-      <PageHeader icon={Link2} title="Paste links" subtitle="Facebook Page links → their phone, WhatsApp, email and website — in a project of its own" />
+      <PageHeader icon={Link2} title="Paste links" subtitle="Facebook Page links → their phone, email and website" />
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
+      <div className="mx-auto max-w-5xl">
         <div className="space-y-6">
           <section className="card p-5">
-            <label htmlFor="links" className="label">Facebook Page links — one per line (up to 500)</label>
+            <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="links" className="label mb-0">
+                Page links <span className="font-normal text-slate-400">· one per line, up to 500{uploads.allowed ? ' — or upload a file for more' : ''}</span>
+              </label>
+              {uploads.allowed && (
+                <Button size="sm" variant="soft" onClick={() => setUploadOpen(true)}>
+                  <FileUp className="h-3.5 w-3.5" /> Upload file (CSV / TXT)
+                </Button>
+              )}
+            </div>
             <textarea
               id="links"
               rows={12}
@@ -115,13 +134,36 @@ export default function PasteLinks() {
               value={text}
               onChange={(e) => setText(e.target.value)}
             />
+            {/* which links work, and how it works — on demand, not two side panels */}
+            <details className="group mt-2 text-xs">
+              <summary className="inline-flex cursor-pointer list-none items-center gap-1 font-semibold text-indigo-600 hover:text-indigo-700 dark:text-indigo-300">
+                <Info className="h-3.5 w-3.5" aria-hidden="true" /> Which links work?
+                <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" aria-hidden="true" />
+              </summary>
+              <div className="mt-2 grid gap-4 rounded-xl bg-slate-50 p-4 dark:bg-white/5 sm:grid-cols-2">
+                <ul className="space-y-1.5">
+                  {WORKS.map(([t, ok]) => (
+                    <li key={t} className="flex items-start gap-2">
+                      <span className={cn('font-bold', ok ? 'text-emerald-600' : 'text-rose-500')} aria-label={ok ? 'works' : 'does not work'}>{ok ? '✓' : '✗'}</span>
+                      <span className={cn(!ok && 'text-slate-500')}>{t}</span>
+                    </li>
+                  ))}
+                </ul>
+                <ul className="list-disc space-y-1.5 pl-4 text-slate-600 dark:text-slate-300">
+                  <li>Business Pages only — a personal profile shows nothing without a login.</li>
+                  <li>Text around the links is fine; only the links are taken.</li>
+                  <li>Each list becomes its own project (Projects → Pasted links).</li>
+                  <li>Pages read in the last 30 days are ready at once. 1 credit = 1 Page.</li>
+                </ul>
+              </div>
+            </details>
             <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
               <div>
                 <label htmlFor="lname" className="label">Name of the list (optional)</label>
                 <input id="lname" className="input" maxLength={120} placeholder="e.g. Clients from the WhatsApp group" value={name} onChange={(e) => setName(e.target.value)} />
               </div>
               <Button variant="primary" onClick={submit} loading={busy} disabled={!canSubmit}>
-                {!busy && <Zap className="h-4 w-4" />} {p?.valid ? `Read ${formatNumber(p.valid)} Page${p.valid === 1 ? '' : 's'}` : 'Read the Pages'}
+                {!busy && <Zap className="h-4 w-4" />} {p?.valid ? `Get contacts · ${formatNumber(p.valid)} Page${p.valid === 1 ? '' : 's'}` : 'Get contacts'}
               </Button>
             </div>
           </section>
@@ -179,6 +221,8 @@ export default function PasteLinks() {
             </section>
           )}
 
+          <UploadsCard drips={uploads.drips} onChange={loadUploads} />
+
           {recent.length > 0 && (
             <section className="card p-5">
               <h2 className="mb-3 font-display font-bold">Your pasted lists</h2>
@@ -218,31 +262,8 @@ export default function PasteLinks() {
           )}
         </div>
 
-        <aside className="space-y-4">
-          <div className="card p-5">
-            <h2 className="font-display font-bold">Which links work</h2>
-            <ul className="mt-3 space-y-2 text-sm">
-              {WORKS.map(([t, ok]) => (
-                <li key={t} className="flex items-start gap-2">
-                  <span className={cn('mt-0.5 text-xs font-bold', ok ? 'text-emerald-600' : 'text-rose-500')}>{ok ? '✓' : '✗'}</span>
-                  <span className={cn(!ok && 'text-slate-500')}>{t}</span>
-                </li>
-              ))}
-            </ul>
-            <p className="mt-3 text-xs text-slate-500">
-              Business Pages only — a personal profile usually shows nothing without a login. Links can be pasted with text around them; only the links are taken.
-            </p>
-          </div>
-          <div className="card p-5 text-sm text-slate-600 dark:text-slate-300">
-            <h2 className="font-display font-bold text-slate-900 dark:text-white">How it works</h2>
-            <ol className="mt-2 list-decimal space-y-1.5 pl-4 text-xs">
-              <li>Each paste becomes its own project — Projects → <b>Pasted links</b>.</li>
-              <li>Pages read in the last 30 days are ready at once; the others are read now.</li>
-              <li>1 credit = 1 Page, like a search. A Page already in your leads is not added twice.</li>
-              <li>You get a notification when every Page is read.</li>
-            </ol>
-          </div>
-        </aside>
+        <UploadLinksModal open={uploadOpen} onClose={() => setUploadOpen(false)} onStarted={loadUploads} />
+
       </div>
     </div>
   );

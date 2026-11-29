@@ -38,6 +38,8 @@ async function userRow(u) {
     ...userDTO(u), emailVerified: u.emailVerified !== false, workspaceId: String(u.workspaceId),
     searchesPerDay: acc.searchesPerDay, ownLimit: ws?.limits?.searchesPerDay ?? null, leads, searchesToday,
     plan: acc.plan, planName: acc.planName, planStatus: acc.planStatus, periodEnd: acc.periodEnd, credits: acc.credits, unlimited: acc.unlimited,
+    // AI Connect without limits (aiConnect.js fullAccess) — an admin always has it
+    aiFull: u.role === 'admin' || u.aiUnlimited === true, aiUnlimited: u.aiUnlimited === true,
   };
 }
 
@@ -86,6 +88,10 @@ r.patch('/users/:id', ah(async (req) => {
     else await col('workspaces').updateOne({ _id: u.workspaceId }, { $set: { 'limits.searchesPerDay': Math.max(0, Math.min(100000, Math.round(Number(b.searchesPerDay) || 0))) } });
   }
   if ('emailVerified' in b) await col('users').updateOne({ _id: u._id }, { $set: { emailVerified: Boolean(b.emailVerified) } });
+  if ('aiUnlimited' in b) {
+    await col('users').updateOne({ _id: u._id }, { $set: { aiUnlimited: Boolean(b.aiUnlimited) } });
+    await log('info', `${req.user.email} turned full AI access ${b.aiUnlimited ? 'on' : 'off'} for ${u.email}`);
+  }
   return userRow(await col('users').findOne({ _id: u._id }));
 }));
 
@@ -294,7 +300,7 @@ async function remindExtension(workspaceId, by) {
   await notifyWorkspace(workspaceId, {
     kind: 'extension', level: 'warn',
     title: `Please update your Chrome extension (${old.join(', ')} → ${workerState.latest})`,
-    body: 'Download the new version on the Connect extension page, put its files in the same folder as the old one, then open chrome://extensions and press Reload. Your settings and leads stay as they are.',
+    body: 'Chrome updates it by itself within a few hours. To update now: open chrome://extensions, turn on Developer mode and press Update. Still on the old downloaded (ZIP) copy? Remove it there and add the extension from the Chrome Web Store (Connect extension page). Your leads stay as they are.',
     link: '/connect-extension',
   });
   await col('workspaces').updateOne({ _id: workspaceId }, { $set: { extReminderAt: new Date() } });

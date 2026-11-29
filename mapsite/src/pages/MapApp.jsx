@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import maplibregl from 'maplibre-gl';
 import {
-  ArrowLeft, ArrowRight, BadgeCheck, Calendar, ChevronDown, ChevronUp, Clapperboard, Coins, Eye, Gift, SlidersHorizontal, ExternalLink, Globe, Layers, Loader2, LocateFixed, Lock, LogOut, Mail, MapPin, Megaphone, MessageCircle, MessagesSquare, Moon, Phone, Search, Share2, Sparkles, Sun, Tag, Wrench, X,
+  ArrowLeft, ArrowRight, BadgeCheck, Calendar, Check, ChevronDown, ChevronUp, Clapperboard, Coins, Copy, Eye, Gift, SlidersHorizontal, ExternalLink, Globe, Layers, Loader2, LocateFixed, Lock, LogOut, Mail, MapPin, Megaphone, MessageCircle, MessagesSquare, Moon, Phone, Search, Share2, Sparkles, Sun, Tag, Wrench, X,
 } from 'lucide-react';
 import { mapStyle } from '../lib/mapStyle';
 import { api, categoryColors, cn, compact, logEvent, num, track } from '../lib/util';
@@ -56,6 +56,17 @@ export default function MapApp({ me, onHome, onLogout, go }) {
   const [acct, setAcct] = useState(null);
   const [earn, setEarn] = useState(false);
   const [opened, setOpened] = useState(() => new Map()); // point index → real name, for businesses opened with a credit
+
+  // back from "Connect Facebook / LinkedIn" (?connect=facebook&ok=1 or &error=…): open the credits list with the news
+  const [connectMsg] = useState(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (!q.get('connect')) return null;
+    window.history.replaceState(null, '', window.location.pathname);
+    return { provider: q.get('connect'), ok: q.get('ok') === '1', credits: Number(q.get('credits')) || 0, error: q.get('error') || '' };
+  });
+  useEffect(() => {
+    if (connectMsg) setEarn(true);
+  }, [connectMsg]);
 
   useEffect(() => {
     api('/map/data').then(setData).catch((e) => setErr(e.message));
@@ -495,18 +506,19 @@ export default function MapApp({ me, onHome, onLogout, go }) {
     </div>
   );
 
-  // free plan: the credits and how to get more (10 free for sharing the poster, then the paid plans)
+  // free plan: the credits and how to get more (up to 100 free: welcome, connect Facebook / LinkedIn, one post)
   const credits = acct?.credits || 0;
+  const left = freeLeft(acct);
   const lockedNote = data?.locked && (
     <div className="flex items-center gap-3 rounded-2xl bg-gradient-to-r from-brand-600 to-brand-500 p-3 text-white shadow-glow">
       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/20"><Coins className="h-4 w-4" /></span>
       <span className="min-w-0 flex-1">
-        <span className="block text-[13px] font-bold">{num(credits)} {credits === 1 ? 'credit' : 'credits'} · names hidden</span>
-        <span className="block text-xs text-white/80">1 credit shows one business in full</span>
+        <span className="block text-[13px] font-bold">{num(credits)} {credits === 1 ? 'credit' : 'credits'}</span>
+        <span className="block text-xs text-white/80">1 credit = name, phone & email of one business</span>
       </span>
-      {acct && !acct.shareClaimed ? (
+      {left > 0 ? (
         <button onClick={() => setEarn(true)} className="flex shrink-0 items-center gap-1.5 rounded-full bg-white px-3 py-2 text-xs font-bold text-brand-700 shadow-sm hover:bg-brand-50">
-          <Gift className="h-3.5 w-3.5" /> Get {acct.shareCredits} free
+          <Gift className="h-3.5 w-3.5" /> Get {left} free
         </button>
       ) : (
         <a href={`${APP}/billing`} target="_blank" rel="noreferrer" className="flex shrink-0 items-center gap-1 rounded-full bg-white px-3 py-2 text-xs font-bold text-brand-700 shadow-sm hover:bg-brand-50">
@@ -678,7 +690,8 @@ export default function MapApp({ me, onHome, onLogout, go }) {
           total={data?.points.name.length || 0}
           dark={dark}
           onClose={() => setEarn(false)}
-          onClaimed={(c) => setAcct((a) => ({ ...a, credits: c, shareClaimed: true }))}
+          notice={connectMsg}
+          onClaimed={(c) => setAcct((a) => ({ ...a, credits: c, shareClaimed: true, bonus: a?.bonus && { ...a.bonus, post: { ...a.bonus.post, done: true } } }))}
         />
       )}
     </div>
@@ -753,14 +766,8 @@ function BusinessCard({ i, name, data, card, colors, dark, panel, go, acct, onRe
     }
   };
   const title = card && !card.error && !card.locked ? card.name : name;
-  const contacts = card && !card.error
-    ? [
-        [Phone, 'Phone', card.phone],
-        [MessageCircle, 'WhatsApp', card.whatsapp],
-        [Mail, 'Email', card.email],
-        [Globe, 'Website', card.website],
-      ].filter(([, , v]) => v)
-    : [];
+  const unlocked = !!card && !card.error && !card.locked;
+  const contacts = card && !card.error ? contactRows(card, unlocked) : [];
   return (
     <aside className={cn('absolute z-20 flex animate-fade-up flex-col overflow-hidden shadow-2xl ring-1 backdrop-blur-xl', panel, 'inset-x-0 bottom-0 max-h-[78svh] rounded-t-[28px] lg:inset-x-auto lg:bottom-4 lg:right-4 lg:top-4 lg:max-h-none lg:w-[380px] lg:rounded-[28px]')} aria-label={title}>
       <div className="relative p-6 pb-5" style={{ background: `linear-gradient(135deg, ${color}55, transparent 70%)` }}>
@@ -809,10 +816,21 @@ function BusinessCard({ i, name, data, card, colors, dark, panel, go, acct, onRe
           <div>
             <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] opacity-50">Contacts</p>
             <ul className="space-y-2">
-              {contacts.map(([Icon, label, v]) => (
-                <li key={label} className={cn('flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm', dark ? 'bg-white/[0.05]' : 'bg-slate-100')}>
-                  <span className="flex items-center gap-2.5"><Icon className="h-4 w-4 opacity-60" /> <span className="select-none tabular-nums tracking-wide">{v}</span></span>
-                  <Lock className="h-4 w-4 opacity-40" aria-label="Locked" />
+              {contacts.map(({ Icon, label, v, href, act }) => (
+                <li key={`${label}${v}`} className={cn('flex items-center gap-2 rounded-xl py-1.5 pl-3.5 pr-1.5 text-sm', dark ? 'bg-white/[0.05]' : 'bg-slate-100')}>
+                  <Icon className="h-4 w-4 shrink-0 opacity-60" aria-hidden="true" />
+                  <span className="sr-only">{label}: </span>
+                  <span className={cn('min-w-0 flex-1 py-1 tabular-nums', unlocked ? 'select-all [overflow-wrap:anywhere]' : 'select-none tracking-wide')}>{v}</span>
+                  {unlocked ? (
+                    <>
+                      <CopyBtn text={v} dark={dark} label={label} />
+                      <a href={href} target={href.startsWith('http') ? '_blank' : undefined} rel="noreferrer" onClick={() => track(`contact-${label.toLowerCase()}`)} className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg bg-brand-600 px-3 text-xs font-bold text-white hover:bg-brand-700">
+                        {act}
+                      </a>
+                    </>
+                  ) : (
+                    <Lock className="mr-2 h-4 w-4 shrink-0 opacity-40" aria-label="Locked" />
+                  )}
                 </li>
               ))}
             </ul>
@@ -820,8 +838,8 @@ function BusinessCard({ i, name, data, card, colors, dark, panel, go, acct, onRe
         )}
         {card?.locked && (
           <div className="rounded-2xl bg-gradient-to-br from-brand-600 to-brand-800 p-4 text-white">
-            <p className="flex items-center gap-2 font-semibold"><Lock className="h-4 w-4" /> Name hidden on the free plan</p>
-            <p className="mt-1 text-sm text-white/80">See who this is — their name, ad text and Facebook Page.</p>
+            <p className="flex items-center gap-2 font-semibold"><Lock className="h-4 w-4" /> Details hidden</p>
+            <p className="mt-1 text-sm text-white/80">1 credit shows everything: name, phone, WhatsApp, email, website and Facebook Page.</p>
             {credits > 0 ? (
               <>
                 <button onClick={open} disabled={busy} className="mt-3 flex w-full items-center justify-center gap-2 rounded-full bg-white px-4 py-2.5 text-sm font-bold text-brand-700 hover:bg-brand-50 disabled:opacity-60">
@@ -831,12 +849,12 @@ function BusinessCard({ i, name, data, card, colors, dark, panel, go, acct, onRe
               </>
             ) : (
               <div className="mt-3 grid gap-2">
-                {acct && !acct.shareClaimed && (
+                {freeLeft(acct) > 0 && (
                   <button onClick={onEarn} className="flex items-center justify-center gap-2 rounded-full bg-white px-4 py-2.5 text-sm font-bold text-brand-700 hover:bg-brand-50">
-                    <Gift className="h-4 w-4" /> Get {acct.shareCredits} free credits
+                    <Gift className="h-4 w-4" /> Get {freeLeft(acct)} free credits
                   </button>
                 )}
-                <a href={`${APP}/billing`} target="_blank" rel="noreferrer" className={cn('inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2.5 text-sm font-bold', acct && !acct.shareClaimed ? 'text-white ring-1 ring-white/40 hover:bg-white/10' : 'bg-white text-brand-700')}>
+                <a href={`${APP}/billing`} target="_blank" rel="noreferrer" className={cn('inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2.5 text-sm font-bold', freeLeft(acct) > 0 ? 'text-white ring-1 ring-white/40 hover:bg-white/10' : 'bg-white text-brand-700')}>
                   See plans <ArrowRight className="h-4 w-4" />
                 </a>
               </div>
@@ -857,14 +875,50 @@ function BusinessCard({ i, name, data, card, colors, dark, panel, go, acct, onRe
           </div>
         )}
         {card?.lastSeen && <p className="text-center text-[11px] opacity-50">Last seen advertising {new Date(card.lastSeen).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} · data from Meta's Ad Library</p>}
-        {card && !card.error && (
-          <a href={`${APP}/login`} target="_blank" rel="noreferrer" className="btn-primary w-full">
-            See the real numbers & emails <ArrowRight className="h-4 w-4" />
+        {unlocked && (
+          <a href={`${APP}/login`} target="_blank" rel="noreferrer" className={cn('flex w-full items-center justify-center gap-1.5 rounded-2xl px-3 py-2.5 text-xs font-semibold ring-1', dark ? 'ring-white/15 hover:bg-white/10' : 'bg-white ring-ink-200 hover:text-brand-700')}>
+            Exports and much more in FB Lead Finder <ArrowRight className="h-3.5 w-3.5" />
           </a>
         )}
-        {card && !card.error && <p className="text-center text-xs opacity-55">Log in to FB Lead Finder with the same account — full contacts, exports and much more.</p>}
       </div>
     </aside>
+  );
+}
+
+/** Free credits this account can still earn (steps that are open now; "coming soon" ones don't count). */
+export function freeLeft(acct) {
+  const b = acct?.bonus;
+  if (!b) return acct && !acct.shareClaimed ? acct.shareCredits || 0 : 0;
+  return ['welcome', 'facebook', 'linkedin', 'post'].reduce((n, k) => n + (b[k] && !b[k].done && b[k].ready !== false ? b[k].credits : 0), 0);
+}
+
+const digitsOf = (s) => String(s || '').replace(/\D/g, '');
+/** The card's contacts as rows: masked (locked) or real with an action (call, WhatsApp, email, open). */
+function contactRows(card, unlocked) {
+  const many = (list, one) => (unlocked && list?.length ? list : one ? [one] : []);
+  return [
+    ...many(card.phones, card.phone).map((v) => ({ Icon: Phone, label: 'Phone', v, href: `tel:${v.replace(/[^\d+]/g, '')}`, act: 'Call' })),
+    ...many(card.whatsapps, card.whatsapp).map((v) => ({ Icon: MessageCircle, label: 'WhatsApp', v, href: `https://wa.me/${digitsOf(v).replace(/^0/, '880')}`, act: 'Chat' })),
+    ...many(card.emails, card.email).map((v) => ({ Icon: Mail, label: 'Email', v, href: `mailto:${v}`, act: 'Email' })),
+    ...(card.website ? [{ Icon: Globe, label: 'Website', v: card.website.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''), href: card.website, act: 'Open' }] : []),
+  ];
+}
+
+function CopyBtn({ text, label, dark }) {
+  const [done, setDone] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setDone(true);
+      setTimeout(() => setDone(false), 1500);
+    } catch {
+      /* the text can be selected by hand */
+    }
+  };
+  return (
+    <button onClick={copy} aria-label={done ? `${label} copied` : `Copy ${label.toLowerCase()}`} className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition', dark ? 'hover:bg-white/10' : 'hover:bg-white')}>
+      {done ? <Check className="h-4 w-4 text-emerald-500" /> : <Copy className="h-4 w-4 opacity-60" />}
+    </button>
   );
 }
 

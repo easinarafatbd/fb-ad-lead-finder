@@ -50,7 +50,7 @@ export async function llmsText({ full = false } = {}) {
     'A business that runs ads is open, has a marketing budget, and wants more customers now — the best possible lead for anyone selling marketing, websites, software or services to businesses. The Meta Ad Library shows these ads publicly, but turning them into a contact list by hand takes hours (open each advertiser, find the Page, copy the phone). FB Lead Finder does it in minutes.',
     '',
     '## How it works',
-    '1. Type a keyword (what the target businesses sell, e.g. "skin care", "dental clinic", "real estate") and choose a country. Up to 50 keywords at once.',
+    '1. Type a keyword (what the target businesses sell, e.g. "skin care", "dental clinic", "real estate") and choose a country. Up to 500 keywords at once.',
     '2. The advertisers running ads for it are collected from the Meta Ad Library (each business once).',
     "3. Each business's public Facebook Page is read for its phone, WhatsApp, email and website.",
     '4. Filter the list (contact type, category, followers, days advertising, website type such as "Facebook only") and export it.',

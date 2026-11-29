@@ -14,6 +14,16 @@ export default function App() {
   const [me, setMe] = useState(undefined); // undefined = still checking
   const [auth, setAuth] = useState(null); // 'signup' | 'login' | 'verify' | null
   const [prefill, setPrefill] = useState('');
+  // back from "Continue with Google" (server: geo/googleLogin.js): ?google=1 logged in, ?google=0&error=… show the reason
+  const [googleErr, setGoogleErr] = useState(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (!q.has('google')) return '';
+    window.history.replaceState(null, '', window.location.pathname);
+    return q.get('google') === '0' ? q.get('error') || 'Google sign-in did not work — please try again.' : '';
+  });
+  useEffect(() => {
+    if (googleErr) setAuth('login');
+  }, [googleErr]);
   const [path, setPath] = useState(window.location.pathname);
 
   useEffect(() => {
@@ -72,7 +82,14 @@ export default function App() {
   return (
     <>
       {screen}
-      {auth && <AuthModal mode={auth} setMode={setAuth} me={me} prefill={prefill} onAuthed={onAuthed} onClose={() => setAuth(null)} />}
+      {auth && (
+        <AuthModal
+          mode={auth} setMode={setAuth} me={me} prefill={prefill} initialErr={googleErr} onAuthed={onAuthed} onClose={() => {
+            setAuth(null);
+            setGoogleErr('');
+          }}
+        />
+      )}
     </>
   );
 }

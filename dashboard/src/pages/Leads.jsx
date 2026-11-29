@@ -1,11 +1,13 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { countryName } from '../components/CountryPicker';
 import { toast } from 'sonner';
 import {
   ArrowDownWideNarrow, AtSign, Check, ChevronDown, ChevronLeft, ChevronRight, CloudUpload, Download, ExternalLink, Globe, MessageCircle, Pencil, Phone, PhoneOff,
   Clock, Lightbulb, Lock, MapPin, Plus, RotateCcw, RotateCw, Search, SlidersHorizontal, Trash2, Users, X,
 } from 'lucide-react';
-import { api, download, qs } from '../lib/api';
+import { AD_STATUS, AD_STATUS_ORDER, AdMonths, AdStatusTag, adStatusOf } from '../components/AdStatus';
+import { api, qs } from '../lib/api';
 import { STATUSES, cn, formatNumber, host, safeUrl } from '../lib/utils';
 import { Badge, Button, EmptyState, Modal, PageHeader, Skeleton } from '../components/ui';
 import { useStats } from '../components/Layout';
@@ -129,7 +131,7 @@ function LeadForm({ lead, onClose, onSaved }) {
 }
 
 // ---------------- shortlist: filters & sort ----------------
-const EMPTY = { q: '', kw: '', status: '', need: '', has: '', scrape: '', cat: '', country: '', minFollowers: '', minAds: '', days: '', via: '', format: '', site: '', platform: '', minRunDays: '', offer: '', source: '', sort: 'updatedAt', dir: 'desc' };
+const EMPTY = { q: '', kw: '', status: '', need: '', has: '', scrape: '', cat: '', country: '', minFollowers: '', minAds: '', days: '', via: '', format: '', site: '', platform: '', minRunDays: '', offer: '', source: '', ads: '', project: '', sort: 'updatedAt', dir: 'desc' };
 const SORT_OPTIONS = [
   ['updatedAt:desc', 'Recently updated'],
   ['contacts:desc', 'Most contacts (phone + email)'],
@@ -158,6 +160,8 @@ const CHIP_ON = {
 const SELECTS = (meta) => [
   // where the lead came from: a keyword search or a pasted list of links (server: leads.js buildFilter)
   ['source', 'From anywhere', [['search', 'From searches'], ['links', 'From pasted links']]],
+  // is the page running ads (server: adCheck.js)
+  ['ads', 'Any ad status', AD_STATUS_ORDER.map((k) => [k, AD_STATUS[k].long])],
   ['kw', 'All keywords', meta.keywords.map((k) => [k, k])],
   ['status', 'Any status', STATUSES.map((s) => [s, s])],
   ['minFollowers', 'Any followers', [['1000', '1K+ followers'], ['10000', '10K+ followers'], ['100000', '100K+ followers'], ['1000000', '1M+ followers']]],
@@ -171,7 +175,7 @@ const SELECTS = (meta) => [
   ['format', 'Any ad format', [['Video', 'Video ads'], ['Image', 'Image ads'], ['Carousel', 'Carousel ads'], ['Multi-image', 'Multi-image ads'], ['Catalog', 'Catalog ads']]],
   ['site', 'Any website', [['Own website', 'Has own website'], ['Marketplace', 'Marketplace only'], ['WhatsApp only', 'WhatsApp only'], ['Facebook only', 'Facebook only'], ['App', 'App']]],
   ['platform', 'Any site platform', [['Shopify', 'Shopify'], ['WooCommerce', 'WooCommerce'], ['WordPress', 'WordPress'], ['Wix', 'Wix'], ['Custom', 'Custom-built'], ['Squarespace', 'Squarespace'], ['Webflow', 'Webflow'], ['Magento', 'Magento'], ['OpenCart', 'OpenCart']]],
-  ...(meta.countries?.length > 1 ? [['country', 'All countries', meta.countries.map((c) => [c, c])]] : []),
+  ...(meta.countries?.length > 1 ? [['country', 'All countries', meta.countries.map((c) => [c, countryName(c)])]] : []),
   ['scrape', 'Any read state', [['done', 'Read'], ['pending', 'Waiting'], ['failed', 'Failed'], ['stopped', 'Stopped']]],
 ];
 /** Days since the first ad started (YYYY-MM-DD) — counted today, so it is always current. */
@@ -256,6 +260,13 @@ export default function Leads() {
     clearTimeout(qTimer.current);
     qTimer.current = setTimeout(() => setFilter('q', v.trim()), 300);
   };
+  // ?project= (from a project's "Ad status" numbers): its name for the filter tag
+  const [projectName, setProjectName] = useState('');
+  useEffect(() => {
+    setProjectName('');
+    if (!filters.project) return;
+    api(`/projects/${filters.project}/items`).then((d) => setProjectName(d?.project?.name || '')).catch(() => {});
+  }, [filters.project]);
   const needs = filters.need ? filters.need.split(',') : [];
   const toggleNeed = (k) => {
     const n = needs.includes(k) ? needs.filter((x) => x !== k) : [...needs, k];
@@ -269,6 +280,7 @@ export default function Leads() {
     filters.has === 'none' && ['has', 'No contact'],
     filters.has && filters.has !== 'none' && ['has', `Has ${filters.has}`],
     filters.cat && ['cat', `Category: ${filters.cat}`],
+    filters.project && ['project', projectName ? `Project: ${projectName}` : 'One project'],
     ...SELECTS(meta)
       .filter(([k]) => filters[k])
       .map(([k, , opts]) => [k, opts.find(([v]) => v === filters[k])?.[1] || filters[k]]),
@@ -321,28 +333,55 @@ export default function Leads() {
   const allSel = items.length > 0 && items.every((l) => selected.has(l.pageId));
   const today = new Date().toISOString().slice(0, 10);
 
-  /** CSV / Excel download with a visible "working" state: a spinning button and a toast that counts the seconds. */
+  // the file is made on the server (any number of leads), its progress shown here, then downloaded straight to disk
+  const exportRun = useRef(0);
+  const followExport = useCallback(async (j) => {
+    const run = ++exportRun.current;
+    const label = j.kind === 'xlsx' ? 'Excel' : 'CSV';
+    const started = new Date(j.createdAt).getTime() || Date.now();
+    setExporting(j.kind);
+    const t = toast.loading(`Making the ${label} file…`, { duration: Infinity });
+    try {
+      while (j.state === 'building') {
+        toast.loading(`Making the ${label} file…`, { id: t, duration: Infinity, description: <ExportProgress job={j} started={started} /> });
+        await new Promise((r) => setTimeout(r, 1500));
+        if (run !== exportRun.current) return; // the page was left — the file is still made; it shows again on return
+        j = await api(`/exports/${j.id}`);
+      }
+      if (j.state !== 'ready') throw new Error(j.error || 'The file could not be made — press Export again');
+      const a = document.createElement('a');
+      a.href = `/api/exports/${j.id}/file`;
+      a.download = j.fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      const secs = Math.max(1, Math.round((Date.now() - started) / 1000));
+      toast.success(`${label} ready — downloading ✓`, {
+        id: t,
+        duration: 8000,
+        description: `${formatNumber(j.leads)} leads${j.kind === 'xlsx' ? ` · ${formatNumber(j.ads)} ads` : ''} · ${fileSize(j.bytes)} · ${duration(secs)}. See your browser's downloads.`,
+      });
+    } catch (e) {
+      toast.error(e.message || 'Export failed', { id: t, duration: 8000, description: undefined });
+    } finally {
+      if (run === exportRun.current) setExporting(null);
+    }
+  }, []);
+  // an export started before a reload (or on another tab) shows again
+  useEffect(() => {
+    api('/exports/current').then((r) => r.export?.state === 'building' && followExport(r.export)).catch(() => {});
+    return () => {
+      exportRun.current++;
+    };
+  }, [followExport]);
   const runExport = async (kind) => {
     if (exporting) return;
-    const label = kind === 'xlsx' ? 'Excel' : 'CSV';
-    const what = `${formatNumber(total)} lead${total === 1 ? '' : 's'}`;
-    const started = Date.now();
-    const note = () => {
-      const s = Math.round((Date.now() - started) / 1000);
-      return `${s ? `${s}s · ` : ''}Big exports can take a minute — keep this tab open.`;
-    };
     setExporting(kind);
-    const t = toast.loading(`Preparing ${label} of ${what}…`, { description: note() });
-    const tick = setInterval(() => toast.loading(`Preparing ${label} of ${what}…`, { id: t, description: note() }), 1000);
     try {
-      await download(`/export.${kind}?${qs(query)}`, `fb-leads-${today}.${kind}`);
-      clearInterval(tick);
-      toast.success(`${label} downloaded ✓`, { id: t, description: `${what} · ${Math.max(1, Math.round((Date.now() - started) / 1000))}s` });
+      followExport(await api('/exports', { method: 'POST', body: { kind, query } }));
     } catch (e) {
-      clearInterval(tick);
-      toast.error(e.message || 'Download failed', { id: t, description: undefined });
-    } finally {
       setExporting(null);
+      toast.error(e.message || 'Export failed');
     }
   };
 
@@ -350,7 +389,7 @@ export default function Leads() {
     <div>
       <PageHeader
         icon={Users}
-        title="All Leads"
+        title="Leads"
         subtitle={`${formatNumber(stats?.total ?? total)} leads · across all projects`}
         actions={
           <>
@@ -459,7 +498,7 @@ export default function Leads() {
 
         {/* must have */}
         <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 bg-slate-50/50 px-4 py-3 dark:border-white/[0.06] dark:bg-white/[0.02] sm:px-5">
-          <span className="mr-1 text-[11px] font-bold uppercase tracking-[0.1em] text-slate-400">Must have</span>
+          <span className="mr-1 text-[11px] font-bold uppercase tracking-[0.1em] text-slate-400">Has</span>
           {CHIPS.map(([k, label, Icon, tone]) => {
             const on = needs.includes(k);
             return (
@@ -609,10 +648,12 @@ export default function Leads() {
                   const days = runDays(l.firstAdDate);
                   const extraWa = (l.whatsapp || []).filter((w) => !(l.phones || []).some((p) => p.replace(/\D/g, '').slice(-10) === w.replace(/\D/g, '').slice(-10)));
                   const hasWa = (p) => (l.whatsapp || []).some((w) => w.replace(/\D/g, '').slice(-10) === p.replace(/\D/g, '').slice(-10));
+                  // the row shows 2 phones and 2 emails; the rest (and the ad details) when it is opened
+                  const more = Math.max(0, (l.phones || []).length - 2) + Math.max(0, (l.emails || []).length - 2) + Math.max(0, extraWa.length - 1);
                   return (
                     <Fragment key={l.pageId}>
                       <tr className={cn('group align-top transition-colors', selected.has(l.pageId) ? 'bg-indigo-50/70 dark:bg-indigo-500/10' : 'hover:bg-indigo-50/30 dark:hover:bg-white/[0.03]')}>
-                        <td className="py-4 pl-5 pr-2">
+                        <td className="py-3 pl-5 pr-2">
                           <input
                             type="checkbox"
                             aria-label={`Select ${l.pageName}`}
@@ -623,7 +664,7 @@ export default function Leads() {
                         </td>
 
                         {/* business */}
-                        <td className="px-3 py-4">
+                        <td className="px-3 py-3">
                           <div className="flex gap-3">
                             <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br text-sm font-bold text-white shadow-sm', avatarTone(l.pageName))} aria-hidden="true">
                               {initials(l.pageName)}
@@ -637,23 +678,18 @@ export default function Leads() {
                               ) : (
                                 <span className="line-clamp-2 font-semibold leading-snug">{l.pageName || l.pageId}</span>
                               )}
-                              <p className="mt-0.5 truncate text-xs text-slate-500" title={l.category}>
+                              <p className="mt-0.5 truncate text-xs text-slate-500" title={[l.category, l.address].filter(Boolean).join(" · ")}>
                                 {l.category}
                                 {l.followers && <span className="font-semibold text-slate-600 dark:text-slate-300">{l.category ? ' · ' : ''}{l.followers} followers</span>}
                               </p>
-                              {l.address && (
-                                <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-slate-400" title={l.address}>
-                                  <MapPin className="h-3 w-3 shrink-0" aria-hidden="true" /> <span className="truncate">{l.address}</span>
-                                </p>
-                              )}
                               {(l.keywords || []).length > 0 && (
                                 <div className="mt-2 flex flex-wrap gap-1">
-                                  {l.keywords.slice(0, 3).map((k) => (
+                                  {l.keywords.slice(0, 2).map((k) => (
                                     <button key={k} onClick={() => setFilter('kw', k)} title="Show only this keyword" className="max-w-full truncate rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-100 transition hover:bg-indigo-100 dark:bg-indigo-500/15 dark:text-indigo-200 dark:ring-indigo-500/20">
                                       {k}
                                     </button>
                                   ))}
-                                  {l.keywords.length > 3 && <span className="self-center text-[10px] text-slate-400">+{l.keywords.length - 3}</span>}
+                                  {l.keywords.length > 2 && <span className="self-center text-[10px] text-slate-400" title={l.keywords.slice(2).join(", ")}>+{l.keywords.length - 2}</span>}
                                 </div>
                               )}
                             </div>
@@ -661,9 +697,9 @@ export default function Leads() {
                         </td>
 
                         {/* contact */}
-                        <td className="px-3 py-4">
+                        <td className="px-3 py-3">
                           <div className="space-y-1.5">
-                            {(l.phones || []).map((p) => (
+                            {(l.phones || []).slice(0, 2).map((p) => (
                               <div key={p} className="flex items-center gap-2">
                                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500 dark:bg-white/10 dark:text-slate-300"><Phone className="h-3 w-3" aria-hidden="true" /></span>
                                 <a href={`tel:${p}`} className="truncate font-medium tabular-nums text-slate-800 hover:text-indigo-600 dark:text-slate-100">{p}</a>
@@ -672,25 +708,31 @@ export default function Leads() {
                                 </a>
                               </div>
                             ))}
-                            {extraWa.map((w) => (
+                            {extraWa.slice(0, 1).map((w) => (
                               <a key={w} href={wa(w)} target="_blank" rel="noreferrer" className="flex items-center gap-2 font-medium text-emerald-700 hover:underline dark:text-emerald-300">
                                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300"><MessageCircle className="h-3 w-3" aria-hidden="true" /></span>
                                 <span className="truncate tabular-nums">{w}</span>
                               </a>
                             ))}
-                            {(l.emails || []).map((em) => (
+                            {(l.emails || []).slice(0, 2).map((em) => (
                               <a key={em} href={`mailto:${em}`} title={em} className="flex items-center gap-2 text-slate-700 hover:text-indigo-600 dark:text-slate-200">
                                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-sky-50 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300"><AtSign className="h-3 w-3" aria-hidden="true" /></span>
                                 <span className="truncate">{em}</span>
                               </a>
                             ))}
+                            {more > 0 && (
+                              <button onClick={() => setExpanded(open ? null : l.pageId)} className="text-[11px] font-semibold text-indigo-600 hover:underline dark:text-indigo-300">
+                                {open ? "Show less" : `+${more} more`}
+                              </button>
+                            )}
                             {!l.phones?.length && !l.emails?.length && !extraWa.length && <span className="text-xs text-slate-400">No contact yet</span>}
                           </div>
                         </td>
 
                         {/* ads & activity */}
-                        <td className="px-3 py-4">
+                        <td className="px-3 py-3">
                           <div className="flex flex-wrap items-center gap-1.5">
+                            <AdStatusTag lead={l} onClick={() => setFilter('ads', adStatusOf(l))} />
                             <button
                               onClick={() => setExpanded(open ? null : l.pageId)}
                               aria-expanded={open}
@@ -714,29 +756,10 @@ export default function Leads() {
                               {(l.adFormats || []).length > 0 && <span className="text-[10px] text-slate-400">{l.adFormats.join(' · ')}</span>}
                             </div>
                           )}
-                          {l.ins?.bestHook && (
-                            <p className="mt-2 line-clamp-2 rounded-xl bg-slate-50 px-2.5 py-1.5 text-[11px] italic leading-snug text-slate-600 dark:bg-white/5 dark:text-slate-300" title={`Opening line of its longest-running ad: ${l.ins.bestHook}`}>
-                              “{l.ins.bestHook}”
-                            </p>
-                          )}
-                          {((l.ins?.offers || []).length > 0 || l.ins?.priceMin != null) && (
-                            <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                              {(l.ins?.offers || []).map((o) => (
-                                <button key={o} onClick={() => setFilter('offer', o)} title={`Offers ${o} — show only these`}>
-                                  <Badge tone="amber" className="px-1.5 py-0 text-[10px]">{o}</Badge>
-                                </button>
-                              ))}
-                              {l.ins?.priceMin != null && (
-                                <span className="text-[10px] font-semibold text-slate-500">
-                                  ৳{l.ins.priceMin.toLocaleString('en')}{l.ins.priceMax !== l.ins.priceMin ? ` – ৳${l.ins.priceMax.toLocaleString('en')}` : ''}
-                                </span>
-                              )}
-                            </div>
-                          )}
                         </td>
 
                         {/* website */}
-                        <td className="px-3 py-4">
+                        <td className="px-3 py-3">
                           {safeUrl(l.website) ? (
                             <a href={safeUrl(l.website)} target="_blank" rel="noreferrer" title={l.website} className="inline-flex max-w-full items-center gap-1.5 font-medium text-indigo-600 hover:underline dark:text-indigo-300">
                               <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> <span className="truncate">{host(l.website)}</span>
@@ -752,7 +775,7 @@ export default function Leads() {
                         </td>
 
                         {/* status */}
-                        <td className="px-3 py-4">
+                        <td className="px-3 py-3">
                           <select
                             key={`st-${l.status}`}
                             aria-label="Status"
@@ -771,20 +794,22 @@ export default function Leads() {
                         </td>
 
                         {/* notes */}
-                        <td className="px-3 py-4">
-                          <textarea
+                        <td className="px-3 py-3">
+                          {/* one line; Enter or leaving the box saves */}
+                          <input
                             key={`nt-${l.notes || ''}`}
                             aria-label="Notes"
-                            rows={2}
                             defaultValue={l.notes}
                             placeholder="Add a note…"
+                            title={l.notes || undefined}
+                            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
                             onBlur={(e) => e.target.value !== (l.notes || '') && patch(l, { notes: e.target.value }, 'Note saved')}
-                            className="w-full resize-y rounded-xl border border-transparent bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700 transition placeholder:text-slate-400 hover:border-slate-200 focus:border-indigo-400 focus:bg-white focus:outline-none focus:ring-4 focus:ring-indigo-500/15 dark:bg-white/5 dark:text-slate-200"
+                            className="h-8 w-full truncate rounded-lg border border-transparent bg-slate-50 px-2.5 text-xs text-slate-700 transition placeholder:text-slate-400 hover:border-slate-200 focus:border-indigo-400 focus:bg-white focus:outline-none focus:ring-4 focus:ring-indigo-500/15 dark:bg-white/5 dark:text-slate-200"
                           />
                         </td>
 
                         {/* actions */}
-                        <td className="px-2 py-4">
+                        <td className="px-2 py-3">
                           <div className="flex flex-col items-center gap-1">
                             <button onClick={() => setEdit(l)} aria-label="Edit lead" title="Edit lead" className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 transition hover:bg-indigo-50 hover:text-indigo-600 dark:hover:bg-white/10">
                               <Pencil className="h-3.5 w-3.5" />
@@ -797,6 +822,46 @@ export default function Leads() {
                       {open && (
                         <tr className="bg-gradient-to-b from-indigo-50/50 to-transparent dark:from-white/[0.03]">
                           <td colSpan={8} className="px-5 py-5">
+                            {/* what the row leaves out: every contact, the address, the best ad line, offers and prices */}
+                            {(more > 0 || l.address || l.ins?.bestHook || (l.ins?.offers || []).length > 0 || l.ins?.priceMin != null) && (
+                              <div className="mb-4 grid gap-3 text-xs sm:grid-cols-2">
+                                {more > 0 && (
+                                  <div className="flex flex-wrap gap-x-4 gap-y-1">
+                                    {(l.phones || []).slice(2).map((p) => <a key={p} href={`tel:${p}`} className="inline-flex items-center gap-1 tabular-nums hover:text-indigo-600"><Phone className="h-3 w-3" aria-hidden="true" />{p}</a>)}
+                                    {extraWa.slice(1).map((w) => <a key={w} href={wa(w)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 tabular-nums text-emerald-700 hover:underline dark:text-emerald-300"><MessageCircle className="h-3 w-3" aria-hidden="true" />{w}</a>)}
+                                    {(l.emails || []).slice(2).map((em) => <a key={em} href={`mailto:${em}`} className="inline-flex items-center gap-1 hover:text-indigo-600"><AtSign className="h-3 w-3" aria-hidden="true" />{em}</a>)}
+                                  </div>
+                                )}
+                                {l.address && (
+                                  <p className="flex items-start gap-1 text-slate-500"><MapPin className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />{l.address}</p>
+                                )}
+                                {l.ins?.bestHook && (
+                                  <p className="rounded-xl bg-white px-3 py-2 italic leading-snug text-slate-600 ring-1 ring-inset ring-slate-100 dark:bg-white/5 dark:text-slate-300 dark:ring-white/10" title="Opening line of its longest-running ad">
+                                    “{l.ins.bestHook}”
+                                  </p>
+                                )}
+                                {((l.ins?.offers || []).length > 0 || l.ins?.priceMin != null) && (
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    {(l.ins?.offers || []).map((o) => (
+                                      <button key={o} onClick={() => setFilter('offer', o)} title={`Offers ${o} — show only these`}>
+                                        <Badge tone="amber" className="px-1.5 py-0 text-[10px]">{o}</Badge>
+                                      </button>
+                                    ))}
+                                    {l.ins?.priceMin != null && (
+                                      <span className="font-semibold text-slate-500">
+                                        ৳{l.ins.priceMin.toLocaleString('en')}{l.ins.priceMax !== l.ins.priceMin ? ` – ৳${l.ins.priceMax.toLocaleString('en')}` : ''}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                            {(l.adHistory || []).length > 0 && (
+                              <div className="mb-4 max-w-md rounded-xl bg-white p-3 ring-1 ring-inset ring-slate-100 dark:bg-white/5 dark:ring-white/10">
+                                <p className="mb-2 text-xs font-semibold text-slate-500">Ads running per month — last 12 months</p>
+                                <AdMonths history={l.adHistory} tall />
+                              </div>
+                            )}
                             <LeadDetails pageId={l.pageId} />
                           </td>
                         </tr>
@@ -842,6 +907,34 @@ export default function Leads() {
       >
         <p className="text-sm text-slate-600 dark:text-slate-300">The leads and their ads will be removed everywhere — every project, sheet and export. This cannot be undone.</p>
       </Modal>
+    </div>
+  );
+}
+
+const fileSize = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+const duration = (s) => (s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`);
+
+/** Inside the export toast: how far the file is (leads of total, then the ads for Excel), and for how long. */
+function ExportProgress({ job, started }) {
+  const secs = Math.round((Date.now() - started) / 1000);
+  const leadsPct = job.total ? Math.min(100, Math.round((job.leads / job.total) * 100)) : 0;
+  const onAds = job.phase === 'ads' || job.phase === 'saving';
+  const pct = job.kind === 'xlsx' ? (onAds ? 60 + (job.phase === 'saving' ? 35 : 0) : Math.round(leadsPct * 0.6)) : leadsPct;
+  return (
+    <div className="mt-1 w-64 max-w-full">
+      <div className="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-white/10" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+        <div className={cn('h-full rounded-full bg-indigo-600 transition-[width] duration-700', onAds && 'animate-pulse')} style={{ width: `${Math.max(3, pct)}%` }} />
+      </div>
+      <div className="mt-1.5 text-xs tabular-nums text-slate-500">
+        {job.phase === 'saving'
+          ? 'Saving the workbook…'
+          : onAds
+            ? `Leads done · ads ${formatNumber(job.ads)} so far`
+            : `Leads ${formatNumber(job.leads)} of ${formatNumber(job.total)} (${leadsPct}%)`}
+        {' · '}
+        {duration(secs)}
+      </div>
+      <div className="text-[11px] text-slate-400">No row limit — big files take a few minutes. You can keep working.</div>
     </div>
   );
 }

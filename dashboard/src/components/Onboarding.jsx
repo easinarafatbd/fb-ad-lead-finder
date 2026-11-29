@@ -178,7 +178,7 @@ export function WelcomeTour({ open, onboarding, credits, firstName, onClose, onS
       tag: 'Step 2',
       icon: Search,
       title: 'Start your first search',
-      text: 'Type what your clients sell — a product, a service or a type of business — and pick a country. Add up to 50 keywords at once; each one becomes its own project.',
+      text: 'Type what your clients sell — a product, a service or a type of business — and pick a country. Add up to 500 keywords at once; each one becomes its own project.',
       examples: true,
       art: <ArtSearch />,
       action: { label: 'Start my first search', to: '/search?new=1' },

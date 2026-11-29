@@ -10,7 +10,8 @@ import { createLinksProject, queuePages } from './projects.js';
 import { syncLeads } from './leads.js';
 import { queueChanged } from './queueSignal.js';
 import { accountOf } from './billing.js';
-import { escapeRe } from './util.js';
+import { urlKeyOf } from './util.js';
+import { statsChanged } from './projectStats.js';
 
 export const LINKS_MAX = 500;
 export const FRESH_DAYS = 30;
@@ -28,25 +29,41 @@ async function existingPages(pages) {
   for (const p of await col('pages').find({ pageId: { $in: direct } }).project(proj).toArray()) found.set(p.pageId, p);
   // a number that is not a known page id: many Pages' links carry their profile number, which is not the id the
   // Ad Library gives them (facebook.com/100095…/ for page 1097…) — found by that number in their link
+  // (by the link's own key — urlKey, indexed — not by reading every page's link: that took a full scan per 100 links)
   const numbers = pages.filter((p) => !p.username && !found.has(p.pageId)).map((p) => p.pageId);
-  for (let i = 0; i < numbers.length; i += 100) {
-    const chunk = numbers.slice(i, i + 100);
-    const re = new RegExp(`^https?://([a-z0-9-]+\\.)?facebook\\.com/(?:profile\\.php\\?id=)?(${chunk.join('|')})(?:/|&|$)`, 'i');
-    for (const p of await col('pages').find({ pageUrl: re, pageId: { $not: /^@/ } }).project(proj).toArray()) {
-      const n = String(p.pageUrl).match(re)?.[2];
-      if (n && !found.has(n)) found.set(n, p);
+  for (let i = 0; i < numbers.length; i += 1000) {
+    const chunk = numbers.slice(i, i + 1000);
+    for (const p of await col('pages').find({ urlKey: { $in: chunk }, pageId: { $not: /^@/ } }).project({ ...proj, urlKey: 1 }).toArray()) {
+      if (!found.has(p.urlKey)) found.set(p.urlKey, p);
     }
   }
-  const names = pages.filter((p) => p.username && !found.has(p.pageId)).map((p) => p.username);
-  for (let i = 0; i < names.length; i += 100) {
-    const chunk = names.slice(i, i + 100);
-    const re = new RegExp(`^https?://([a-z0-9-]+\\.)?facebook\\.com/(${chunk.map(escapeRe).join('|')})/?$`, 'i');
-    for (const p of await col('pages').find({ pageUrl: re, pageId: { $not: /^@/ } }).project(proj).toArray()) {
-      const name = String(p.pageUrl).replace(/\/+$/, '').split('/').pop().toLowerCase();
-      if (!found.has(`@${name}`)) found.set(`@${name}`, p);
+  const names = pages.filter((p) => p.username && !found.has(p.pageId)).map((p) => String(p.username).toLowerCase());
+  for (let i = 0; i < names.length; i += 1000) {
+    const chunk = names.slice(i, i + 1000);
+    for (const p of await col('pages').find({ urlKey: { $in: chunk }, pageId: { $not: /^@/ } }).project({ ...proj, urlKey: 1 }).toArray()) {
+      if (!found.has(`@${p.urlKey}`)) found.set(`@${p.urlKey}`, p);
     }
   }
   return found;
+}
+
+/** Engine: pages with a link but no urlKey yet get one (every page once after this change), then the index. */
+export async function fillUrlKeys() {
+  let n = 0;
+  let ops = [];
+  const flush = async () => {
+    if (!ops.length) return;
+    await col('pages').bulkWrite(ops, { ordered: false });
+    n += ops.length;
+    ops = [];
+  };
+  for await (const p of col('pages').find({ pageUrl: { $type: 'string', $ne: '' }, urlKey: { $exists: false } }, { projection: { pageUrl: 1 } })) {
+    ops.push({ updateOne: { filter: { _id: p._id }, update: { $set: { urlKey: urlKeyOf(p.pageUrl) } } } });
+    if (ops.length >= 1000) await flush();
+  }
+  await flush();
+  await col('pages').createIndex({ urlKey: 1 }, { sparse: true });
+  return n;
 }
 
 /** What a paste would do — shown while typing, before anything is saved. */
@@ -76,17 +93,30 @@ export function checkLinks(text) {
 /** Saves a paste: a new project, a "links" search, the pages (queued unless read lately) and the leads. */
 export async function importLinks({ ws, userId, text, name }) {
   const parsed = checkLinks(text);
+  const title = linksTitle(name);
+  const projectId = await createLinksProject(ws, title);
+  const r = await addLinkPages({ ws, userId, pages: parsed.pages, projectId, title, stats: { valid: parsed.pages.length, invalid: parsed.invalid.length, duplicates: parsed.duplicates } });
+  await activity('queued', `Pasted links: "${title}" — ${r.pages} Pages (${r.alreadyRead} already read, ${r.toRead} to read)`, { workspaceId: ws, projectId });
+  return { ...r, projectId: String(projectId), name: title, invalid: parsed.invalid.length, duplicates: parsed.duplicates };
+}
+
+/** The list's name, or "Links — 22 Nov". */
+export const linksTitle = (name) =>
+  String(name || '').trim().slice(0, 120) || `Links — ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: process.env.TZ || 'Asia/Dhaka' })}`;
+
+/**
+ * Parsed Pages → into a links project: a "links" search, the pages (queued unless read lately) and the leads.
+ * Used by a paste (all at once) and by an uploaded file (linkDrip.js, one batch at a time — `job` marks the batch).
+ */
+export async function addLinkPages({ ws, userId, pages, projectId, title, stats, job = {} }) {
   const now = new Date();
-  const title = String(name || '').trim().slice(0, 120) || `Links — ${now.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: process.env.TZ || 'Asia/Dhaka' })}`;
-  const found = await existingPages(parsed.pages);
-  const rows = parsed.pages.map((p) => ({ ...p, page: found.get(p.pageId) || null, pageId: found.get(p.pageId)?.pageId || p.pageId }));
+  const found = await existingPages(pages);
+  const rows = pages.map((p) => ({ ...p, page: found.get(p.pageId) || null, pageId: found.get(p.pageId)?.pageId || p.pageId }));
   const ids = [...new Set(rows.map((r) => r.pageId))];
 
-  const projectId = await createLinksProject(ws, title);
   const { insertedId: jobId } = await col('jobs').insertOne({
     workspaceId: ws, userId, kind: 'links', keyword: title, country: 'ALL', phase: 'collected', manual: false, adsSeen: 0, pageIds: ids, projectId,
-    createdAt: now, startedAt: now, collectedAt: now, note: 'pasted links',
-    linkStats: { valid: parsed.pages.length, invalid: parsed.invalid.length, duplicates: parsed.duplicates },
+    createdAt: now, startedAt: now, collectedAt: now, note: 'pasted links', linkStats: stats, ...job,
   });
 
   // the pages: new ones go into the queue for this workspace; known ones are wanted by it too
@@ -115,7 +145,7 @@ export async function importLinks({ ws, userId, text, name }) {
         filter: { workspaceId: ws, pageId },
         update: {
           $setOnInsert: { workspaceId: ws, pageId, createdAt: now, status: 'New', notes: '', overrides: [], syncedAt: null, scrapeStatus: 'pending' },
-          $set: { updatedAt: now },
+          $set: { updatedAt: now, changedAt: now },
           $addToSet: { jobIds: String(jobId), projectIds: projectId, sources: 'links' },
         },
         upsert: true,
@@ -130,10 +160,7 @@ export async function importLinks({ ws, userId, text, name }) {
   queueChanged();
   await syncLeads(ids);
 
+  statsChanged(ws); // the project's numbers are counted again on the next view
   const alreadyRead = rows.filter((r) => fresh(r.page)).length;
-  await activity('queued', `Pasted links: "${title}" — ${ids.length} Pages (${alreadyRead} already read, ${ids.length - alreadyRead} to read)`, { workspaceId: ws, projectId });
-  return {
-    projectId: String(projectId), jobId: String(jobId), name: title, pages: ids.length, alreadyRead, toRead: ids.length - alreadyRead,
-    invalid: parsed.invalid.length, duplicates: parsed.duplicates,
-  };
+  return { jobId: String(jobId), pages: ids.length, alreadyRead, toRead: ids.length - alreadyRead };
 }

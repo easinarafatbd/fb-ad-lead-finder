@@ -10,6 +10,41 @@ const SIZES = [
   ['story', 'Story', '9:16'],
   ['og', 'Link', '1.91:1'],
 ];
+/** Ads running per month, the last 12 months — small bars (adCheck.js on the server). */
+function AdMonths({ history }) {
+  const list = Array.isArray(history) ? history : [];
+  if (!list.length) return null;
+  const byMonth = new Map(list.map((x) => [x.m, x.n]));
+  const months = [];
+  const d = new Date();
+  d.setUTCDate(1);
+  for (let i = 11; i >= 0; i--) {
+    const x = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - i, 1));
+    months.push(x.toISOString().slice(0, 7));
+  }
+  const max = Math.max(1, ...months.map((m) => byMonth.get(m) || 0));
+  const label = (m) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' });
+  return (
+    <div className="mt-5">
+      <p className="text-xs font-semibold text-ink-500">Ads running per month</p>
+      <div className="mt-2 flex h-16 items-end gap-1" role="img" aria-label={months.map((m) => `${label(m)}: ${byMonth.get(m) || 0} ads`).join(', ')}>
+        {months.map((m) => {
+          const n = byMonth.get(m) || 0;
+          return (
+            <div key={m} className="flex h-full flex-1 flex-col justify-end" title={`${label(m)} ${m.slice(0, 4)}: ${n} ad${n === 1 ? '' : 's'}`}>
+              <div className={cn('w-full rounded-t', n ? 'bg-brand-500' : 'bg-ink-100')} style={{ height: `${n ? Math.max(8, (n / max) * 100) : 6}%` }} />
+            </div>
+          );
+        })}
+      </div>
+      <div className="mt-1 flex justify-between text-[10px] text-ink-400">
+        <span>{label(months[0])}</span>
+        <span>{label(months[11])}</span>
+      </div>
+    </div>
+  );
+}
+
 const month = (ym) => (ym ? new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : '—');
 
 export default function BusinessPage({ slug, me, go, onOpenMap, onLogin }) {
@@ -139,6 +174,7 @@ export default function BusinessPage({ slug, me, go, onOpenMap, onLogin }) {
                   <Fact icon={BadgeCheck} big={`Top ${p.topPercent}%`} label="of all advertisers in Bangladesh" />
                   <Fact icon={Megaphone} big={num(p.ads)} label={`ads${p.active ? ' — running now' : ''} · advertising since ${month(p.since)}`} />
                 </ul>
+                <AdMonths history={p.history} />
                 <a href={p.adLibrary} target="_blank" rel="noreferrer" className="mt-5 flex items-center justify-center gap-2 rounded-2xl bg-ink-50 px-4 py-3 text-sm font-semibold text-ink-700 ring-1 ring-ink-200 transition hover:text-brand-700">
                   Verify on Meta Ad Library <ExternalLink className="h-4 w-4" />
                 </a>

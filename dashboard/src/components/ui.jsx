@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Link } from 'react-router-dom';
 import { AnimatePresence, motion, animate } from 'framer-motion';
 import { Loader2, X } from 'lucide-react';
 import { cn } from '../lib/utils';
@@ -102,10 +103,12 @@ const KPI = {
   rose: { tile: 'bg-gradient-to-br from-rose-500 to-pink-500 text-white shadow-[0_8px_20px_-8px_rgba(244,63,94,0.55)]', bar: 'from-rose-400 to-pink-500' },
 };
 /** A number card: label + icon, the big number, one line under it; `share` (0-100) fills a thin bar. */
-export function KpiCard({ label, value, sub, icon: Icon, tone = 'indigo', suffix, share }) {
+export function KpiCard({ label, value, sub, icon: Icon, tone = 'indigo', suffix, share, to }) {
   const t = KPI[tone] || KPI.indigo;
+  // `to`: the card opens that list (e.g. the leads with an email)
+  const Box = to ? Link : 'div';
   return (
-    <div className="card card-hover group relative flex h-full flex-col overflow-hidden p-5">
+    <Box {...(to ? { to } : {})} className={cn('card card-hover group relative flex h-full flex-col overflow-hidden p-5', to && 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500')}>
       <div className="flex items-start justify-between gap-3">
         <span className="text-sm font-semibold text-slate-500 dark:text-slate-400">{label}</span>
         <span className={cn('flex h-10 w-10 items-center justify-center rounded-xl ring-1 ring-inset ring-white/25', t.tile)}>
@@ -124,7 +127,7 @@ export function KpiCard({ label, value, sub, icon: Icon, tone = 'indigo', suffix
         )}
         {sub && <p className="text-xs leading-snug text-slate-500 dark:text-slate-400">{sub}</p>}
       </div>
-    </div>
+    </Box>
   );
 }
 

@@ -2,15 +2,17 @@
 import crypto from 'node:crypto';
 import { once } from 'node:events';
 import express from 'express';
-import ExcelJS from 'exceljs';
 import { activity, col, httpError } from './db.js';
 import { createExtensionKey, isAdmin } from './auth.js';
 import { clampMaxAds, getSettings, getWsSettings, updateSettings, updateWsSettings } from './settings.js';
-import { AD_HEADERS, CONTACT_KINDS, LEAD_HEADERS, OVERRIDABLE, STATUSES, adRow, buildFilter, ingestAds, leadRow, leadsCursor, syncLeads } from './leads.js';
+import { CONTACT_KINDS, OVERRIDABLE, STATUSES, buildFilter, countLeads, ingestAds, leadsCursor, refreshSx, syncLeads } from './leads.js';
 import { pullSheet, syncSheet, testSheet } from './sheets.js';
-import { deleteLeads, ensureProject, oid, queuePages, stopPages } from './projects.js';
+import { deleteLeads, ensureProject, oid, projectStats, queuePages, stopPages } from './projects.js';
+import { memo } from './memo.js';
 import { isOutdated, worker as workerState, workerInfo } from './worker-state.js';
 import { checkLinks, importLinks, previewLinks } from './linkImport.js';
+import { currentExport, exportStatus, sendExport, startExportJob, startExportSweep, writeLeadsCsv, writeLeadsXlsx } from './exportJobs.js';
+import { controlDrip, createDrip, listDrips, previewFile } from './linkDrip.js';
 import { insightsList, insightsView, leadsInsights } from './insights.js';
 import { sendInsightsWorkbook } from './insightsExcel.js';
 import { allProxies, forgetOldProxies, isBadIp, proxyGroups, proxyPool, proxyStatus } from './proxies.js';
@@ -20,10 +22,10 @@ import { listInbox, markRead, unreadCount } from './inbox.js';
 import { getSmtp, parseRecipients, prefsOf, saveSmtp, sendTest, smtpPublic, smtpReady, vapidKeys } from './notify.js';
 import { MIN_COLLECT_VERSION, canCollect, serverReads } from './worker.js';
 import { engineLive } from './engineLive.js';
-import { END_REASONS, kickAdlibCollector, serverCollectsFor } from './adlibCollector.js';
+import { END_REASONS, isTeamWorkspace, kickAdlibCollector, serverCollectsFor } from './adlibCollector.js';
 import { engineHealth } from './health.js';
 import { markExport, myOnboarding, recordOnboarding } from './onboarding.js';
-import { adLibraryUrl, cleanAdFilters, cleanEmails, startOfToday, uniq, uniqPhones } from './util.js';
+import { adLibraryUrl, cleanAdFilters, cleanEmails, startOfToday, uniq, uniqPhones, urlKeyOf } from './util.js';
 
 const r = express.Router();
 const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).then((out) => out !== undefined && !res.headersSent && res.json(out)).catch(next);
@@ -54,7 +56,6 @@ const jobDTO = (j) => ({
   endReasonText: END_REASONS[j.endReason] || undefined,
   ...computeJobVisibility(j),
 });
-const withContact = { $or: [{ 'emails.0': { $exists: true } }, { 'phones.0': { $exists: true } }, { 'whatsapp.0': { $exists: true } }] };
 const visitsToday = () => col('pages').countDocuments({ lastAttemptAt: { $gte: startOfToday() } });
 /** When the worker is taking a break after a Facebook login wall: the time it continues, else null. */
 const activeCooldown = (s) => (s.cooldownUntil && new Date(s.cooldownUntil) > new Date() ? s.cooldownUntil : null);
@@ -237,7 +238,10 @@ async function slowTotals(ws) {
   return value;
 }
 
-r.get('/stats', ah(async (req) => {
+// the header counter asks every few seconds from every open tab: the same answer for 4 s, one count for tabs
+// asking at the same moment (memo.js)
+r.get('/stats', ah((req) => memo(`stats:${req.user._id}:${req.ws}`, 4e3, () => statsOf(req))));
+async function statsOf(req) {
   const ws = req.ws;
   const L = col('leads');
   const today = startOfToday();
@@ -291,7 +295,7 @@ r.get('/stats', ah(async (req) => {
     cooldownUntil: activeCooldown(settings),
     lastSyncAt: (await getWsSettings(ws)).lastSyncAt || null,
   };
-}));
+}
 
 /** Stop: cancel this workspace's work that hasn't happened yet. Everything already found stays. */
 r.post('/runner/stop', ah(async (req) => {
@@ -318,7 +322,7 @@ r.get('/leads', ah(async (req) => {
   const page = Math.max(1, Number(req.query.page) || 1);
   const [items, total] = await Promise.all([
     leadsCursor(req.ws, req.query, { skip: (page - 1) * per, limit: per }).toArray(),
-    col('leads').countDocuments(buildFilter(req.ws, req.query)),
+    countLeads(buildFilter(req.ws, req.query), req.query),
   ]);
   return { items, total, page, per };
 }));
@@ -327,7 +331,7 @@ r.get('/leads', ah(async (req) => {
 r.get('/leads/counts', ah(async (req) => {
   const { need, has, ...rest } = req.query;
   const base = buildFilter(req.ws, rest);
-  const counts = await Promise.all(Object.values(CONTACT_KINDS).map((c) => col('leads').countDocuments({ $and: [...base.$and, c] })));
+  const counts = await Promise.all(Object.values(CONTACT_KINDS).map((c) => countLeads({ $and: [...base.$and, c] }, rest)));
   return Object.fromEntries(Object.keys(CONTACT_KINDS).map((k, i) => [k, counts[i]]));
 }));
 
@@ -397,11 +401,11 @@ r.post('/leads', ah(async (req) => {
   // the shared page: only read later if a Facebook link was given and no contact yet
   await col('pages').insertOne({
     pageId, phones: [], emails: [], whatsapp: [], websites: [], website: '', instagram: '', adCount: 0, retries: 0, contactSource: 'manual',
-    ...contact, scrapeStatus: f.pageUrl && !hasContact ? 'pending' : 'done', wantedBy: [ws], createdAt: now, updatedAt: now,
+    ...contact, ...(contact.pageUrl ? { urlKey: urlKeyOf(contact.pageUrl) } : {}), scrapeStatus: f.pageUrl && !hasContact ? 'pending' : 'done', wantedBy: [ws], createdAt: now, updatedAt: now,
   });
   const lead = {
     workspaceId: ws, pageId, status, notes, keywords: ['manual'], jobIds: [], projectIds: [], overrides: Object.keys(contact).filter((k) => OVERRIDABLE.includes(k)),
-    syncedAt: null, createdAt: now, updatedAt: now,
+    syncedAt: null, createdAt: now, updatedAt: now, changedAt: now,
   };
   await col('leads').insertOne(lead);
   await syncLeads([pageId]);
@@ -409,7 +413,7 @@ r.post('/leads', ah(async (req) => {
 }));
 
 r.patch('/leads/:id', ah(async (req, res) => {
-  const set = { ...contactFields(req.body || {}), updatedAt: new Date() };
+  const set = { ...contactFields(req.body || {}), updatedAt: new Date(), changedAt: new Date() };
   const edited = Object.keys(set).filter((k) => OVERRIDABLE.includes(k));
   const out = await col('leads').findOneAndUpdate(
     { workspaceId: req.ws, pageId: String(req.params.id) },
@@ -417,6 +421,7 @@ r.patch('/leads/:id', ah(async (req, res) => {
     { returnDocument: 'after' },
   );
   if (!out) return res.status(404).json({ error: 'Lead not found' });
+  await refreshSx({ _id: out._id }); // its search text (the search box)
   return out;
 }));
 
@@ -427,7 +432,7 @@ r.post('/leads/bulk', ah(async (req) => {
   const filter = { workspaceId: req.ws, pageId: { $in: pageIds } };
   const now = new Date();
   if (action === 'status') {
-    const out = await col('leads').updateMany(filter, { $set: { status: STATUSES.includes(value) ? value : 'New', updatedAt: now } });
+    const out = await col('leads').updateMany(filter, { $set: { status: STATUSES.includes(value) ? value : 'New', updatedAt: now, changedAt: now } });
     return { updated: out.modifiedCount };
   }
   if (action === 'rescrape') {
@@ -443,6 +448,31 @@ r.post('/leads/bulk', ah(async (req) => {
 }));
 
 // ---------------- searches (jobs) ----------------
+/** Per search: Pages read, waiting, with a contact — one aggregation for all of them. Map jobId → numbers. */
+async function jobCounts(ws, ids) {
+  const counts = new Map();
+  if (!ids.length) return counts;
+  const has = (f) => ({ $gt: [{ $size: { $ifNull: [`$${f}`, []] } }, 0] });
+  const rows = await col('leads')
+    .aggregate([
+      { $match: { workspaceId: ws, jobIds: { $in: ids } } },
+      { $project: { jobIds: 1, s: '$scrapeStatus', c: { $or: [has('emails'), has('phones'), has('whatsapp')] } } },
+      { $unwind: '$jobIds' },
+      { $match: { jobIds: { $in: ids } } },
+      {
+        $group: {
+          _id: '$jobIds',
+          scraped: { $sum: { $cond: [{ $in: ['$s', ['done', 'failed']] }, 1, 0] } },
+          pending: { $sum: { $cond: [{ $in: ['$s', ['pending', 'working']] }, 1, 0] } },
+          withContact: { $sum: { $cond: ['$c', 1, 0] } },
+        },
+      },
+    ])
+    .toArray();
+  for (const x of rows) counts.set(x._id, x);
+  return counts;
+}
+
 r.get('/jobs', ah(async (req) => {
   // the newest 200, plus every search still waiting or running and every one active in the last 6 hours — with
   // hundreds queued, the running ones (queued first, so older) must not drop off the board
@@ -456,26 +486,10 @@ r.get('/jobs', ah(async (req) => {
   for (const j of lists.flat()) byId.set(String(j._id), j);
   const jobs = [...byId.values()].sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0));
   // one query for the numbers of every job (instead of three per job)
+  // — counted at most every 15 s per account, and once for tabs asking at the same moment (memo.js): the Searches
+  // and Paste links pages ask every few seconds, and for the team this reads tens of thousands of leads
   const ids = jobs.map((j) => String(j._id));
-  const counts = new Map();
-  if (ids.length) {
-    const rows = await col('leads').aggregate([
-      { $match: { workspaceId: req.ws, jobIds: { $in: ids } } },
-      { $unwind: '$jobIds' },
-      { $match: { jobIds: { $in: ids } } },
-      {
-        $group: {
-          _id: '$jobIds',
-          scraped: { $sum: { $cond: [{ $in: ['$scrapeStatus', ['done', 'failed']] }, 1, 0] } },
-          pending: { $sum: { $cond: [{ $in: ['$scrapeStatus', ['pending', 'working']] }, 1, 0] } },
-          withContact: {
-            $sum: { $cond: [{ $or: [{ $gt: [{ $size: { $ifNull: ['$emails', []] } }, 0] }, { $gt: [{ $size: { $ifNull: ['$phones', []] } }, 0] }, { $gt: [{ $size: { $ifNull: ['$whatsapp', []] } }, 0] }] }, 1, 0] },
-          },
-        },
-      },
-    ]).toArray();
-    for (const x of rows) counts.set(x._id, x);
-  }
+  const counts = await memo(`jobcounts:${req.ws}`, 15e3, () => jobCounts(req.ws, ids));
   // computer names: the team's view only (a customer never sees them) — and only the computers of these searches
   const names = isAdmin(req) ? await pcNames([...new Set(jobs.map((j) => j.collector).filter((c) => c && c !== 'server'))]) : new Map();
   return jobs.map((j) => {
@@ -528,10 +542,15 @@ r.delete('/extension/keys/:id', ah(async (req) => {
   return { ok: true };
 }));
 
-r.post('/jobs', ah(async (req) => {
-  const b = req.body || {};
+// keywords started in one go (one batch); each becomes its own search
+export const MAX_KEYWORDS = 500;
+
+r.post('/jobs', ah(async (req) => startSearches(req, req.body || {})));
+
+/** Starts searches (one per keyword) — the Searches page, and AI Connect (req = { ws, user }). */
+export async function startSearches(req, b) {
   const s = await getSettings();
-  const asked = uniq(Array.isArray(b.keywords) ? b.keywords : String(b.keywords || '').split(/[,\n]/)).map((k) => k.slice(0, 200)).slice(0, 50);
+  const asked = uniq(Array.isArray(b.keywords) ? b.keywords : String(b.keywords || '').split(/[,\n]/)).map((k) => k.slice(0, 200)).slice(0, MAX_KEYWORDS);
   if (!asked.length) throw httpError(400, 'Enter at least one keyword');
   const country = String(b.country || 'BD').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5) || 'BD';
   // a keyword that is already waiting or collecting (same country) is not added again — pressing Start twice
@@ -564,7 +583,7 @@ r.post('/jobs', ah(async (req) => {
   for (const d of docs) await activity('queued', `Search queued: "${d.keyword}" (${country})`, { workspaceId: req.ws, projectId: d.projectId });
   kickAdlibCollector().catch(() => {});
   return { created: docs.length, skipped };
-}));
+}
 
 // ---------------- paste links (linkImport.js): Facebook Page links → a project of their own ----------------
 r.post('/links/preview', ah(async (req) => previewLinks(req.ws, String(req.body?.text || '').slice(0, 300000))));
@@ -573,6 +592,28 @@ r.post('/links/import', ah(async (req) => {
   checkLinks(text); // a wrong paste must not use up a search of the day
   await checkSearchQuota(req, 1); // one paste = one search (credits left, the plan's searches per day)
   return importLinks({ ws: req.ws, userId: req.user._id, text, name: req.body?.name });
+}));
+
+// ---------------- uploaded link files (linkDrip.js): added in batches — team accounts and the admin ----------------
+const canUpload = async (req) => isAdmin(req) || isTeamWorkspace(req.ws);
+async function requireUpload(req) {
+  if (!(await canUpload(req))) throw httpError(403, 'Uploading a file of links is for team accounts');
+}
+const fileText = (req) => String(req.body?.text || '').slice(0, 20 * 1024 * 1024);
+const fileKind = (req) => (req.body?.kind === 'csv' ? 'csv' : 'txt');
+r.get('/links/drips', ah(async (req) => ({ allowed: await canUpload(req), drips: await listDrips(req.ws) })));
+r.post('/links/drip/preview', ah(async (req) => {
+  await requireUpload(req);
+  return previewFile(fileText(req), fileKind(req));
+}));
+r.post('/links/drip', ah(async (req) => {
+  await requireUpload(req);
+  const b = req.body || {};
+  return createDrip({ ws: req.ws, userId: req.user._id, text: fileText(req), kind: fileKind(req), name: b.name, pacing: b });
+}));
+r.post('/links/drips/:id/:action', ah(async (req) => {
+  await requireUpload(req);
+  return controlDrip(req.ws, oid(req.params.id), String(req.params.action));
 }));
 
 r.delete('/jobs/:id', ah(async (req) => {
@@ -818,14 +859,9 @@ r.get('/pipeline', ah(async (req) => {
   let focus = null;
   const p = focusId ? await col('projects').findOne({ _id: focusId, workspaceId: ws }) : null;
   if (p) {
-    const [leads, pending, failed, contact, ads, lastJob] = await Promise.all([
-      col('leads').countDocuments({ workspaceId: ws, projectIds: p._id }),
-      col('leads').countDocuments({ workspaceId: ws, projectIds: p._id, scrapeStatus: { $in: ['pending', 'working'] } }),
-      col('leads').countDocuments({ workspaceId: ws, projectIds: p._id, scrapeStatus: 'failed' }),
-      col('leads').countDocuments({ workspaceId: ws, projectIds: p._id, ...withContact }),
-      col('ads').countDocuments({ projectIds: p._id }),
-      col('jobs').findOne({ projectId: p._id }, { sort: { createdAt: -1 } }),
-    ]);
+    // the project's numbers are counted ahead (projectStats.js)
+    const [st, lastJob] = await Promise.all([projectStats(p), col('jobs').findOne({ projectId: p._id }, { sort: { createdAt: -1 } })]);
+    const { leads, pending, failed, withContact: contact, ads } = st;
     const vis = computeJobVisibility(lastJob || {});
     focus = {
       id: String(p._id), name: p.name, country: p.country, leads, pending, failed, withContact: contact, ads,
@@ -908,7 +944,7 @@ r.get('/pipeline', ah(async (req) => {
     if (req.user.emailVerified === false) customerHealth.push({ level: 'warn', key: 'verify', title: 'Confirm your email address', detail: 'We sent you a link. Searches start once your email is confirmed.', fix: 'Settings → Account → send the link again' });
     const myOldPcs = await col('pcs').find({ workspaceId: ws, lastSeen: { $gte: new Date(Date.now() - 5 * 60e3) } }).project({ version: 1 }).toArray();
     const oldVersions = [...new Set(myOldPcs.filter((p) => isOutdated(p.version)).map((p) => p.version))];
-    if (oldVersions.length) customerHealth.push({ level: 'warn', key: 'extension-old', title: `Your Chrome extension is out of date (${oldVersions.join(', ')})`, detail: `The latest is ${workerState.latest}. It still works, but update it to get the latest fixes.`, fix: 'Connect extension page → download the new ZIP → put it in the same folder → chrome://extensions → Reload' });
+    if (oldVersions.length) customerHealth.push({ level: 'warn', key: 'extension-old', title: `Your Chrome extension is out of date (${oldVersions.join(', ')})`, detail: `The latest is ${workerState.latest}. It still works, but update it to get the latest fixes.`, fix: 'Chrome updates it by itself — or now: chrome://extensions → Developer mode → Update. On the old ZIP copy? Remove it and add the extension from the Chrome Web Store (Connect extension page).' });
     if ((queuedJobs.length || collecting) && !myPcs.length && !srvHere) customerHealth.push({ level: 'warn', key: 'no-extension', title: 'Your Chrome extension is not connected', detail: 'Your searches run in your own Chrome — they wait until the extension is installed and connected.', fix: 'Settings → Extension → connect' });
   }
   const collectVis = collecting ? computeJobVisibility(collecting) : null;
@@ -950,73 +986,40 @@ r.get('/pipeline', ah(async (req) => {
   };
 }));
 
-// ---------------- export ----------------
-// Streamed row by row (a big workspace must not have to fit in the server's memory).
-const EXPORT_MAX = 100000;
-const leadCursor = (ws, query) => leadsCursor(ws, query, { limit: EXPORT_MAX });
+// ---------------- export (exportJobs.js) ----------------
+// No row limit. The Leads page makes the file in the background (progress, then a plain download);
+// the direct links below stream it in one request (kept for old pages and scripts).
+r.post('/exports', ah(async (req) => {
+  const kind = req.body?.kind === 'xlsx' ? 'xlsx' : 'csv';
+  if (kind === 'xlsx') await requirePerk(req.ws, 'excelExport'); // CSV is for every plan, Excel for the paid ones
+  markExport(req.ws);
+  const q = req.body?.query && typeof req.body.query === 'object' ? req.body.query : {};
+  const query = Object.fromEntries(Object.entries(q).filter(([, v]) => v != null && typeof v !== 'object').map(([k, v]) => [k, String(v).slice(0, 500)]));
+  return startExportJob({ ws: req.ws, userId: req.user._id, kind, query });
+}));
+r.get('/exports/current', ah(async (req) => ({ export: await currentExport(req.ws) })));
+r.get('/exports/:id', ah(async (req) => {
+  const d = await exportStatus(req.ws, req.params.id);
+  if (!d) throw httpError(404, 'Export not found');
+  return d;
+}));
+r.get('/exports/:id/file', ah(async (req, res) => sendExport(req.ws, req.params.id, res)));
 
 const stamp = () => new Date().toISOString().slice(0, 10);
 
 r.get('/export.xlsx', ah(async (req, res) => {
-  await requirePerk(req.ws, 'excelExport'); // CSV is for every plan, Excel for the paid ones
+  await requirePerk(req.ws, 'excelExport');
   markExport(req.ws);
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', `attachment; filename="fb-leads-${stamp()}.xlsx"`);
-  const wb = new ExcelJS.stream.xlsx.WorkbookWriter({ stream: res, useStyles: true });
-  wb.creator = 'FB Ad Lead Finder';
-  const addSheet = (name, headers, widths) => {
-    const ws = wb.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 1 }] });
-    ws.columns = headers.map((_, i) => ({ width: widths[i] || 16 }));
-    ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: headers.length } };
-    const head = ws.addRow(headers);
-    head.font = { bold: true };
-    head.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8EEF7' } };
-    head.commit();
-    return (row) => {
-      const added = ws.addRow(row);
-      added.eachCell((cell) => {
-        if (typeof cell.value === 'string' && /^https?:\/\//.test(cell.value) && !cell.value.includes(', ')) {
-          cell.value = { text: cell.value, hyperlink: cell.value };
-          cell.font = { color: { argb: 'FF0563C1' }, underline: true };
-        }
-      });
-      added.commit();
-    };
-  };
-  const addLead = addSheet('Leads', LEAD_HEADERS, [18, 28, 36, 22, 22, 18, 30, 30, 30, 30, 40, 50, 18, 10, 30, 30, 16, 40, 11, 11, 10, 20, 40, 50, 40, 14, 30, 12, 17, 14, 10, 18, 18, 16, 16, 40, 30, 16, 14]);
-  const pageIds = [];
-  const pageKeywords = new Map();
-  for await (const l of leadCursor(req.ws, req.query)) {
-    addLead(leadRow(l));
-    pageIds.push(l.pageId);
-    pageKeywords.set(l.pageId, new Set(l.keywords || []));
-  }
-  const addAd = addSheet('Ads', AD_HEADERS, [18, 18, 28, 60, 30, 40, 16, 12, 20, 16, 40, 12, 14, 40, 24, 16]);
-  for (let i = 0; i < pageIds.length; i += 1000) {
-    for await (const a of col('ads').find({ pageId: { $in: pageIds.slice(i, i + 1000) } }).sort({ pageId: 1 })) addAd(adRow(a, pageKeywords.get(a.pageId)));
-  }
-  await wb.commit();
+  await writeLeadsXlsx(res, req.ws, req.query);
 }));
-
-/**
- * CSV cell. Text starting with = + - @ (or tab / CR) is run as a formula by Excel — ad texts and page names
- * come from strangers, so such cells get a leading apostrophe (shown as plain text).
- */
-const csvCell = (v) => {
-  let s = String(v ?? '');
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-  return `"${s.replace(/"/g, '""')}"`;
-};
 
 r.get('/export.csv', ah(async (req, res) => {
   markExport(req.ws);
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="fb-leads-${stamp()}.csv"`);
-  const line = (row) => row.map(csvCell).join(',') + '\r\n';
-  res.write('﻿' + line(LEAD_HEADERS));
-  for await (const l of leadCursor(req.ws, req.query)) {
-    if (!res.write(line(leadRow(l)))) await once(res, 'drain');
-  }
+  await writeLeadsCsv(res, req.ws, req.query);
   res.end();
 }));
 
@@ -1033,5 +1036,7 @@ r.post('/dev/ingest', ah(async (req) => {
   const projectId = await ensureProject(req.ws, keyword, country);
   return ingestAds({ id: 'dev', workspaceId: req.ws, keyword, country, projectId }, ads);
 }));
+
+startExportSweep();
 
 export default r;

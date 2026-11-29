@@ -1,6 +1,6 @@
 // The app: every route, the login check and the error guard. main.jsx starts it in the browser.
 import { Component, StrictMode, Suspense, lazy, useCallback, useEffect, useState } from 'react';
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import Layout from './components/Layout';
 import Auth from './pages/Auth';
@@ -29,7 +29,7 @@ import AdminNotices from './pages/admin/AdminNotices';
 // the 3D map library is big: only admins who open the Market Map download it
 const MarketMap = lazy(() => import('./pages/admin/MarketMap'));
 import AdminMapUsers from './pages/admin/AdminMapUsers';
-import { api } from './lib/api';
+import { AuthError, api } from './lib/api';
 import { AuthCtx } from './lib/auth';
 import { Skeleton } from './components/ui';
 import PricingPage from './marketing/Pricing';
@@ -38,11 +38,31 @@ import { SITE, canonicalOf, pageFor } from './marketing/seo';
 // the spreadsheet editor is heavy — load it only when a sheet is opened
 const SheetView = lazy(() => import('./pages/SheetView'));
 
+// the browser tab's name per app page ("Leads · FB Lead Finder"), so open tabs can be told apart
+const APP_TITLES = [
+  ['/admin/live', 'Live activity · Admin'], ['/admin/map-users', 'Site visitors · Admin'], ['/admin/map', 'Market map · Admin'], ['/admin/accounts', 'Account · Admin'],
+  ['/admin/users', 'Customers · Admin'], ['/admin/orders', 'Orders · Admin'], ['/admin/plans', 'Plans & prices · Admin'], ['/admin/logs', 'Server logs · Admin'],
+  ['/admin/notices', 'Notices · Admin'], ['/admin', 'Overview · Admin'], ['/dashboard', 'Home'], ['/projects', 'Projects'], ['/search', 'Searches'],
+  ['/links', 'Paste links'], ['/comments', 'Post comments'], ['/leads/insights', 'Ad insights'], ['/leads', 'Leads'], ['/settings', 'Settings'],
+  ['/billing', 'Billing'], ['/connect-extension', 'Extension'], ['/ai-connect', 'AI Connect'],
+];
+const appTitle = (path) => `${APP_TITLES.find(([p]) => path === p || path.startsWith(`${p}/`))?.[1] || 'Dashboard'} · FB Lead Finder`;
+
+/** A new page opens at the top (Back / Forward keep where you were). */
+function ScrollToTop() {
+  const { pathname } = useLocation();
+  const nav = useNavigationType();
+  useEffect(() => {
+    if (nav !== 'POP') window.scrollTo(0, 0);
+  }, [pathname, nav]);
+  return null;
+}
+
 function SeoTracker() {
   const { pathname } = useLocation();
   useEffect(() => {
     const pub = pageFor(pathname);
-    document.title = pub ? pub.title : 'FB Lead Finder — Dashboard';
+    document.title = pub ? pub.title : appTitle(pathname);
     const set = (sel, attr, v) => document.querySelector(sel)?.setAttribute(attr, v);
     set('#canonical-link', 'href', pub ? canonicalOf(pathname) : SITE + pathname);
     if (pub) {
@@ -62,22 +82,45 @@ function NeedLogin() {
   return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
 }
 
+// the last logged-in user, remembered in this browser: after a refresh the app is drawn at once from it, and
+// /auth/me checks the login in the background (the server still checks every request — this only draws the page)
+const ME_KEY = 'fblf_me';
+const cachedMe = () => {
+  try {
+    return JSON.parse(localStorage.getItem(ME_KEY) || 'null') || undefined;
+  } catch {
+    return undefined;
+  }
+};
+const rememberMe = (me) => {
+  try {
+    if (me) localStorage.setItem(ME_KEY, JSON.stringify(me));
+    else localStorage.removeItem(ME_KEY);
+  } catch {
+    /* private window: nothing remembered */
+  }
+};
+
 function App() {
-  const [me, setMe] = useState(undefined); // undefined = checking, null = logged out
+  const [me, setMeState] = useState(cachedMe); // undefined = checking, null = logged out
+  const setMe = useCallback((value) => {
+    setMeState(value);
+    rememberMe(value);
+  }, []);
   const { pathname } = useLocation();
 
   useEffect(() => {
-    api('/auth/me').then(setMe, () => setMe(null));
+    api('/auth/me').then(setMe, (e) => (e instanceof AuthError || /log in/i.test(e?.message || '') ? setMe(null) : setMeState((m) => (m === undefined ? null : m))));
     const out = () => setMe(null);
     window.addEventListener('fblf:logout', out);
     return () => window.removeEventListener('fblf:logout', out);
-  }, []);
+  }, [setMe]);
 
   const logout = useCallback(async () => {
     await api('/auth/logout', { method: 'POST' }).catch(() => {});
     setMe(null);
-  }, []);
-  const refreshMe = useCallback(() => api('/auth/me').then(setMe, () => {}), []);
+  }, [setMe]);
+  const refreshMe = useCallback(() => api('/auth/me').then(setMe, () => {}), [setMe]);
 
   // a public page (home, pricing, login …) does not wait for the login check: it was pre-rendered as plain
   // HTML and is shown at once; it only changes a button when the check says the visitor is logged in
@@ -207,6 +250,7 @@ export function Root({ router: Router, routerProps }) {
       <ErrorBoundary>
         <Router {...routerProps}>
           <SeoTracker />
+          <ScrollToTop />
           <App />
           <Toaster position="bottom-right" richColors closeButton />
         </Router>

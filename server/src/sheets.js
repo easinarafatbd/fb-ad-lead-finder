@@ -2,7 +2,7 @@
 import { col, httpError, log } from './db.js';
 import { checkSheetUrl, getWsSettings } from './settings.js';
 import { accountOf } from './billing.js';
-import { AD_HEADERS, LEAD_HEADERS, STATUSES, adRow, leadRow } from './leads.js';
+import { AD_HEADERS, LEAD_HEADERS, STATUSES, SX_STAGE, adRow, leadRow } from './leads.js';
 
 /** Columns the team edits in the Sheet: written for new rows only, never overwritten on existing rows. */
 const TEAM_COLUMNS = ['Status', 'Notes'];
@@ -100,7 +100,7 @@ export async function pullSheet(ws) {
     if ((row.Notes || '') !== (l.notes || '')) set.notes = String(row.Notes || '').slice(0, 5000);
     if (Object.keys(set).length) {
       const now = new Date();
-      await col('leads').updateOne({ _id: l._id }, { $set: { ...set, updatedAt: now, syncedAt: now } });
+      await col('leads').updateOne({ _id: l._id }, [{ $set: { ...set, updatedAt: now, syncedAt: now } }, ...SX_STAGE]);
       changed++;
     }
   }

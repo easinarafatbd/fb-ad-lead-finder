@@ -63,11 +63,25 @@ async function open() {
     db.collection('pages').createIndex({ 'geo.dist': 1, adCount: -1 }), // Market Map: one district's Pages
     db.collection('mapreveals').createIndex({ workspaceId: 1, pageId: 1 }, { unique: true }), // the public map: businesses opened with a credit
     db.collection('mapshares').createIndex({ url: 1 }, { unique: true }), // the public map: a shared post earns credits once
+    // the public map: one Facebook / LinkedIn account earns the connect bonus once, on one of our accounts
+    db.collection('socialLinks').createIndex({ provider: 1, socialId: 1 }, { unique: true }),
+    db.collection('socialLinks').createIndex({ workspaceId: 1 }),
+    db.collection('mapoauth').createIndex({ at: 1 }, { expireAfterSeconds: 15 * 60 }), // a connect in progress: 15 minutes
     // the public map: what each signed-in user did (Admin → Map users), kept 180 days
     db.collection('mapevents').createIndex({ userId: 1, at: -1 }),
     db.collection('mapevents').createIndex({ at: 1 }, { expireAfterSeconds: 180 * 86400 }),
     db.collection('mapevents').createIndex({ type: 1, at: -1 }),
     db.collection('users').createIndex({ mapSeenAt: -1 }, { sparse: true }),
+    db.collection('users').createIndex({ googleId: 1 }, { unique: true, sparse: true }), // Sign in with Google (geo/googleLogin.js)
+    // performance: a project's numbers by status (projectStats.js live fallback, Stop / Continue) and "what changed last"
+    // for a live sheet's fingerprint (projects.js) — both without opening each lead
+    db.collection('leads').createIndex({ workspaceId: 1, projectIds: 1, scrapeStatus: 1 }),
+    db.collection('leads').createIndex({ workspaceId: 1, projectIds: 1, changedAt: -1 }),
+    db.collection('projectstats').createIndex({ workspaceId: 1, at: 1 }), // counted project numbers (projectStats.js)
+    db.collection('linkdrips').createIndex({ state: 1, nextAt: 1 }), // uploaded link files (linkDrip.js)
+    db.collection('linkdrips').createIndex({ workspaceId: 1, createdAt: -1 }),
+    db.collection('linkdripitems').createIndex({ dripId: 1, i: 1 }),
+    db.collection('jobs').createIndex({ dripId: 1, dripBatch: 1 }, { sparse: true }),
     db.collection('leads').createIndex({ ledgered: 1 }, { partialFilterExpression: { ledgered: false } }),
     db.collection('leads').createIndex({ workspaceId: 1, scrapedAt: -1 }),
     db.collection('leads').createIndex({ workspaceId: 1, status: 1 }),

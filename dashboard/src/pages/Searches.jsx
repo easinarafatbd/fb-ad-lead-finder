@@ -6,7 +6,8 @@ import {
   Check, CheckCircle2, CircleStop, Clock, ExternalLink, FileSearch, FolderOpen, Hourglass, Info, Link2, Loader2, Lock, RotateCw, Search, Sparkles, Trash2, X,
 } from 'lucide-react';
 import { api, extensionHere, kickExtension } from '../lib/api';
-import { COUNTRIES, clockTime, cn, formatNumber, timeAgo } from '../lib/utils';
+import CountryPicker from '../components/CountryPicker';
+import { clockTime, cn, formatNumber, timeAgo } from '../lib/utils';
 import { Button, EmptyState, Modal, PageHeader, Progress, ShimmerButton, Skeleton } from '../components/ui';
 import { useStats } from '../components/Layout';
 import { useAuth } from '../lib/auth';
@@ -60,6 +61,7 @@ function StageChip({ stage }) {
 }
 
 // ---------------- keywords as chips ----------------
+const MAX_KEYWORDS = 500; // the server allows the same (routes.js)
 function KeywordInput({ value, onChange, inputRef, invalid, onSubmit }) {
   const [text, setText] = useState('');
   const add = (raw) => {
@@ -74,13 +76,14 @@ function KeywordInput({ value, onChange, inputRef, invalid, onSubmit }) {
       }
     }
     if (dupes) toast.message(`${dupes} keyword${dupes > 1 ? 's were' : ' was'} already in the list`);
-    onChange(next.slice(0, 50));
+    if (next.length > MAX_KEYWORDS) toast.message(`Only the first ${MAX_KEYWORDS} keywords were added — start the rest as a second batch`);
+    onChange(next.slice(0, MAX_KEYWORDS));
   };
   return (
     <div
       onClick={() => inputRef.current?.focus()}
       className={cn(
-        'flex min-h-[132px] w-full cursor-text flex-wrap content-start items-start gap-1.5 rounded-2xl border border-slate-200 bg-slate-50/60 p-3 text-sm transition hover:border-slate-300 focus-within:border-indigo-400 focus-within:bg-white focus-within:ring-4 focus-within:ring-indigo-500/15 dark:border-white/10 dark:bg-white/5',
+        'flex min-h-[132px] max-h-[320px] overflow-y-auto w-full cursor-text flex-wrap content-start items-start gap-1.5 rounded-2xl border border-slate-200 bg-slate-50/60 p-3 text-sm transition hover:border-slate-300 focus-within:border-indigo-400 focus-within:bg-white focus-within:ring-4 focus-within:ring-indigo-500/15 dark:border-white/10 dark:bg-white/5',
         invalid && 'border-rose-400 focus-within:border-rose-500',
       )}
     >
@@ -502,7 +505,22 @@ export default function Searches() {
   const admin = me?.user.role === 'admin'; // computers, versions and engine notes are for the team only
   const [jobs, setJobs] = useState(null);
   const [keywords, setKeywords] = useState([]);
-  const [country, setCountry] = useState('BD');
+  // the last country searched is picked again next time
+  const [country, setCountryRaw] = useState(() => {
+    try {
+      return localStorage.getItem('fblf_search_country') || 'BD';
+    } catch {
+      return 'BD';
+    }
+  });
+  const setCountry = (c) => {
+    setCountryRaw(c);
+    try {
+      localStorage.setItem('fblf_search_country', c);
+    } catch {
+      /* ignore */
+    }
+  };
   const [maxAds, setMaxAds] = useState(200);
   const [minAds, setMinAds] = useState(1);
   const [filters, setFiltersState] = useState(savedFilters);
@@ -553,7 +571,7 @@ export default function Searches() {
   }, [running]);
   useEffect(() => {
     // ?kw=skin care,gym — keywords handed over from a link (the welcome tour's examples)
-    const kw = (params.get('kw') || '').split(',').map((k) => k.trim().slice(0, 200)).filter(Boolean).slice(0, 50);
+    const kw = (params.get('kw') || '').split(',').map((k) => k.trim().slice(0, 200)).filter(Boolean).slice(0, MAX_KEYWORDS);
     if (kw.length) setKeywords((v) => [...new Set([...v, ...kw])]);
     if (params.get('new') || kw.length) {
       inputRef.current?.focus();
@@ -680,7 +698,7 @@ export default function Searches() {
 
   return (
     <div>
-      <PageHeader icon={Search} title="Searches" subtitle="Add keywords — our cloud engine collects ads from the Meta Ad Library and reads every page for contacts automatically in the background" />
+      <PageHeader icon={Search} title="Searches" subtitle="Find businesses that run ads — by keyword" />
 
       {/* ---------- new searches ---------- */}
       <form onSubmit={submit} className="card relative overflow-hidden">
@@ -692,15 +710,15 @@ export default function Searches() {
             </span>
             <div>
               <h2 className="font-display text-base font-bold tracking-tight text-slate-900 dark:text-white">New search</h2>
-              <p className="text-xs text-slate-500">Keywords → ads from the Meta Ad Library → every page read for its contacts</p>
+              <p className="text-xs text-slate-500">One project per keyword</p>
             </div>
           </div>
           <ol className="hidden items-center gap-1.5 text-xs font-semibold text-slate-500 md:flex" aria-label="Steps">
             {['Add keywords', 'Pick a country', 'Start'].map((t, i) => (
               <li key={t} className="flex items-center gap-1.5">
                 {i > 0 && <span className="h-px w-5 bg-slate-200 dark:bg-white/10" aria-hidden="true" />}
-                <span className={cn('flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold', (i === 0 ? keywords.length > 0 : i === 1 ? !!country : false) ? 'bg-emerald-500 text-white' : 'bg-slate-100 text-slate-500 dark:bg-white/10')}>
-                  {(i === 0 ? keywords.length > 0 : i === 1 ? !!country : false) ? <Check className="h-3 w-3" aria-hidden="true" /> : i + 1}
+                <span className={cn('flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold', (i === 0 ? keywords.length > 0 : i === 1 ? keywords.length > 0 && !!country : false) ? 'bg-emerald-500 text-white' : i === 2 && keywords.length > 0 && country ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-500 dark:bg-white/10')}>
+                  {(i === 0 ? keywords.length > 0 : i === 1 ? keywords.length > 0 && !!country : false) ? <Check className="h-3 w-3" aria-hidden="true" /> : i + 1}
                 </span>
                 {t}
               </li>
@@ -733,7 +751,7 @@ export default function Searches() {
                 </button>
               ))}
             </div>
-            <p className="mt-2 text-[11px] text-slate-400">Enter after each keyword · paste a whole list (one per line or comma-separated) · Ctrl+Enter starts · up to 50 at once</p>
+            <p className="mt-2 text-[11px] text-slate-400">Enter after each keyword · paste a whole list (one per line or comma-separated) · Ctrl+Enter starts · up to {MAX_KEYWORDS} at once</p>
             <div className="mt-4">
               <AdFilters value={filters} onChange={setFilters} />
             </div>
@@ -742,9 +760,7 @@ export default function Searches() {
           <div className="space-y-5 rounded-2xl bg-gradient-to-b from-indigo-50/70 to-slate-50/60 p-4 ring-1 ring-inset ring-indigo-100/70 dark:from-white/[0.04] dark:to-white/[0.02] dark:ring-white/10 sm:p-5">
             <div>
               <label htmlFor="country" className="label">Country</label>
-              <select id="country" className="input" value={country} onChange={(e) => setCountry(e.target.value)}>
-                {COUNTRIES.map(([c, n]) => <option key={c} value={c}>{n}</option>)}
-              </select>
+              <CountryPicker id="country" value={country} onChange={setCountry} allOption={['ALL', 'All countries']} />
             </div>
             <div>
               <label htmlFor="max" className="label flex items-center gap-1.5">
@@ -781,7 +797,7 @@ export default function Searches() {
               )}
               {Number(maxAds) > 5000 && !fixedMax && (
                 <p className="mt-1.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
-                  Large searches (5,000+ ads) paginate through the Ad Library in the background using rotating proxies (~6–15 min).
+                  5,000+ ads take about 6–15 minutes.
                 </p>
               )}
             </div>
@@ -821,14 +837,14 @@ export default function Searches() {
           {stats?.serverCollector ? (
             <p className="flex items-center gap-2 text-xs font-medium text-emerald-700 dark:text-emerald-400">
               <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400/60" /><span className="relative h-2 w-2 rounded-full bg-emerald-500" /></span>
-              Cloud Background Engine active — searches &amp; page reading run automatically on the server (no browser tab needed)
+              Runs on the server — no browser needed
             </p>
           ) : stats?.extensionUpdate ? (
             <p className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300">
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
               Your extension (v{stats.extensionUpdate.running}) is too old to run searches — they wait until it is updated to v{stats.extensionUpdate.min} or newer.
-              <Link to="/connect-extension" className="font-bold underline">Download the new version</Link>
-              <span className="font-normal text-rose-600/80">then press Reload in chrome://extensions</span>
+              <span className="font-normal text-rose-600/80">Update it in chrome://extensions (Developer mode → Update), or</span>
+              <Link to="/connect-extension" className="font-bold underline">add it from the Chrome Web Store</Link>
             </p>
           ) : stats?.queueWait ? (
             // the computer is taking a planned break (server: worker.js) — say why and until when

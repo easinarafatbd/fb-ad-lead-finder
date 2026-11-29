@@ -3,10 +3,13 @@
 //
 //   GET  /api/map/teaser          anyone      counts, districts, categories, a coarse heat grid, a feed without names
 //   GET  /api/map/data            signed in   every placed business: name, category, place, ads — no contacts
-//   GET  /api/map/business/:i     signed in   one business; its phone / email only MASKED (the real ones never leave)
+//   GET  /api/map/business/:i     signed in   one business; phone / email MASKED until it is opened with a credit
+//                                             (or on a plan with names) — then all of it, real contacts included
 //   POST /api/map/remove          anyone      "remove my business from the map" request
 //
 // Masking happens here, on the server: the page can't "un-blur" what it never received.
+// Free credits (100 in all): 20 on the first visit, +10 connect Facebook, +10 connect LinkedIn (mapConnect.js),
+// +60 for one post about the map on social media.
 import express from 'express';
 import { col, httpError, log } from '../db.js';
 import { AREAS, DISTRICTS, DIVISIONS, accuracyOf, spreadOf } from './locate.js';
@@ -15,6 +18,7 @@ import { searchPlaces } from './placeSearch.js';
 import { fillGeo } from './marketMap.js';
 import { SIZES, cardPng, distSlug, posterPng } from './card.js';
 import { accountOf } from '../billing.js';
+import { CONNECT_BONUS, connectReady } from './mapConnect.js';
 
 const DAY = 86400e3;
 const EPOCH = Date.UTC(2025, 0, 1);
@@ -99,7 +103,7 @@ async function build() {
   const pages = await col('pages')
     .find(
       { 'geo.dist': { $exists: true }, mapHidden: { $ne: true }, pageName: { $nin: [null, ''] } },
-      { projection: { pageId: 1, pageName: 1, geo: 1, category: 1, adCategory: 1, adCount: 1, createdAt: 1, lastSeenAt: 1, firstAdDate: 1, phones: 1, whatsapp: 1, emails: 1, website: 1, siteType: 1, sitePlatform: 1, orderVia: 1, adFormats: 1, 'ins.offers': 1 } },
+      { projection: { pageId: 1, pageName: 1, geo: 1, category: 1, adCategory: 1, adCount: 1, createdAt: 1, lastSeenAt: 1, firstAdDate: 1, phones: 1, whatsapp: 1, emails: 1, website: 1, siteType: 1, sitePlatform: 1, orderVia: 1, adFormats: 1, 'ins.offers': 1, adStatus: 1, adCheckedAt: 1 } },
     )
     .toArray();
   const now = Date.now();
@@ -143,7 +147,8 @@ async function build() {
     const lng = Math.round(plng * 1e4) / 1e4;
     const lat = Math.round(plat * 1e4) / 1e4;
     const c = catIdx.get(catOf(p)) ?? categories.length - 1;
-    const isActive = p.lastSeenAt && now - new Date(p.lastSeenAt).getTime() < 14 * DAY;
+    // running ads now: what the last ad check said (adCheck.js); a page never checked: ads collected in the last 14 days
+    const isActive = p.adCheckedAt ? p.adStatus === 'live' : p.lastSeenAt && now - new Date(p.lastSeenAt).getTime() < 14 * DAY;
     const first = /^\d{4}-\d{2}-\d{2}/.test(p.firstAdDate || '') ? Date.parse(p.firstAdDate) : NaN;
     ids.push(p.pageId);
     cols.name.push(short(p.pageName, 70));
@@ -316,6 +321,7 @@ export async function profileBySlug(slug) {
     ads: p.ads[i],
     since: p.since[i] >= 0 ? new Date(EPOCH + p.since[i] * DAY).toISOString().slice(0, 7) : '',
     active: !!(p.flags[i] & 16),
+    history: ((await col('pages').findOne({ pageId: s.ids[i] }, { projection: { adHistory: 1 } }))?.adHistory || []).slice(-12), // ads per month (adCheck.js)
     rankDistrict: s.biz.rd[i],
     districtTotal: s.biz.distTotal[dist],
     rankCategoryDistrict: s.biz.rcd[i],
@@ -459,7 +465,7 @@ export async function mapEvent(req, type, data = {}) {
   }
 }
 // events the page itself reports (what the server can't see: downloads, searches, filters)
-const CLIENT_EVENTS = new Set(['poster-download', 'card-download', 'search', 'filter', 'near-me', 'view-business', 'earn-open', 'district']);
+const CLIENT_EVENTS = new Set(['poster-download', 'card-download', 'search', 'filter', 'near-me', 'view-business', 'earn-open', 'district', 'contact']);
 userMapRoutes.post('/map/event', ah(async (req) => {
   limit(`event:${req.user._id}`, 300, 60 * 60e3);
   const type = String(req.body?.type || '');
@@ -478,8 +484,10 @@ userMapRoutes.get('/map/data', ah(async (req, res) => {
   sendJson(res, (await canSeeNames(req)) ? s.data : s.dataLocked, 'private, no-store');
 }));
 // ---------- one business's card, and map credits ("View details" = 1 credit on plans without names)
-export const SHARE_CREDITS = 10;
-const BIZ_FIELDS = { pageName: 1, category: 1, adCount: 1, firstAdDate: 1, lastSeenAt: 1, followers: 1, geo: 1, ins: 1, phones: 1, whatsapp: 1, emails: 1, website: 1, orderVia: 1, adFormats: 1, siteType: 1, sitePlatform: 1 };
+/** The free credits: 20 + 10 + 10 + 60 = 100. Each one is given once per account. */
+export const MAP_BONUS = { welcome: 20, ...CONNECT_BONUS, post: 60 };
+export const SHARE_CREDITS = MAP_BONUS.post;
+const BIZ_FIELDS = { pageName: 1, category: 1, adCount: 1, firstAdDate: 1, lastSeenAt: 1, adStatus: 1, adsNow: 1, adCheckedAt: 1, adHistory: 1, lastAdAt: 1, followers: 1, geo: 1, ins: 1, phones: 1, whatsapp: 1, emails: 1, website: 1, orderVia: 1, adFormats: 1, siteType: 1, sitePlatform: 1 };
 
 async function pageAt(i) {
   const s = await snapshot();
@@ -489,7 +497,11 @@ async function pageAt(i) {
   if (!p) throw httpError(404, 'Not found');
   return { s, pageId, p };
 }
-/** The card; `open` = name, ad text and links included (paid plan, or revealed with a credit). Contacts: always masked. */
+const clean = (list, n) => [...new Set((list || []).map((x) => String(x || '').trim()).filter(Boolean))].slice(0, n);
+const siteUrl = (u) => (!u ? '' : /^https?:\/\//i.test(u) ? u : `https://${u}`);
+
+/** The card; `open` = everything (paid plan, or opened with a credit): name, ad text, links and the real contacts.
+ *  Closed: the contacts are masked here, on the server, and the name and links are left out. */
 function cardOf({ s, pageId, p }, i, open) {
   const out = {
     locked: !open,
@@ -499,7 +511,9 @@ function cardOf({ s, pageId, p }, i, open) {
     division: p.geo?.div != null ? DIVISIONS[p.geo.div].en : '',
     ads: p.adCount || 0,
     since: p.firstAdDate || '',
-    active: !!p.lastSeenAt && Date.now() - new Date(p.lastSeenAt).getTime() < 14 * DAY,
+    active: p.adCheckedAt ? p.adStatus === 'live' : !!p.lastSeenAt && Date.now() - new Date(p.lastSeenAt).getTime() < 14 * DAY,
+    adsNow: p.adStatus === 'live' ? p.adsNow || 0 : 0,
+    history: (p.adHistory || []).slice(-12), // ads running per month (adCheck.js)
     followers: p.followers || '',
     hook: short(p.ins?.bestHook, 110),
     offers: (p.ins?.offers || []).slice(0, 5),
@@ -518,12 +532,37 @@ function cardOf({ s, pageId, p }, i, open) {
     email: maskEmail((p.emails || [])[0]),
     website: maskSite(p.website),
   };
+  if (open) {
+    // opened: the real contacts (every number and address the Page publishes, a few of each)
+    const phones = clean(p.phones, 3);
+    const whatsapp = clean(p.whatsapp, 2);
+    const emails = clean(p.emails, 3);
+    Object.assign(out, { phone: phones[0] || '', phones, whatsapp: whatsapp[0] || '', whatsapps: whatsapp, email: emails[0] || '', emails, website: siteUrl(p.website) });
+  }
   // closed: nothing that leads to the Page — no name, no ad text (it often says the brand), no links
-  if (!open) Object.assign(out, { name: maskName(p.pageName), hook: '', slug: '', adLibrary: '', website: '' });
+  else Object.assign(out, { name: maskName(p.pageName), hook: '', slug: '', adLibrary: '', website: '' });
   return out;
 }
 const revealed = (req, pageId) => col('mapreveals').findOne({ workspaceId: req.user.workspaceId, pageId }, { projection: { _id: 1 } });
-const creditsOf = async (req) => (await col('workspaces').findOne({ _id: req.user.workspaceId }, { projection: { mapCredits: 1, mapShare: 1 } })) || {};
+const creditsOf = async (req) => (await col('workspaces').findOne({ _id: req.user.workspaceId }, { projection: { mapCredits: 1, mapShare: 1, mapBonus: 1 } })) || {};
+
+/** The welcome credits on the first visit (the email is already confirmed: requireVerified runs first), and the
+ *  top-up for posts shared when a post gave only 10. Each update runs once: it only matches while not done yet. */
+async function giveWelcome(req) {
+  const ws = req.user.workspaceId;
+  const w = await col('workspaces').findOneAndUpdate(
+    { _id: ws, 'mapBonus.welcome': { $exists: false } },
+    { $set: { 'mapBonus.welcome': new Date() }, $inc: { mapCredits: MAP_BONUS.welcome } },
+    { projection: { _id: 1 } },
+  );
+  if (w) await mapEvent(req, 'bonus', { kind: 'welcome', credits: MAP_BONUS.welcome });
+  const old = await col('workspaces').findOneAndUpdate(
+    { _id: ws, mapShare: { $exists: true }, 'mapShare.credits': { $exists: false } },
+    { $set: { 'mapShare.credits': SHARE_CREDITS }, $inc: { mapCredits: SHARE_CREDITS - 10 } },
+    { projection: { _id: 1 } },
+  );
+  if (old) await mapEvent(req, 'bonus', { kind: 'post-topup', credits: SHARE_CREDITS - 10 });
+}
 
 userMapRoutes.get('/map/business/:i', ah(async (req) => {
   limit(`biz:${req.user._id}`, 400, 60 * 60e3);
@@ -534,8 +573,11 @@ userMapRoutes.get('/map/business/:i', ah(async (req) => {
 
 /** What this account has on the map: names (paid), credits, whether the share bonus was taken, and what it revealed. */
 userMapRoutes.get('/map/me', ah(async (req) => {
+  await giveWelcome(req);
   const names = await canSeeNames(req);
   const w = await creditsOf(req);
+  const links = await col('socialLinks').find({ workspaceId: req.user.workspaceId }, { projection: { provider: 1, name: 1 } }).toArray();
+  const linked = (p) => links.find((l) => l.provider === p);
   const s = await snapshot();
   const list = names ? [] : await col('mapreveals').find({ workspaceId: req.user.workspaceId }, { projection: { pageId: 1 } }).limit(5000).toArray();
   const at = new Map(s.ids.map((id, i) => [id, i]));
@@ -544,6 +586,14 @@ userMapRoutes.get('/map/me', ah(async (req) => {
     credits: w.mapCredits || 0,
     shareClaimed: !!w.mapShare,
     shareCredits: SHARE_CREDITS,
+    // the 4 ways to free credits, for the "Get free credits" list: done or not, and how many each gives
+    bonus: {
+      total: Object.values(MAP_BONUS).reduce((a, b) => a + b, 0),
+      welcome: { credits: MAP_BONUS.welcome, done: !!w.mapBonus?.welcome },
+      facebook: { credits: MAP_BONUS.facebook, done: !!w.mapBonus?.facebook, ready: connectReady('facebook'), name: linked('facebook')?.name || '' },
+      linkedin: { credits: MAP_BONUS.linkedin, done: !!w.mapBonus?.linkedin, ready: connectReady('linkedin'), name: linked('linkedin')?.name || '' },
+      post: { credits: SHARE_CREDITS, done: !!w.mapShare },
+    },
     // the businesses this account already opened, with their real names (shown in the list and on the map)
     revealed: list.map((r) => at.get(r.pageId)).filter((i) => i != null).map((i) => ({ i, name: s.points.name[i] })),
   };
@@ -567,16 +617,19 @@ userMapRoutes.post('/map/reveal/:i', ah(async (req, res) => {
   return { card: cardOf(b, req.params.i, true), credits: w.mapCredits };
 }));
 
-/** Share our poster on Facebook, paste the post's link → 10 credits, once per account. The link is kept for review. */
-const FB_POST = /^https?:\/\/(www\.|m\.|web\.|mbasic\.)?(facebook\.com|fb\.com|fb\.watch)\/[^\s]{6,}$/i;
+/** Post about the map on social media, paste the post's link → 60 credits, once per account. The link is kept for
+ *  review (Admin → Map users → take back a fake one). */
+const SOCIAL_POST = /^https?:\/\/([a-z0-9-]+\.)*(facebook\.com|fb\.com|fb\.watch|linkedin\.com|lnkd\.in|instagram\.com|x\.com|twitter\.com|threads\.net|threads\.com|tiktok\.com|youtube\.com|youtu\.be)\/[^\s]{6,}$/i;
 userMapRoutes.post('/map/share-claim', ah(async (req) => {
   limit(`share:${req.user._id}`, 10, 60 * 60e3);
   const url = String(req.body?.url || '').trim().slice(0, 500);
-  if (!FB_POST.test(url) || /\/(login|ads\/library|sharer)/i.test(url)) throw httpError(400, 'Paste the link of your Facebook post (open your post → Share → Copy link).');
+  if (!SOCIAL_POST.test(url) || /\/(login|ads\/library|sharer|share\?|signup|accounts\/)/i.test(url)) {
+    throw httpError(400, 'Paste the link of your post (Facebook, LinkedIn, Instagram, X, TikTok…): open your post → Share → Copy link.');
+  }
   if (await col('mapshares').findOne({ url })) throw httpError(409, 'This post link was already used.');
   const w = await col('workspaces').findOneAndUpdate(
     { _id: req.user.workspaceId, mapShare: { $exists: false } },
-    { $set: { mapShare: { url, at: new Date(), userId: req.user._id } }, $inc: { mapCredits: SHARE_CREDITS } },
+    { $set: { mapShare: { url, at: new Date(), userId: req.user._id, credits: SHARE_CREDITS } }, $inc: { mapCredits: SHARE_CREDITS } },
     { returnDocument: 'after', projection: { mapCredits: 1 } },
   );
   if (!w) throw httpError(409, 'You already got your free credits for sharing.');

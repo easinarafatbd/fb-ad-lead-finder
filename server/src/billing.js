@@ -333,12 +333,17 @@ export async function createOrder({ workspaceId, userId, kind, id }) {
 
 /** A paid order: the plan starts (or is renewed for another period) and its credits arrive. Idempotent. */
 export async function markOrderPaid(orderId, { by = null, providerRef = null } = {}) {
-  const o = await col('orders').findOneAndUpdate(
+  // the order turns paid first; only then it takes the next invoice number (an order that was already paid, or a
+  // second webhook for it, no longer uses up a number — the numbers stay without gaps)
+  const paid = await col('orders').findOneAndUpdate(
     { _id: orderId, status: 'pending' },
-    { $set: { status: 'paid', paidAt: new Date(), paidBy: by, providerRef, invoiceNo: await nextInvoiceNo() } },
+    { $set: { status: 'paid', paidAt: new Date(), paidBy: by, providerRef } },
     { returnDocument: 'after' },
   );
-  if (!o) return null;
+  if (!paid) return null;
+  const invoiceNo = await nextInvoiceNo();
+  await col('orders').updateOne({ _id: paid._id }, { $set: { invoiceNo } });
+  const o = { ...paid, invoiceNo };
   if (o.kind === 'plan') {
     const ws = await wsOf(o.workspaceId);
     const from = ws?.plan === o.planId && ws?.periodEnd && new Date(ws.periodEnd) > new Date() ? new Date(ws.periodEnd) : new Date();

@@ -1495,6 +1495,7 @@ test('Paste links: Pages from links get their own project (source links), known 
     { pageId: '777000111', pageName: 'Known Shop', pageUrl: 'https://www.facebook.com/KnownShop/', scrapeStatus: 'done', scrapedAt: now, phones: ['+8801711000000'], emails: [], retries: 0, createdAt: now },
     { pageId: '777000222', pageName: 'Old Shop', pageUrl: 'https://www.facebook.com/OldShop/', scrapeStatus: 'done', scrapedAt: new Date(Date.now() - 60 * 864e5), phones: [], emails: [], retries: 0, createdAt: now },
   ]);
+  await LI.fillUrlKeys(); // the engine gives every page its link key (index.js) — pasted links find pages by it
   // the customer found Known Shop with a search before (an old lead: no "sources" yet)
   await col('leads').insertOne({ workspaceId: c.ws, pageId: '777000111', keywords: ['shoes'], status: 'Contacted', overrides: [], scrapeStatus: 'done', charged: true, createdAt: now, updatedAt: now });
   const text = [
@@ -1557,6 +1558,7 @@ test("Paste links: a Page's profile number (in its link, not its Ad Library id) 
   const c = await customer(20, { plan: 'starter' });
   const now = new Date();
   await col('pages').insertOne({ pageId: '777000333', pageName: 'Number Shop', pageUrl: 'https://www.facebook.com/100095000000333/', scrapeStatus: 'done', scrapedAt: now, phones: ['+8801811000000'], emails: [], retries: 0, createdAt: now });
+  await LI.fillUrlKeys(); // the engine gives every page its link key (index.js)
   const text = ['https://www.facebook.com/profile.php?id=100095000000333', 'https://www.facebook.com/p/Number-Shop-100095000000333/'].join('\n');
   const pv = await LI.previewLinks(c.ws, text);
   assert.equal(pv.valid, 1, 'both links are the same Page');
@@ -1671,4 +1673,210 @@ test('Admin Live: every active account with its collecting search (ads, computer
     member.close();
     await col('pcs').deleteMany({});
   }
+});
+// ---------------- Paste links → Upload file: the list goes into the page queue a batch at a time (linkDrip.js) ----------------
+test('Uploaded links: CSV takes only the Facebook links; TXT reads like a paste; the pacing is cleaned', async () => {
+  const D = await import('../src/linkDrip.js');
+  const csv = D.parseLinkFile('name,link,city\nShop A,https://www.facebook.com/dripa,Dhaka\nDhaka Shop,01711000000,Dhaka\nShop A again,facebook.com/dripa/,x\n', 'csv');
+  assert.deepEqual(csv.pages.map((p) => p.pageId), ['@dripa'], 'the header and a row without a link are not taken as usernames');
+  assert.equal(csv.noLink, 2);
+  assert.equal(csv.duplicates, 1);
+  const txt = D.parseLinkFile('https://www.facebook.com/dripb\ndripc\nfacebook.com/groups/1\n', 'txt');
+  assert.deepEqual(txt.pages.map((p) => p.pageId), ['@dripb', '@dripc']);
+  assert.equal(txt.invalid.length, 1);
+  assert.deepEqual(D.cleanPacing({ batchSize: '0', gapSec: -5, bigEvery: 3, bigGapSec: 'x' }), { batchSize: 1, gapSec: 0, bigEvery: 3, bigGapSec: 300 });
+  assert.equal(D.cleanPacing({ batchSize: 1000, bigEvery: 500 }).bigEvery, 1000, 'a long break at most once per batch');
+  const d = { gapSec: 30, bigEvery: 10000, bigGapSec: 300 };
+  assert.deepEqual(D.waitAfter(d, 0, 1000), { sec: 30, longBreak: false });
+  assert.deepEqual(D.waitAfter(d, 9000, 10000), { sec: 300, longBreak: true }, 'after 10,000: the long break');
+  assert.deepEqual(D.waitAfter(d, 10000, 11000), { sec: 30, longBreak: false });
+});
+
+test('Uploaded links: a batch at a time — the wait after each batch, the long break, pause / resume, done; a batch is never added twice; cancel stops the rest', async () => {
+  await B.ensurePlans();
+  const D = await import('../src/linkDrip.js');
+  const c = await customer(0, { plan: 'internal' });
+  const links = Array.from({ length: 5 }, (_, i) => `https://www.facebook.com/dripshop${i}`).join('\n');
+  const due = (id) => col('linkdrips').updateOne({ _id: id }, { $set: { nextAt: new Date(Date.now() - 1000) } });
+  const drip = (id) => col('linkdrips').findOne({ _id: id });
+  const batchJobs = (id) => col('jobs').countDocuments({ dripId: id });
+
+  const r = await D.createDrip({ ws: c.ws, userId: c.user._id, text: links, kind: 'txt', name: 'Bought links', pacing: { batchSize: 2, gapSec: 60, bigEvery: 4, bigGapSec: 600 } });
+  const id = new ObjectId(r.id);
+  assert.equal(r.total, 5);
+  assert.equal(await col('linkdripitems').countDocuments({ dripId: id }), 5, 'the whole list is saved');
+  assert.equal(await col('pages').countDocuments({ pageId: /^@dripshop/ }), 0, 'nothing in the queue before the engine adds it');
+
+  await D.tickLinkDrips();
+  let d = await drip(id);
+  assert.equal(d.sent, 2, 'first batch: 2 links');
+  assert.equal(await col('pages').countDocuments({ pageId: /^@dripshop/, scrapeStatus: 'pending' }), 2, 'in the normal page queue — read with the usual proxy rules');
+  assert.equal(await col('leads').countDocuments({ workspaceId: c.ws, projectIds: d.projectId }), 2, 'into the one project of the file');
+  const wait1 = (new Date(d.nextAt).getTime() - Date.now()) / 1000;
+  assert.ok(wait1 > 50 && wait1 <= 60, `waits 60 s (${wait1})`);
+  await D.tickLinkDrips();
+  assert.equal((await drip(id)).sent, 2, 'nothing more while it waits');
+
+  await due(id);
+  await D.tickLinkDrips();
+  d = await drip(id);
+  assert.equal(d.sent, 4);
+  assert.equal(d.longBreak, true, '4 links added → the long break');
+  const wait2 = (new Date(d.nextAt).getTime() - Date.now()) / 1000;
+  assert.ok(wait2 > 590 && wait2 <= 600, `long break of 600 s (${wait2})`);
+
+  await D.controlDrip(c.ws, id, 'pause');
+  await due(id);
+  await col('linkdrips').updateOne({ _id: id }, { $set: { state: 'paused' } });
+  await D.tickLinkDrips();
+  assert.equal((await drip(id)).sent, 4, 'paused: nothing is added');
+  await D.controlDrip(c.ws, id, 'resume');
+  await D.tickLinkDrips();
+  d = await drip(id);
+  assert.equal(d.sent, 5);
+  assert.equal(d.state, 'done');
+  assert.equal(await batchJobs(id), 3, '3 batches');
+  assert.equal(await col('linkdripitems').countDocuments({ dripId: id }), 0, 'the saved list is cleared when all is added');
+  const [row] = await D.listDrips(c.ws);
+  assert.equal(row.total, 5);
+  assert.equal(row.totalBatches, 3);
+  assert.equal(row.added, 5);
+
+  // the engine stopped after adding a batch but before noting it → on restart the batch is not added twice
+  const r2 = await D.createDrip({ ws: c.ws, userId: c.user._id, text: 'https://www.facebook.com/dripagain1\nhttps://www.facebook.com/dripagain2\nhttps://www.facebook.com/dripagain3', kind: 'txt', pacing: { batchSize: 2, gapSec: 0, bigEvery: 0 } });
+  const id2 = new ObjectId(r2.id);
+  await D.tickLinkDrips(); // gap 0 → both batches go in on this tick
+  assert.equal((await drip(id2)).state, 'done');
+  await col('linkdrips').updateOne({ _id: id2 }, { $set: { state: 'running', sent: 0, batches: 0, nextAt: new Date(0) } });
+  await D.tickLinkDrips();
+  assert.equal(await col('jobs').countDocuments({ dripId: id2, dripBatch: 1 }), 1, 'batch 1 only once');
+
+  // cancel: what was added stays, the rest is never added
+  const r3 = await D.createDrip({ ws: c.ws, userId: c.user._id, text: 'https://www.facebook.com/dripcan1\nhttps://www.facebook.com/dripcan2\nhttps://www.facebook.com/dripcan3', kind: 'txt', pacing: { batchSize: 1, gapSec: 60 } });
+  const id3 = new ObjectId(r3.id);
+  await D.tickLinkDrips();
+  await D.controlDrip(c.ws, id3, 'cancel');
+  await due(id3);
+  await D.tickLinkDrips();
+  assert.equal((await drip(id3)).state, 'cancelled');
+  assert.equal(await col('pages').countDocuments({ pageId: /^@dripcan/ }), 1, 'only the first one was added');
+  await assert.rejects(D.controlDrip(c.ws, id3, 'resume'), /finished/);
+  await assert.rejects(D.controlDrip(new ObjectId(), id, 'pause'), /not found/, "another account's upload can't be touched");
+});
+
+// ---------------- performance: project numbers counted ahead (projectStats.js), sheets merged only on change ----------------
+test('Project numbers: counted ahead in one go — the same as counting live; a change is seen after "changed"; one count at a time; a new project is counted live', async () => {
+  const PS = await import('../src/projectStats.js');
+  const P = await import('../src/projects.js');
+  const ws = new ObjectId();
+  const now = new Date();
+  const p1 = await P.ensureProject(ws, 'stats shoes', 'BD');
+  const p2 = await P.ensureProject(ws, 'stats bags', 'BD');
+  const lead = (pageId, projectIds, x = {}) => ({ workspaceId: ws, pageId, projectIds, status: 'New', overrides: [], scrapeStatus: 'done', phones: [], emails: [], whatsapp: [], createdAt: now, updatedAt: now, ...x });
+  await col('leads').insertMany([
+    lead('s1', [p1], { phones: ['+8801711000001'] }),
+    lead('s2', [p1], { emails: ['a@b.com'] }),
+    lead('s3', [p1, p2]),
+    lead('s4', [p1], { scrapeStatus: 'pending' }),
+    lead('s5', [p2], { scrapeStatus: 'stopped' }),
+    lead('s6', [p2], { scrapeStatus: 'failed', whatsapp: ['+8801711000002'] }),
+  ]);
+  await col('ads').insertMany([{ adId: 'stat-ad1', pageId: 's1', projectIds: [p1] }, { adId: 'stat-ad2', pageId: 's1', projectIds: [p1, p2] }]);
+  const projects = await col('projects').find({ workspaceId: ws }).sort({ createdAt: 1 }).toArray();
+
+  const counted = await PS.statsForProjects(ws, projects);
+  for (const [i, p] of projects.entries()) {
+    const live = await PS.projectStatsLive(p);
+    for (const k of ['leads', 'withContact', 'withEmail', 'noContact', 'pending', 'stopped', 'failed', 'done', 'ads']) assert.equal(counted[i][k], live[k], `${p.name}: ${k}`);
+  }
+  assert.deepEqual([counted[0].leads, counted[0].withContact, counted[0].pending, counted[0].noContact], [4, 2, 1, 1]);
+  assert.deepEqual([counted[1].leads, counted[1].stopped, counted[1].failed, counted[1].withContact], [3, 1, 1, 1]);
+  assert.equal(counted[0].phase, 'scraping', 'a Page still waiting');
+  assert.equal(counted[1].phase, 'stopped');
+  assert.equal(await col('projectstats').countDocuments({ workspaceId: ws }), 2, 'one stored row per project');
+
+  // a lead changes: the stored row stays until the account is marked changed (or the interval passes)
+  await col('leads').updateOne({ workspaceId: ws, pageId: 's4' }, { $set: { scrapeStatus: 'done', emails: ['x@y.com'] } });
+  assert.equal((await PS.statsForProjects(ws, [projects[0]]))[0].pending, 1, 'still the stored number');
+  await PS.statsChanged(ws);
+  await PS.statsForProjects(ws, [projects[0]]); // shows the stored row and counts again in the background
+  for (let i = 0; i < 40 && (await col('projectstats').findOne({ _id: p1 })).pending !== 0; i++) await sleep(50);
+  const after = (await PS.statsForProjects(ws, [projects[0]]))[0];
+  assert.equal(after.pending, 0);
+  assert.equal(after.withEmail, 2);
+  assert.equal(after.phase, 'done');
+
+  // a search waiting: its phase is seen at once (asked live), not after the next count
+  await col('jobs').insertOne({ workspaceId: ws, projectId: p2, keyword: 'stats bags', phase: 'queued', createdAt: new Date() });
+  assert.equal((await PS.statsForProjects(ws, [projects[1]]))[0].phase, 'queued');
+
+  // one count at a time per account
+  await col('statsmeta').updateOne({ _id: ws }, { $set: { lockUntil: new Date(Date.now() + 60e3) } });
+  assert.equal(await PS.refreshAccount(ws), false, 'another count is running');
+  await col('statsmeta').updateOne({ _id: ws }, { $set: { lockUntil: null } });
+  assert.equal(await PS.refreshAccount(ws), true);
+
+  // a project made after the last count: counted live, and the account is counted again
+  const p3 = await P.ensureProject(ws, 'stats hats', 'BD');
+  await col('leads').insertOne(lead('s7', [p3], { emails: ['h@h.com'] }));
+  const p3doc = await col('projects').findOne({ _id: p3 });
+  const fresh = (await PS.statsForProjects(ws, [p3doc]))[0];
+  assert.equal(fresh.leads, 1);
+  assert.equal(fresh.withEmail, 1);
+  assert.ok((await col('statsmeta').findOne({ _id: ws })).dirtyAt, 'marked for a new count');
+
+  // the interval follows the count's own time: 10x it, between 15 s and 2 min
+  assert.equal(PS.ttlOf({ took: 100 }), PS.MIN_TTL);
+  assert.equal(PS.ttlOf({ took: 5000 }), 50e3);
+  assert.equal(PS.ttlOf({ took: 60e3 }), PS.MAX_TTL);
+
+  // deleting leads marks the account changed
+  await col('statsmeta').updateOne({ _id: ws }, { $unset: { dirtyAt: '' } });
+  await P.deleteLeads(ws, ['s7']);
+  await sleep(50);
+  assert.ok((await col('statsmeta').findOne({ _id: ws })).dirtyAt, 'delete: counted again on the next view');
+});
+
+test('Live sheets: opened again with nothing changed → no merge (the stored sheet is sent); a changed lead or a new one → merged again', async () => {
+  const P = await import('../src/projects.js');
+  const { syncLeads } = await import('../src/leads.js');
+  const ws = new ObjectId();
+  const now = new Date();
+  const pid = await P.ensureProject(ws, 'sheet fp', 'BD');
+  const item = await col('items').findOne({ projectId: pid, kind: 'leads', filter: 'all' });
+  await col('pages').insertMany([
+    { pageId: 'fp1', pageName: 'FP One', scrapeStatus: 'done', phones: [], emails: [], createdAt: now },
+    { pageId: 'fp2', pageName: 'FP Two', scrapeStatus: 'done', phones: [], emails: [], createdAt: now },
+  ]);
+  const lead = (pageId) => ({ workspaceId: ws, pageId, projectIds: [pid], status: 'New', overrides: [], charged: true, scrapeStatus: 'done', phones: [], emails: [], createdAt: now, updatedAt: now });
+  await col('leads').insertMany([lead('fp1')]);
+  await syncLeads(['fp1']);
+
+  const first = await P.loadSheet(item);
+  const s1 = await col('sheets').findOne({ _id: item._id }, { projection: { fp: 1, mergedAt: 1, version: 1 } });
+  assert.ok(s1.fp && s1.mergedAt, 'the fingerprint is stored');
+  const again = await P.loadSheet(item);
+  const s2 = await col('sheets').findOne({ _id: item._id }, { projection: { fp: 1, mergedAt: 1, version: 1 } });
+  assert.equal(String(s2.mergedAt), String(s1.mergedAt), 'nothing changed: not merged again');
+  assert.equal(again.version, first.version);
+
+  // the page gets a phone: the lead changes (changedAt), merged again, and the phone is in the sheet
+  await col('pages').updateOne({ pageId: 'fp1' }, { $set: { phones: ['+8801711999999'] } });
+  await sleep(5);
+  await syncLeads(['fp1']);
+  const third = await P.loadSheet(item);
+  const s3 = await col('sheets').findOne({ _id: item._id }, { projection: { fp: 1, mergedAt: 1 } });
+  assert.notEqual(s3.fp, s2.fp, 'the fingerprint moved');
+  assert.ok(JSON.stringify(third.sheets).includes('8801711999999'), 'the new phone is in the sheet');
+
+  // a new lead in the project: merged again, a new row
+  await col('leads').insertOne(lead('fp2'));
+  await syncLeads(['fp2']);
+  const fourth = await P.loadSheet(item);
+  assert.ok(JSON.stringify(fourth.sheets).includes('FP Two'), 'the new lead is in the sheet');
+
+  // the 10-minute full merge still runs even when the fingerprint did not move
+  await col('sheets').updateOne({ _id: item._id }, { $set: { mergedAt: new Date(Date.now() - 11 * 60e3) } });
+  await P.loadSheet(item);
+  assert.ok(Date.now() - new Date((await col('sheets').findOne({ _id: item._id })).mergedAt).getTime() < 60e3, 'merged again after 10 minutes');
 });

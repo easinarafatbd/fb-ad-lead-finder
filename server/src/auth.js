@@ -134,7 +134,7 @@ function readCookie(req, name) {
 export const clientIp = (req) => req.get('cf-connecting-ip') || req.ip || '';
 const cookieOptions = (req) => ({ httpOnly: true, sameSite: 'lax', secure: req.secure, path: '/' });
 
-async function startSession(req, res, user) {
+export async function startSession(req, res, user) {
   const token = crypto.randomBytes(32).toString('base64url');
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 864e5);
   await col('sessions').insertOne({
@@ -240,7 +240,7 @@ const clearFails = (key) => col('authfails').deleteOne({ _id: key });
 const r = express.Router();
 const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).then((out) => out !== undefined && !res.headersSent && res.json(out)).catch(next);
 // sign-up: open unless an admin closed it (Admin → Settings) — or forced open with ALLOW_SIGNUP=true
-const signupOpen = async () => process.env.ALLOW_SIGNUP === 'true' || (await billingSettings()).signupOpen;
+export const signupOpen = async () => process.env.ALLOW_SIGNUP === 'true' || (await billingSettings()).signupOpen;
 
 async function meDTO(user) {
   const ws = await col('workspaces').findOne({ _id: user.workspaceId }, { projection: { name: 1, limits: 1 } });

@@ -6,6 +6,7 @@ import Animated, { FadeInDown } from 'react-native-reanimated';
 import { LogIn } from 'lucide-react-native';
 import { Text, TextInput } from '../components/T';
 import { Btn, H1, P, PasswordInput, Sky, StepHeader } from '../components/ui';
+import GoogleButton from '../components/GoogleButton';
 import { useAuth } from '../lib/auth';
 import { C, F, R, shadow } from '../lib/theme';
 
@@ -38,7 +39,13 @@ export default function Login() {
           <Animated.View entering={FadeInDown.springify()}>
             <Text style={{ fontSize: 44, textAlign: 'center' }}>👋</Text>
             <H1 style={{ textAlign: 'center', marginTop: 8 }}>Welcome back</H1>
-            <P style={{ textAlign: 'center', marginTop: 6, marginBottom: 26 }}>Log in with your BD Ad Map or FB Lead Finder account.</P>
+            <P style={{ textAlign: 'center', marginTop: 6, marginBottom: 22 }}>Log in with your BD Ad Map or FB Lead Finder account.</P>
+            <GoogleButton onError={setErr} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginVertical: 18 }}>
+              <View style={{ flex: 1, height: 1, backgroundColor: '#E2E6EF' }} />
+              <Text style={{ fontFamily: F.medium, fontSize: 12, color: C.faint }}>or with email</Text>
+              <View style={{ flex: 1, height: 1, backgroundColor: '#E2E6EF' }} />
+            </View>
             <TextInput style={input} placeholder="Email" placeholderTextColor={C.faint} value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoComplete="email" textContentType="emailAddress" />
             <PasswordInput placeholder="Password" value={password} onChangeText={setPassword} autoComplete="current-password" textContentType="password" onSubmitEditing={go} style={{ marginBottom: 6 }} />
             <Pressable onPress={() => router.push({ pathname: '/forgot', params: { email } })} hitSlop={8} style={{ alignSelf: 'flex-end', paddingVertical: 8, marginBottom: 8 }}>

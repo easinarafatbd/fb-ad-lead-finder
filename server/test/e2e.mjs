@@ -97,6 +97,22 @@ try {
   ok((await req('POST', '/api/jobs', { cookie: b.cookie, body: { keywords: 'x3', country: 'BD' } })).status === 429, 'deleting a search does not reset the daily limit');
   ok((await req('GET', '/api/jobs', { cookie: a.cookie })).json.every((j) => !j.keyword.startsWith('e2e b')), "admin's search list doesn't show the member's search");
 
+  // ---------- Paste links → Upload file: team accounts and the admin only; files bigger than the usual 1 MB ----------
+  ok((await req('POST', '/api/links/drip/preview', { cookie: b.cookie, body: { text: 'facebook.com/e2eshop1', kind: 'txt' } })).status === 403, 'a customer cannot upload a file of links');
+  ok((await req('GET', '/api/links/drips', { cookie: b.cookie })).json.allowed === false, 'a customer sees no upload button');
+  ok((await req('GET', '/api/links/drips', { cookie: a.cookie })).json.allowed === true, 'the admin can upload');
+  const dpv = await req('POST', '/api/links/drip/preview', { cookie: a.cookie, body: { text: 'name,link\nShop,https://www.facebook.com/e2eshop1\nDhaka,01711\nx,https://www.facebook.com/e2eshop1', kind: 'csv' } });
+  ok(dpv.status === 200 && dpv.json.valid === 1 && dpv.json.duplicates === 1 && dpv.json.noLink === 2, 'CSV preview: only the Facebook links');
+  const bigFile = Array.from({ length: 30000 }, (_, i) => `https://www.facebook.com/e2ebig${i}`).join('\n');
+  const bpv = await req('POST', '/api/links/drip/preview', { cookie: a.cookie, body: { text: bigFile, kind: 'txt' } });
+  ok(bpv.status === 200 && bpv.json.valid === 30000, 'a 1+ MB file (30,000 links) is accepted');
+
+  // ---------- Home: the newest projects and how many there are (not the whole list) ----------
+  const rec = await req('GET', '/api/projects/recent?limit=2', { cookie: a.cookie });
+  const all = await req('GET', '/api/projects', { cookie: a.cookie });
+  ok(rec.status === 200 && rec.json.total === all.json.length && rec.json.projects.length === Math.min(2, all.json.length), '/projects/recent: the total and the newest 2');
+  ok(!rec.json.projects.length || typeof rec.json.projects[0].leads === 'number', '/projects/recent: with their numbers');
+
   // ---------- "Pages read today": the admin sees the team's and the customers' pages apart, with the time taken ----------
   const aPlan = (await col('workspaces').findOne({ _id: A.workspaceId }))?.plan;
   await col('workspaces').updateOne({ _id: A.workspaceId }, { $set: { plan: 'internal' } });
@@ -470,7 +486,7 @@ try {
     const biz = await req('GET', `/api/map/business/${at}`, { cookie: b.cookie });
     ok(biz.status === 200 && biz.json.locked && biz.json.phone === '+880 17•• ••• •••' && !JSON.stringify(biz.json).includes('Banani Shop') && !biz.json.adLibrary && !biz.json.slug, 'business card (free plan): no name, no page link, phone masked');
     const bizA = await req('GET', `/api/map/business/${at}`, { cookie: a.cookie });
-    ok(bizA.json.name === 'E2E Banani Shop' && bizA.json.adLibrary.includes(id(1)) && !JSON.stringify(bizA.json).includes('00000001'), 'business card (paid / team): name and Meta link, phone still masked');
+    ok(bizA.json.name === 'E2E Banani Shop' && bizA.json.adLibrary.includes(id(1)) && bizA.json.locked === false && bizA.json.phone.includes('1700000001') && bizA.json.phones.length >= 1, 'business card (paid / team): name, Meta link and the real phone');
     ok((await req('POST', '/api/map/remove', { body: { pageUrl: 'nope', email: 'x' } })).status === 400, 'remove request checks its fields');
     // "Is your business on the map?": search, its own page, its shareable card (anyone; public facts only)
     ok((await req('GET', '/api/map/search?q=e2e banani')).json.results.length === 0, 'search: part of a name finds nothing (no browsing names)');
@@ -512,18 +528,43 @@ try {
     ok((await onMap('/robots.txt')).text.includes('Disallow: /b/'), 'map robots.txt keeps business pages out of search');
     ok((await onMap(`/b/${hit?.slug}`)).text.includes('noindex'), 'business page: noindex');
 
-    // credits on the free plan: 0 at first; share the poster → 10; "View details" = 1 credit, once per business
+    // free credits: 20 on the first visit, +60 for one social post (+10 Facebook, +10 LinkedIn: not set up in tests);
+    // "View details" = 1 credit, once per business, and opens everything (name and the real contacts)
     const me0 = await req('GET', '/api/map/me', { cookie: b.cookie });
-    ok(me0.status === 200 && me0.json.credits === 0 && me0.json.shareClaimed === false && !me0.json.names, 'map credits: a new free account has none');
+    ok(me0.status === 200 && me0.json.credits === 20 && me0.json.bonus?.welcome.done && me0.json.bonus.total === 100 && me0.json.shareClaimed === false && !me0.json.names, 'map credits: 20 welcome credits on the first visit');
+    ok(me0.json.bonus?.facebook.ready === false && me0.json.bonus.linkedin.credits === 10 && me0.json.bonus.post.credits === 60, 'map credits: the 4 ways to free credits are listed');
+    ok((await req('GET', '/api/map/me', { cookie: b.cookie })).json.credits === 20, 'the welcome credits come only once');
+    await col('workspaces').updateOne({ _id: B.workspaceId }, { $set: { mapCredits: 0 } });
     ok((await req('POST', `/api/map/reveal/${at}`, { cookie: b.cookie })).status === 402, 'reveal without credits → 402');
-    ok((await req('POST', '/api/map/share-claim', { cookie: b.cookie, body: { url: 'https://example.com/post/123456' } })).status === 400, 'share claim: only a Facebook link');
-    const postUrl = `https://www.facebook.com/e2e.${tag}/posts/1234567890`;
+    ok((await req('POST', '/api/map/share-claim', { cookie: b.cookie, body: { url: 'https://example.com/post/123456' } })).status === 400, 'share claim: only a social media link');
+    ok((await req('POST', '/api/map/share-claim', { cookie: b.cookie, body: { url: 'https://www.facebook.com/sharer/sharer.php?u=x' } })).status === 400, 'share claim: not the share dialog');
+    const postUrl = `https://www.linkedin.com/posts/e2e-${tag}_activity-1234567890`;
     const sc = await req('POST', '/api/map/share-claim', { cookie: b.cookie, body: { url: postUrl } });
-    ok(sc.status === 200 && sc.json.credits === 10, 'share claim → 10 credits');
+    ok(sc.status === 200 && sc.json.credits === 60, 'share claim (a LinkedIn post) → 60 credits');
     ok((await req('POST', '/api/map/share-claim', { cookie: b.cookie, body: { url: `${postUrl}9` } })).status === 409, 'share credits only once per account');
     const rv = await req('POST', `/api/map/reveal/${at}`, { cookie: b.cookie });
-    ok(rv.status === 200 && rv.json.card.name === 'E2E Banani Shop' && rv.json.credits === 9 && rv.json.card.phone === '+880 17•• ••• •••', 'reveal: the name for 1 credit, phone still masked');
-    ok((await req('POST', `/api/map/reveal/${at}`, { cookie: b.cookie })).json.credits === 9, 'reveal the same business again: free');
+    ok(rv.status === 200 && rv.json.card.name === 'E2E Banani Shop' && rv.json.credits === 59 && rv.json.card.phone.includes('1700000001') && !rv.json.card.phone.includes('•'), 'reveal: name and the real phone for 1 credit');
+    ok((await req('POST', `/api/map/reveal/${at}`, { cookie: b.cookie })).json.credits === 59, 'reveal the same business again: free');
+    // connect Facebook / LinkedIn: closed until the app keys are set; a callback without a valid state goes back to the map
+    ok((await req('POST', '/api/map/connect/facebook', { cookie: b.cookie })).status === 503, 'connect: not open without the app keys');
+    ok((await req('POST', '/api/map/connect/myspace', { cookie: b.cookie })).status === 404, 'connect: unknown provider → 404');
+    ok((await req('POST', '/api/map/connect/linkedin')).status === 401, 'connect needs a login');
+    const cb = await fetch(`${BASE}/api/map/connect/facebook/callback?state=nope&code=x`, { redirect: 'manual' });
+    ok(cb.status === 302 && /\/map\?connect=facebook&error=/.test(cb.headers.get('location') || ''), 'connect callback: a bad state goes back to the map with a message');
+
+    // Continue with Google: a bad state goes back with a message; the app's one-time code logs in once, then is gone
+    const gcb = await fetch(`${BASE}/api/map/google/callback?state=nope&code=x`, { redirect: 'manual' });
+    ok(gcb.status === 302 && /\/map\?google=0&error=/.test(gcb.headers.get('location') || ''), 'google callback: a bad state goes back to the map with a message');
+    const gstart = await fetch(`${BASE}/api/map/google?client=app`, { redirect: 'manual' });
+    const gto = gstart.headers.get('location') || '';
+    ok(gstart.status === 302 && (process.env.GOOGLE_CLIENT_ID ? gto.startsWith('https://accounts.google.com/') : gto.startsWith('bdadmap://google?error=')), 'google start: to Google (or, without keys, back to the app with a message)');
+    ok((await req('POST', '/api/auth/google/app', { body: { code: 'nope' } })).status === 400, 'google app code: a wrong code → 400');
+    const gcode = crypto.randomBytes(24).toString('base64url');
+    await col('authtokens').insertOne({ _id: `google:${crypto.createHash('sha256').update(gcode).digest('hex')}`, userId: B._id, kind: 'googleapp', expiresAt: new Date(Date.now() + 60e3) });
+    const gl = await req('POST', '/api/auth/google/app', { body: { code: gcode } });
+    const gcookie = (gl.setCookie || '').split(';')[0];
+    ok(gl.status === 200 && (await req('GET', '/api/auth/me', { cookie: gcookie })).json.user?.email === B.email, 'google app code: logs the app in');
+    ok((await req('POST', '/api/auth/google/app', { body: { code: gcode } })).status === 400, 'google app code: works once');
     ok((await req('GET', `/api/map/business/${at}`, { cookie: b.cookie })).json.locked === false, 'a revealed business stays open');
     ok((await req('GET', '/api/map/me', { cookie: b.cookie })).json.revealed.some((r) => r.i === at && r.name === 'E2E Banani Shop'), 'map/me lists revealed businesses with names');
     ok((await req('POST', '/api/map/event', { cookie: b.cookie, body: { type: 'hack' } })).status === 400, 'unknown activity event → 400');
@@ -535,14 +576,18 @@ try {
     ok(ms.status === 200 && ms.json.total >= 1 && ms.json.events.some((e) => e.type === 'reveal'), 'map users admin: stats with activity');
     const ml = await req('GET', `/api/admin/map-users?q=${encodeURIComponent(B.email)}`, { cookie: a.cookie });
     const mrow = ml.json.users?.find((u) => u.email === B.email);
-    ok(ml.status === 200 && mrow && mrow.reveals === 1 && mrow.credits === 9 && mrow.share?.url === postUrl, 'map users admin: the user with credits, reveals and share');
+    ok(ml.status === 200 && mrow && mrow.reveals === 1 && mrow.credits === 59 && mrow.share?.url === postUrl, 'map users admin: the user with credits, reveals and share');
     const mu = await req('GET', `/api/admin/map-users/${mrow?.id}`, { cookie: a.cookie });
     ok(mu.status === 200 && mu.json.events.some((e) => e.type === 'share-claim') && mu.json.revealed[0]?.name === 'E2E Banani Shop', 'map users admin: one user\'s activity and opened businesses');
-    ok((await req('POST', `/api/admin/map-users/${mrow?.id}/map-credits`, { cookie: a.cookie, body: { delta: 5 } })).json.credits === 14, 'map users admin: add credits');
-    ok((await req('POST', `/api/admin/map-users/${mrow?.id}/share-revoke`, { cookie: a.cookie })).json.credits === 4, 'map users admin: take back a share');
+    ok((await req('POST', `/api/admin/map-users/${mrow?.id}/map-credits`, { cookie: a.cookie, body: { delta: 5 } })).json.credits === 64, 'map users admin: add credits');
+    ok((await req('POST', `/api/admin/map-users/${mrow?.id}/share-revoke`, { cookie: a.cookie })).json.credits === 4, 'map users admin: take back a share (its 60 credits)');
+    // a post shared back when it gave 10: topped up to 60 once, on the next visit
+    await col('workspaces').updateOne({ _id: B.workspaceId }, { $set: { mapShare: { url: `${postUrl}-old`, at: new Date() } } });
+    ok((await req('GET', '/api/map/me', { cookie: b.cookie })).json.credits === 54, 'an old 10-credit post is topped up to 60');
+    ok((await req('GET', '/api/map/me', { cookie: b.cookie })).json.credits === 54, 'the top-up happens once');
     ok((await req('GET', '/api/admin/map-users/site-stats', { cookie: a.cookie })).status === 200, 'map users admin: website analytics answers');
     await col('mapreveals').deleteMany({ workspaceId: B.workspaceId });
-    await col('mapshares').deleteMany({ url: { $regex: `^https://www.facebook.com/e2e.${tag}/` } });
+    await col('mapshares').deleteMany({ url: { $regex: `e2e-${tag}_` } });
     await col('mapevents').deleteMany({ userId: { $in: [A._id, B._id] } });
     await col('leads').deleteMany({ pageId: { $in: [id(1), id(2), id(3)] } });
   }

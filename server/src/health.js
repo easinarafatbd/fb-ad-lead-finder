@@ -47,7 +47,7 @@ export async function engineHealth(s, viewerWs = null) {
   } else if (worker.outdated) {
     const now = worker.running?.length ? `Running right now: ${worker.running.join(', ')}. ` : '';
     const where = worker.oldCopies?.length ? `Old copies online: ${worker.oldCopies.join(' · ')}. ` : now;
-    add('warn', 'extension-old', `An old extension version is running (${worker.version})`, `${where}The latest is ${worker.latest}.`, 'On that computer open chrome://extensions: if FB Ad Lead Finder is there twice, Remove the old one; otherwise put the new ZIP in its folder and press Reload. One copy per browser.');
+    add('warn', 'extension-old', `An old extension version is running (${worker.version})`, `${where}The latest is ${worker.latest}.`, 'On that computer open chrome://extensions: Developer mode → Update. If FB Ad Lead Finder is there twice, Remove the old downloaded (ZIP) copy and keep the Chrome Web Store one. One copy per browser.');
   }
   // other accounts' old extensions: theirs to update (they see their own warning) — one quiet line here
   if (worker?.othersOld) {

@@ -75,7 +75,7 @@ export default function Billing() {
                 : `pages you can still have read · a running search may go down to -${a.overdraft}`}
           </p>
           <div className="mt-4 grid grid-cols-2 gap-3 border-t border-slate-100 pt-4 text-sm dark:border-white/10">
-            <div><p className="text-xs text-slate-500">Used today</p><p className="font-bold tabular-nums">{formatNumber(d.usage.today)}</p></div>
+            <div title="1 credit for each Page whose contacts you got today"><p className="text-xs text-slate-500">Credits used today</p><p className="font-bold tabular-nums">{formatNumber(d.usage.today)}</p></div>
             <div><p className="text-xs text-slate-500">This month</p><p className="font-bold tabular-nums">{formatNumber(d.usage.month)}</p></div>
           </div>
         </div>

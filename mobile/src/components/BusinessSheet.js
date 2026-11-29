@@ -1,15 +1,16 @@
 // One business, sliding up over the map: what it sells, where, how much it advertises, what it may need, and —
-// on the free plan — "View details · 1 credit" to see its name, ad text and Facebook Page.
+// on the free plan — "View details · 1 credit" to see everything: name, phone, WhatsApp, email, website, Facebook Page.
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeIn, SlideInDown, SlideOutDown } from 'react-native-reanimated';
-import { BadgeCheck, Eye, Gift, Globe, Lock, Mail, MapPin, MessageCircle, Phone, Share2, X } from 'lucide-react-native';
+import * as Clipboard from 'expo-clipboard';
+import { BadgeCheck, Check, Copy, Eye, Gift, Globe, Lock, Mail, MapPin, MessageCircle, Phone, Share2, X } from 'lucide-react-native';
 import { Text } from './T';
 import { Btn, Label, tap } from './ui';
 import { api, num } from '../lib/api';
-import { useAuth } from '../lib/auth';
+import { freeLeft, useAuth } from '../lib/auth';
 import { catIcon, SIGNALS } from '../lib/icons';
 import { placeOf, roughSpot } from '../lib/mapData';
 import { sharePicture } from '../lib/share';
@@ -22,6 +23,7 @@ export default function BusinessSheet({ data, i, onClose }) {
   const [card, setCard] = useState(null);
   const [busy, setBusy] = useState('');
   const [msg, setMsg] = useState('');
+  const [copied, setCopied] = useState('');
   const p = data.points;
   const color = data.colors[p.cat[i]];
   const cat = data.categories[p.cat[i]];
@@ -69,7 +71,17 @@ export default function BusinessSheet({ data, i, onClose }) {
   const credits = acct?.credits || 0;
   const live = !!(p.flags[i] & 16);
   const signals = SIGNALS.filter(([bit]) => p.flags[i] & bit);
-  const contacts = card && !card.error ? [[Phone, card.phone], [MessageCircle, card.whatsapp], [Mail, card.email], [Globe, card.website]].filter(([, v]) => v) : [];
+  const contacts = card && !card.error ? contactRows(card, open) : [];
+  const chips = card && !card.error
+    ? [...(card.orderVia || []).map((x) => `Orders via ${x}`), ...(card.formats || []), ...(card.offers || []), ...(card.priceMin ? [`Prices ৳${card.priceMin}${card.priceMax && card.priceMax !== card.priceMin ? `–${card.priceMax}` : ''}`] : [])]
+    : [];
+  const copy = async (v) => {
+    await Clipboard.setStringAsync(v);
+    tap();
+    setMsg('');
+    setCopied(v);
+    setTimeout(() => setCopied(''), 1500);
+  };
   const since = p.since[i] >= 0 ? new Date(data.epoch + p.since[i] * 864e5).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) : '—';
 
   return (
@@ -132,21 +144,43 @@ export default function BusinessSheet({ data, i, onClose }) {
           </Animated.View>
         )}
 
+        {chips.length > 0 && (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 14 }}>
+            {chips.map((x) => (
+              <View key={x} style={{ paddingHorizontal: 10, height: 28, justifyContent: 'center', borderRadius: R.pill, backgroundColor: C.field }}>
+                <Text style={{ fontFamily: F.semi, fontSize: 12, color: C.ink2 }}>{x}</Text>
+              </View>
+            ))}
+          </View>
+        )}
+
         {contacts.length > 0 && (
           <View style={{ marginTop: 18 }}>
             <Label>CONTACTS</Label>
             <View style={{ borderRadius: R.l, borderWidth: 1, borderColor: C.line }}>
-              {contacts.map(([CIcon, v], k) => (
-                <View key={k} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, height: 46, borderTopWidth: k ? 1 : 0, borderTopColor: C.line }}>
+              {contacts.map(({ Icon: CIcon, label, v, href, act }, k) => (
+                <View key={`${label}${v}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 14, paddingRight: 6, minHeight: 52, borderTopWidth: k ? 1 : 0, borderTopColor: C.line }}>
                   <CIcon size={16} color={C.muted} strokeWidth={2} />
-                  <Text style={{ flex: 1, fontFamily: F.medium, fontSize: 14, color: C.ink2, letterSpacing: 0.5 }}>{v}</Text>
-                  <Lock size={14} color={C.faint} />
+                  <Text selectable={open} accessibilityLabel={`${label}: ${v}`} style={{ flex: 1, fontFamily: F.medium, fontSize: 14, color: open ? C.ink : C.ink2, letterSpacing: open ? 0 : 0.5 }}>{v}</Text>
+                  {open ? (
+                    <>
+                      <Pressable onPress={() => copy(v)} accessibilityLabel={copied === v ? `${label} copied` : `Copy ${label.toLowerCase()}`} hitSlop={4} style={{ width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' }}>
+                        {copied === v ? <Check size={17} color={C.green} strokeWidth={2.4} /> : <Copy size={17} color={C.muted} strokeWidth={2} />}
+                      </Pressable>
+                      <Pressable
+                        onPress={() => { tap(); Linking.openURL(href).catch(() => setMsg(`Could not open ${label.toLowerCase()}.`)); api('/map/event', { method: 'POST', body: { type: 'contact', data: { kind: label } } }).catch(() => {}); }}
+                        accessibilityLabel={`${act} ${v}`}
+                        style={({ pressed }) => ({ height: 38, paddingHorizontal: 14, borderRadius: 12, backgroundColor: pressed ? C.brandDark : C.brand, alignItems: 'center', justifyContent: 'center' })}
+                      >
+                        <Text style={{ fontFamily: F.bold, fontSize: 13, color: '#fff' }}>{act}</Text>
+                      </Pressable>
+                    </>
+                  ) : (
+                    <Lock size={14} color={C.faint} style={{ marginRight: 8 }} />
+                  )}
                 </View>
               ))}
             </View>
-            <Pressable onPress={() => Linking.openURL('https://specter.monster/login')} style={{ marginTop: 8 }}>
-              <Text style={[TYPE.small, { color: C.brand }]}>Real phone numbers and emails are in FB Lead Finder →</Text>
-            </Pressable>
           </View>
         )}
         {!!msg && <Text style={{ marginTop: 12, textAlign: 'center', fontFamily: F.semi, fontSize: 13, color: C.red }}>{msg}</Text>}
@@ -159,12 +193,12 @@ export default function BusinessSheet({ data, i, onClose }) {
             credits > 0 ? (
               <>
                 <Btn title="View details · 1 credit" icon={Eye} loading={busy === 'reveal'} onPress={reveal} />
-                <Text style={[TYPE.small, { textAlign: 'center', marginTop: 6 }]}>Name, ad text and Facebook Page · you have {num(credits)} {credits === 1 ? 'credit' : 'credits'}</Text>
+                <Text style={[TYPE.small, { textAlign: 'center', marginTop: 6 }]}>Name, phone, WhatsApp, email · you have {num(credits)} {credits === 1 ? 'credit' : 'credits'}</Text>
               </>
             ) : (
               <>
-                <Btn title={acct && !acct.shareClaimed ? `Get ${acct.shareCredits || 10} free credits` : 'Get more credits'} icon={Gift} onPress={() => { tap(); router.push('/credits'); }} />
-                <Text style={[TYPE.small, { textAlign: 'center', marginTop: 6 }]}>1 credit shows this business's name and Page</Text>
+                <Btn title={freeLeft(acct) > 0 ? `Get ${freeLeft(acct)} free credits` : 'Get more credits'} icon={Gift} onPress={() => { tap(); router.push('/credits'); }} />
+                <Text style={[TYPE.small, { textAlign: 'center', marginTop: 6 }]}>1 credit shows this business's name, phone and email</Text>
               </>
             )
           ) : (
@@ -177,6 +211,18 @@ export default function BusinessSheet({ data, i, onClose }) {
       )}
     </Animated.View>
   );
+}
+
+const digitsOf = (s) => String(s || '').replace(/\D/g, '');
+/** The card's contacts as rows: masked (locked) or real with an action (call, WhatsApp, email, open). */
+function contactRows(card, open) {
+  const many = (list, one) => (open && list?.length ? list : one ? [one] : []);
+  return [
+    ...many(card.phones, card.phone).map((v) => ({ Icon: Phone, label: 'Phone', v, href: `tel:${v.replace(/[^\d+]/g, '')}`, act: 'Call' })),
+    ...many(card.whatsapps, card.whatsapp).map((v) => ({ Icon: MessageCircle, label: 'WhatsApp', v, href: `https://wa.me/${digitsOf(v).replace(/^0/, '880')}`, act: 'Chat' })),
+    ...many(card.emails, card.email).map((v) => ({ Icon: Mail, label: 'Email', v, href: `mailto:${v}`, act: 'Email' })),
+    ...(card.website ? [{ Icon: Globe, label: 'Website', v: card.website.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''), href: /^https?:/.test(card.website) ? card.website : `https://${card.website}`, act: 'Open' }] : []),
+  ];
 }
 
 function Fact({ big, small, color = C.ink }) {

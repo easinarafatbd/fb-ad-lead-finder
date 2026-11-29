@@ -4,6 +4,8 @@
 //   /api/admin/*   admins only
 //   /api/*         logged-in users, limited to their own workspace
 import { allDistricts, districtInfo, profileBySlug, publicMapRoutes, userMapRoutes } from './geo/publicMap.js';
+import { connectCallbackRoutes, connectRoutes } from './geo/mapConnect.js';
+import { googleRoutes } from './geo/googleLogin.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +14,7 @@ import { col, connect, log } from './db.js';
 import { authRoutes, loadUser, requireAdmin, requireUser, requireVerified, requireWorker, sameOrigin } from './auth.js';
 import routes from './routes.js';
 import projectRoutes from './projectRoutes.js';
+import adCheckRoutes from './adCheckRoutes.js';
 import commentRoutes from './commentRoutes.js';
 import adminRoutes from './admin.js';
 import workerRoutes from './worker.js';
@@ -84,7 +87,8 @@ function securityHeaders(req, res, next) {
 
 // A saved workbook can be hundreds of MB once unpacked. Only a logged-in user may send one, and only a few are
 // unpacked at the same time (the others wait their turn) — so a burst of big saves can't run the server out of memory.
-const SHEET_SAVES_AT_ONCE = 3;
+// per web process (3 of them): one big workbook unpacked at a time each — at most ~3 × 400 MB in the 6 GB container
+const SHEET_SAVES_AT_ONCE = 1;
 const SHEET_SAVES_WAITING = 50;
 function sheetSaveGate() {
   let running = 0;
@@ -130,6 +134,8 @@ export function createApp() {
   // a workbook has no size limit: the browser sends it gzipped, this is the size once unpacked
   // the login is checked BEFORE the big body is read (a stranger can't make the server unpack 400 MB)
   app.use('/api/sheets', dbReady, loadUser, sameOrigin, requireUser, requireVerified, sheetSaveGate(), express.json({ limit: '400mb' }));
+  // an uploaded file of Page links (Paste links → Upload file, linkDrip.js): up to 100,000 links
+  app.use('/api/links/drip', dbReady, loadUser, sameOrigin, requireUser, requireVerified, express.json({ limit: '25mb' }));
   app.use(['/api/worker', '/api/dev'], express.json({ limit: '25mb' }));
   app.use(express.json({ limit: '1mb' }));
 
@@ -265,18 +271,22 @@ export function createApp() {
   app.use(aiPublicRoutes);
   // the public map: a teaser for anyone, and "remove my business" requests (geo/publicMap.js)
   app.use('/api', dbReady, publicMapRoutes);
+  app.use('/api', dbReady, connectCallbackRoutes); // Facebook / LinkedIn send the visitor back here (geo/mapConnect.js)
+  app.use('/api', dbReady, googleRoutes); // Continue with Google: log in / sign up (geo/googleLogin.js)
 
   // people
   app.use('/api', dbReady, loadUser, sameOrigin);
   app.use('/api', authRoutes);
   app.use('/api', requireUser);
   app.use('/api', requireVerified); // a new account: only the code page until the email is confirmed
-  app.use('/api', userMapRoutes); // the public map's data: signed-in visitors, contacts masked
+  app.use('/api', userMapRoutes); // the public map's data: signed-in visitors, contacts masked until opened
+  app.use('/api', connectRoutes); // the public map: connect Facebook / LinkedIn for free credits
   app.use('/api/admin', requireAdmin, adminRoutes);
   app.use('/api', billingUserRoutes);
   app.use('/api', aiUserRoutes);
   // reads comments with the team's own Facebook account — the team only
   app.use('/api/comments', requireAdmin, commentRoutes);
+  app.use('/api', adCheckRoutes); // is a page running ads now (adCheck.js)
   app.use('/api', routes);
   app.use('/api', projectRoutes);
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));

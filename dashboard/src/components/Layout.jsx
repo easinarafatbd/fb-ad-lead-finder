@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { cn } from '../lib/utils';
+import { cn, formatNumber } from '../lib/utils';
 import { Button, Modal } from './ui';
 import TodayCounter from './TodayCounter';
 import NotificationBell from './NotificationBell';
@@ -17,17 +17,12 @@ import NotificationBell from './NotificationBell';
 const StatsCtx = createContext({ stats: null, refresh: () => {} });
 export const useStats = () => useContext(StatsCtx);
 
-const navFor = (admin) => [
-  { label: null, items: [{ to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, end: true }] },
+// Two spaces: the WORKSPACE (doing the work — everybody) and, for the team, the ADMIN console (customers, money,
+// the engine). The admin switches between them at the top of the menu; the address decides which one is shown.
+const WORKSPACE_NAV = (admin) => [
+  { label: null, items: [{ to: '/dashboard', label: 'Home', icon: LayoutDashboard, end: true }] },
   {
-    label: 'Data',
-    items: [
-      { to: '/projects', label: 'Projects', icon: FolderOpen },
-      { to: '/leads', label: 'All Leads', icon: Users },
-    ],
-  },
-  {
-    label: 'Hunt',
+    label: 'Collect',
     items: [
       { to: '/search', label: 'Searches', icon: Search },
       { to: '/links', label: 'Paste links', icon: Link2 },
@@ -36,33 +31,48 @@ const navFor = (admin) => [
     ],
   },
   {
-    label: 'Account',
+    label: 'Results',
     items: [
-      { to: '/ai-connect', label: 'AI Connect', icon: Bot },
-      { to: '/billing', label: 'Billing & credits', icon: CreditCard },
-      { to: '/settings', label: 'Settings', icon: Settings },
+      { to: '/leads', label: 'Leads', icon: Users },
+      { to: '/projects', label: 'Projects', icon: FolderOpen },
     ],
   },
-  ...(admin
-    ? [
-        {
-          label: 'Admin',
-          items: [
-            { to: '/admin', label: 'Overview', icon: Gauge, end: true },
-            { to: '/admin/live', label: 'Live activity', icon: Radio },
-            { to: '/admin/map', label: 'Market map', icon: MapPinned },
-            { to: '/admin/map-users', label: 'Map users', icon: Contact },
-            { to: '/admin/users', label: 'Customers', icon: UserCog },
-            { to: '/admin/orders', label: 'Orders', icon: Receipt },
-            { to: '/admin/plans', label: 'Plans & prices', icon: BadgeDollarSign },
-            { to: '/admin/notices', label: 'Notices', icon: Megaphone },
-            { to: '/admin/logs', label: 'Server logs', icon: ScrollText },
-          ],
-        },
-      ]
-    : []),
+  {
+    label: 'Account',
+    items: [
+      { to: '/billing', label: 'Billing', icon: CreditCard },
+      { to: '/settings', label: 'Settings', icon: Settings },
+      { to: '/ai-connect', label: 'AI Connect', icon: Bot },
+    ],
+  },
 ];
-
+const ADMIN_NAV = [
+  {
+    label: 'Operations',
+    items: [
+      { to: '/admin', label: 'Overview', icon: Gauge, end: true },
+      { to: '/admin/live', label: 'Live activity', icon: Radio },
+      { to: '/admin/logs', label: 'Server logs', icon: ScrollText },
+    ],
+  },
+  {
+    label: 'Business',
+    items: [
+      { to: '/admin/users', label: 'Customers', icon: UserCog },
+      { to: '/admin/orders', label: 'Orders', icon: Receipt },
+      { to: '/admin/plans', label: 'Plans & prices', icon: BadgeDollarSign },
+      { to: '/admin/notices', label: 'Notices', icon: Megaphone },
+    ],
+  },
+  {
+    label: 'Analytics',
+    items: [
+      { to: '/admin/map', label: 'Market map', icon: MapPinned },
+      { to: '/admin/map-users', label: 'Site visitors', icon: Contact },
+    ],
+  },
+];
+const navFor = (admin, adminMode) => (admin && adminMode ? ADMIN_NAV : WORKSPACE_NAV(admin));
 function Logo() {
   return <img src="/favicon.png" alt="" width={36} height={36} className="h-9 w-9 rounded-[22%] shadow-lg shadow-indigo-500/25" />;
 }
@@ -88,8 +98,8 @@ function CreditsPill() {
       )}
     >
       <Coins className="h-3.5 w-3.5 text-indigo-500" aria-hidden="true" />
-      <span className="tabular-nums">{a.unlimited ? '∞' : a.credits.toLocaleString()}</span>
-      <span className="hidden font-medium opacity-70 sm:inline">credits</span>
+      <span className="tabular-nums">{a.unlimited ? 'Unlimited' : a.credits.toLocaleString()}</span>
+      {!a.unlimited && <span className="hidden font-medium opacity-70 sm:inline">credits</span>}
       {(empty || low) && <span className="hidden sm:inline">· Buy</span>}
     </NavLink>
   );
@@ -126,7 +136,10 @@ function Sidebar({ open, onClose, mini, onToggleMini }) {
   const navigate = useNavigate();
   const { stats } = useStats();
   const { me } = useAuth();
-  const NAV = navFor(me?.user.role === 'admin');
+  const { pathname } = useLocation();
+  const admin = me?.user.role === 'admin';
+  const adminMode = admin && /^\/admin(\/|$)/.test(pathname);
+  const NAV = navFor(admin, adminMode);
   const hideMini = mini && 'lg:hidden'; // text that the slim menu leaves out
   return (
     <aside
@@ -175,6 +188,49 @@ function Sidebar({ open, onClose, mini, onToggleMini }) {
           <Plus className={cn('relative h-4 w-4', mini && 'lg:h-5 lg:w-5')} aria-hidden="true" />
           <span className={cn('relative', hideMini)}>New search</span>
         </button>
+
+        {/* the team: switch between the work and the admin console */}
+        {admin &&
+          (mini ? (
+            <NavLink
+              to={adminMode ? '/dashboard' : '/admin'}
+              onClick={onClose}
+              title={adminMode ? 'Back to the workspace' : 'Admin console'}
+              aria-label={adminMode ? 'Back to the workspace' : 'Admin console'}
+              className={cn(
+                'mt-2 hidden h-9 w-full items-center justify-center rounded-xl text-[10px] font-bold uppercase tracking-wider transition lg:flex',
+                adminMode ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200' : 'bg-slate-100 text-slate-500 hover:text-slate-800 dark:bg-white/5 dark:text-slate-400',
+              )}
+            >
+              {adminMode ? 'Work' : 'Admin'}
+            </NavLink>
+          ) : null)}
+        {admin && (
+          <div role="tablist" aria-label="Menu" className={cn('mt-3 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-white/5', mini && 'lg:hidden')}>
+            {[
+              ['Workspace', '/dashboard', !adminMode],
+              ['Admin', '/admin', adminMode],
+            ].map(([label, to, on]) => (
+              <NavLink
+                key={label}
+                to={to}
+                role="tab"
+                aria-selected={on}
+                onClick={onClose}
+                className={cn(
+                  'rounded-lg py-1.5 text-center text-xs font-semibold transition',
+                  on
+                    ? label === 'Admin'
+                      ? 'bg-amber-400 text-amber-950 shadow-sm'
+                      : 'bg-white text-indigo-700 shadow-sm dark:bg-slate-800 dark:text-indigo-200'
+                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100',
+                )}
+              >
+                {label}
+              </NavLink>
+            ))}
+          </div>
+        )}
       </div>
 
       <nav aria-label="Main" className={cn('flex-1 space-y-5 overflow-y-auto overflow-x-hidden px-3 py-5', mini && 'lg:space-y-3')}>
@@ -199,14 +255,17 @@ function Sidebar({ open, onClose, mini, onToggleMini }) {
                         )}
                         <item.icon className={cn('relative h-[18px] w-[18px]', isActive ? 'text-indigo-600 dark:text-indigo-300' : 'text-slate-400')} aria-hidden="true" />
                         <span className={cn('relative whitespace-nowrap', hideMini)}>{item.label}</span>
-                        {item.to === '/leads' && stats?.pending > 0 &&
-                          (mini ? (
-                            <span className="absolute right-3 top-1.5 hidden h-2 w-2 rounded-full bg-amber-400 lg:block" title={`${stats.pending} pages in the queue`} />
-                          ) : (
-                            <span className="relative ml-auto rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-700 dark:bg-amber-500/15 dark:text-amber-300" title="Pages in the queue">
-                              {stats.pending}
-                            </span>
-                          ))}
+                        {/* pages still being read: a small pulsing dot (a number here looked like "new leads") */}
+                        {item.to === '/leads' && stats?.pending > 0 && (
+                          <span
+                            className={cn('h-2 w-2', mini ? 'absolute right-3 top-1.5 hidden lg:flex' : 'relative ml-auto flex')}
+                            title={`${formatNumber(stats.pending)} pages still being read — their contacts arrive by themselves`}
+                          >
+                            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400/60" />
+                            <span className="relative h-2 w-2 rounded-full bg-amber-400" />
+                            <span className="sr-only">{formatNumber(stats.pending)} pages still being read</span>
+                          </span>
+                        )}
                       </span>
                     )}
                   </NavLink>
@@ -217,12 +276,13 @@ function Sidebar({ open, onClose, mini, onToggleMini }) {
         ))}
       </nav>
 
-      {stats && (
+      {/* pages read today: a customer's own usage; for the team it is the engine's capacity — admin console only */}
+      {stats && (!admin || adminMode) && (
         <div className={cn(hideMini)}>
           <TodayCounter stats={stats} onNavigate={onClose} />
         </div>
       )}
-      {stats && mini && (
+      {stats && mini && (!admin || adminMode) && (
         <button
           type="button"
           onClick={onToggleMini}
@@ -257,6 +317,8 @@ function RunnerPill() {
   if (!stats?.active) return null;
 
   const toggle = async () => {
+    // pausing stops the reading for every account — asked first
+    if (stats.running && !window.confirm('Pause the engine? Reading stops for every account until you press Resume.')) return;
     setBusy('toggle');
     try {
       await api('/settings', { method: 'PUT', body: { worker: { running: !stats.running } } });
@@ -290,22 +352,21 @@ function RunnerPill() {
   return (
     <>
       <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} className="flex items-center gap-2">
-        <span
+        {/* short: the state and the project; the rest in the tooltip — a click opens the searches */}
+        <Link
+          to="/search"
           className={cn(
-            'hidden max-w-[320px] items-center gap-2 truncate rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-inset sm:inline-flex',
+            'hidden max-w-[260px] items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-inset transition hover:brightness-95 sm:inline-flex',
             stats.running && !waiting
               ? 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30'
               : 'bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30',
           )}
-          title={stats.pausedReason || stats.activeName || ''}
+          title={[stats.activeName, stats.running ? doing : stats.pausedReason].filter(Boolean).join(' — ')}
         >
           <span className={cn('h-2 w-2 shrink-0 rounded-full bg-current', stats.running && !waiting && 'animate-pulse')} />
-          <span className="truncate">
-            {waiting ? 'Waiting' : stats.running ? 'Running' : 'Paused'}
-            {stats.activeName && ` · ${stats.activeName}`}
-            {stats.running ? ` — ${doing}` : stats.pausedReason ? ` — ${stats.pausedReason}` : ''}
-          </span>
-        </span>
+          <span className="shrink-0">{waiting ? 'Waiting' : stats.running ? 'Running' : 'Paused'}</span>
+          {stats.activeName && <span className="truncate font-medium opacity-80">· {stats.activeName}</span>}
+        </Link>
         {admin && (
           <button
             onClick={toggle}
@@ -546,14 +607,14 @@ export default function Layout() {
       /* auth errors are handled globally */
     }
   }, []);
-  // the header pill and sidebar counter: every 3 s while something runs, every 15 s when idle
+  // the header pill and sidebar counter: every 5 s while something runs (the server keeps an answer 4 s), every 20 s when idle
   const activeRef = useRef(false);
   activeRef.current = !!stats?.active;
   useEffect(() => {
     let timer;
     const loop = async () => {
       if (!document.hidden) await refresh();
-      timer = setTimeout(loop, activeRef.current ? 3000 : 15000);
+      timer = setTimeout(loop, activeRef.current ? 5000 : 20000);
     };
     loop();
     return () => clearTimeout(timer);
@@ -585,7 +646,7 @@ export default function Layout() {
                 <span className="w-full text-xs">Online now: {stats.worker.oldCopies.join(' · ')}</span>
               )}
               <span>
-                On that computer open <code className="rounded bg-amber-100 px-1 dark:bg-amber-500/20">chrome://extensions</code>: if FB Ad Lead Finder is listed <b>twice</b>, Remove the old one; otherwise put the new ZIP in its folder and press <b>↻ Reload</b>.
+                On that computer open <code className="rounded bg-amber-100 px-1 dark:bg-amber-500/20">chrome://extensions</code>: press <b>Developer mode → Update</b>. If FB Ad Lead Finder is listed <b>twice</b>, Remove the old downloaded (ZIP) copy and keep the Chrome Web Store one.
               </span>
             </div>
           )}
@@ -593,7 +654,7 @@ export default function Layout() {
             <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200 sm:px-6">
               <b>Your Chrome extension is out of date ({stats.extensionOld.running}) — the latest is {stats.extensionOld.latest}.</b>
               <span>
-                It still works. To update: <Link to="/connect-extension" className="font-semibold underline">download the new version</Link>, put its files in the same folder, then press <b>↻ Reload</b> in <code className="rounded bg-amber-100 px-1 dark:bg-amber-500/20">chrome://extensions</code>.
+                It still works, and Chrome updates it by itself. To update now: open <code className="rounded bg-amber-100 px-1 dark:bg-amber-500/20">chrome://extensions</code> → <b>Developer mode</b> → <b>Update</b>. Still on the old ZIP copy? <Link to="/connect-extension" className="font-semibold underline">Add it from the Chrome Web Store</Link>.
               </span>
             </div>
           )}

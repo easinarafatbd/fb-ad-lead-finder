@@ -11,12 +11,16 @@ import { setRole } from './roles.js';
 import { autoSyncAll } from './sheets.js';
 import { kickServerReader } from './serverReader.js';
 import { fillPastVersions, kickAdlibCollector, resetServerCollects } from './adlibCollector.js';
+import { adCheckHousekeeping, backfillAdStatus, ensureAdCheckIndexes, kickAdChecks, resetAdChecks } from './adCheck.js';
 import { janitor, resetServerClaims } from './pageQueue.js';
 import { closeStaleCollects } from './worker.js';
+import { fillSearchText } from './leads.js';
+import { fillUrlKeys } from './linkImport.js';
 import { notifyFinishedSearches } from './notify.js';
 import { refreshCommentStats } from './commentRoutes.js';
 import { chargeReadPages, ensurePlans, expirePlans, migrateBilling } from './billing.js';
 import { publishEngineLive } from './engineLive.js';
+import { tickLinkDrips } from './linkDrip.js';
 
 const PORT = Number(process.env.PORT) || 4000;
 const WEB_PROCESSES = Math.min(16, Math.max(0, Math.floor(Number(process.env.WEB_PROCESSES) || 0)));
@@ -60,8 +64,30 @@ async function startEngine({ multi }) {
   if (backJobs) log('info', `Server start: ${backJobs} searches that were collecting on the server went back to the queue`);
   // the team's searches queued → collect them in the background on the server through the proxy pool
   setInterval(() => kickAdlibCollector().catch((e) => log('warn', `Adlib collector: ${e.message}`)), 4000);
+  // the Leads search box: every lead gets its search text (sx), then the index (once, in the background);
+  // afterwards new leads that missed it are filled every 10 minutes (leads.js fillSearchText)
+  const fillSx = () =>
+    fillSearchText()
+      .then((n) => n > 1000 && log('info', `Leads search: search text added to ${n} leads`))
+      .catch((e) => log('warn', `Leads search text: ${e.message}`));
+  // pasted links find the pages we have by their link key (linkImport.js) — filled the same way
+  const fillKeys = () =>
+    fillUrlKeys()
+      .then((n) => n > 1000 && log('info', `Pasted links: link key added to ${n} pages`))
+      .catch((e) => log('warn', `Link keys: ${e.message}`));
+  fillSx().then(fillKeys);
+  setInterval(() => fillSx().then(fillKeys), 10 * 60 * 1000);
+  // ad check: is a page running ads now (adCheck.js) — manual checks, then the automatic re-check when it is on.
+  // First every page gets its status from the ads already collected (once, in the background).
+  await ensureAdCheckIndexes().catch((e) => log('warn', `Ad check indexes: ${e.message}`));
+  await resetAdChecks().catch(() => {});
+  backfillAdStatus().catch((e) => log('warn', `Ad check first status: ${e.message}`));
+  setInterval(() => kickAdChecks().catch((e) => log('warn', `Ad check: ${e.message}`)), 4000);
+  setInterval(() => adCheckHousekeeping().catch(() => {}), 5 * 60 * 1000);
   // pages queued → read them on the server through the proxy list (picks up new pages within 5 s)
   setInterval(() => kickServerReader().catch((e) => log('warn', `Server reader: ${e.message}`)), 5000);
+  // uploaded link files: the next batch of each goes into the page queue when its wait is over (linkDrip.js)
+  setInterval(() => tickLinkDrips().catch((e) => log('warn', `Uploaded links: ${e.message}`)), 5000);
   // self-healing: lost pages back to the queue, pages Chrome never read given up (§4 #7, #8)
   setInterval(() => janitor().catch((e) => log('warn', `Janitor: ${e.message}`)), 60 * 1000);
   // an Ad Library tab that went silent ends its search with what arrived (§4 #10)

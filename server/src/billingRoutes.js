@@ -9,6 +9,7 @@ import { oid } from './projects.js';
 import { worker as workerState } from './worker-state.js';
 
 const latestExtension = () => workerState.latest || null;
+export const EXTENSION_STORE = 'https://chromewebstore.google.com/detail/pcdmbdeopbhleoojonmkkliclnllmkcg';
 
 const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).then((out) => out !== undefined && !res.headersSent && res.json(out)).catch(next);
 const planDTO = (p) => ({
@@ -32,7 +33,8 @@ publicRoutes.get('/plans', ah(async (req) => {
     country: String(req.get('cf-ipcountry') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 2),
   };
 }));
-// the extension to download (until it is in the Chrome Web Store): version + file
+// the extension: in the Chrome Web Store (people add it from there and Chrome keeps it up to date); the ZIP stays
+// on the server only for the team's own testing
 // (?v= makes every new version a new address — Cloudflare caches files, it must never hand out an old one)
 // real totals for the home page (no invented numbers): businesses found and how many show a phone or email.
 // Counting is not free on a big collection, so the numbers are kept for 30 minutes.
@@ -47,7 +49,7 @@ publicRoutes.get('/stats', ah(async () => {
   return publicStats.data;
 }));
 
-publicRoutes.get('/extension', ah(async () => ({ version: latestExtension(), url: `/downloads/fb-lead-finder-extension.zip?v=${latestExtension()}`, storeUrl: process.env.EXTENSION_STORE_URL || null })));
+publicRoutes.get('/extension', ah(async () => ({ version: latestExtension(), url: `/downloads/fb-lead-finder-extension.zip?v=${latestExtension()}`, storeUrl: process.env.EXTENSION_STORE_URL || EXTENSION_STORE })));
 
 publicRoutes.post('/payments/webhook/:provider', express.raw({ type: '*/*', limit: '1mb' }), ah(async (req) => {
   const out = await provider(req.params.provider).webhook(req);

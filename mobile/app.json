@@ -3,7 +3,7 @@
     "name": "BD Ad Map",
     "slug": "bd-live-ad-map",
     "scheme": "bdadmap",
-    "version": "1.0.1",
+    "version": "1.0.3",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -14,7 +14,7 @@
     },
     "android": {
       "package": "monster.specter.map",
-      "versionCode": 2,
+      "versionCode": 4,
       "adaptiveIcon": {
         "backgroundColor": "#1A56F0",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -60,7 +60,8 @@
         }
       ],
       "expo-secure-store",
-      "./plugins/withReleaseSigning"
+      "./plugins/withReleaseSigning",
+      "expo-web-browser"
     ]
   }
 }

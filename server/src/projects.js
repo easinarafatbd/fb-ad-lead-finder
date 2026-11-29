@@ -6,6 +6,7 @@ import { queueChanged } from './queueSignal.js';
 import { adLink, fmtDate, pageAdsLink, pageLink } from './util.js';
 import { formatName, orderChannel } from './adFacts.js';
 import { priceRange } from './leads.js';
+import { statsChanged } from './projectStats.js';
 
 export const oid = (id) => {
   try {
@@ -87,47 +88,29 @@ export function leadFilter(item) {
   return f;
 }
 
-export async function itemCount(item) {
+/** How many rows a folder item holds. `stats`: the project's counted numbers (projectStats.js) — then no counting here. */
+export async function itemCount(item, stats) {
   if (item.type === 'folder') return col('items').countDocuments({ parentId: item._id });
+  if (stats && (item.kind === 'leads' || item.kind === 'ads')) {
+    if (item.kind === 'ads') return stats.ads;
+    return { contact: stats.withContact, email: stats.withEmail, nocontact: stats.noContact }[item.filter] ?? stats.leads;
+  }
   if (item.kind === 'leads') return col('leads').countDocuments(leadFilter(item));
   if (item.kind === 'ads') return col('ads').countDocuments({ projectIds: item.projectId });
   const s = await col('sheets').findOne({ _id: item._id }, { projection: { rowCount: 1 } });
   return s?.rowCount || 0;
 }
 
-// "leads with a contact" reads every lead of the project — counted at most once a minute per project
-const contactCounts = new Map();
-async function contactCount(ws, pid) {
-  const hit = contactCounts.get(String(pid));
-  if (hit && Date.now() - hit.at < 60e3) return hit.n;
-  const n = await col('leads').countDocuments({ workspaceId: ws, projectIds: pid, ...CONTACT });
-  contactCounts.set(String(pid), { at: Date.now(), n });
-  if (contactCounts.size > 20000) contactCounts.clear();
-  return n;
-}
-
-export async function projectStats(p) {
-  const pid = p._id;
-  const ws = p.workspaceId;
-  const [leads, withContact, pending, stopped, ads, jobs] = await Promise.all([
-    col('leads').countDocuments({ workspaceId: ws, projectIds: pid }),
-    contactCount(ws, pid),
-    col('leads').countDocuments({ workspaceId: ws, projectIds: pid, scrapeStatus: { $in: ['pending', 'working'] } }),
-    col('leads').countDocuments({ workspaceId: ws, projectIds: pid, scrapeStatus: 'stopped' }),
-    col('ads').countDocuments({ projectIds: pid }),
-    col('jobs').find({ projectId: pid }).project({ phase: 1, createdAt: 1, adsSeen: 1 }).sort({ createdAt: -1 }).toArray(),
-  ]);
-  const phase = jobs.some((j) => j.phase === 'collecting') ? 'collecting' : jobs.some((j) => j.phase === 'queued') ? 'queued' : pending ? 'scraping' : 'done';
-  return { leads, withContact, pending, stopped, ads, runs: jobs.length, phase: stopped && phase === 'done' ? 'stopped' : phase, lastRunAt: jobs[0]?.createdAt || p.createdAt };
-}
+// a project's numbers are counted ahead, not on every view (projectStats.js)
+export { projectStats } from './projectStats.js';
 
 // ---------------- stop / continue reading pages ----------------
 /** A workspace no longer wants these pages read. Pages nobody else wants are taken out of the queue. */
-export async function stopPages(ws, leadFilterExtra = {}) {
+async function stopPagesNow(ws, leadFilterExtra = {}) {
   const now = new Date();
   const pageIds = await col('leads').distinct('pageId', { workspaceId: ws, scrapeStatus: { $in: ['pending', 'working'] }, ...leadFilterExtra });
   if (!pageIds.length) return 0;
-  await col('leads').updateMany({ workspaceId: ws, pageId: { $in: pageIds } }, { $set: { scrapeStatus: 'stopped', updatedAt: now } });
+  await col('leads').updateMany({ workspaceId: ws, pageId: { $in: pageIds } }, { $set: { scrapeStatus: 'stopped', updatedAt: now, changedAt: now } });
   await col('pages').updateMany({ pageId: { $in: pageIds } }, { $pull: { wantedBy: ws } });
   await col('pages').updateMany(
     { pageId: { $in: pageIds }, scrapeStatus: 'pending', $or: [{ wantedBy: { $size: 0 } }, { wantedBy: { $exists: false } }] },
@@ -137,7 +120,7 @@ export async function stopPages(ws, leadFilterExtra = {}) {
 }
 
 /** Queue pages again for a workspace (Continue / Re-scrape). */
-export async function queuePages(ws, pageIds, { force = false } = {}) {
+async function queuePagesNow(ws, pageIds, { force = false } = {}) {
   if (!pageIds.length) return 0;
   const now = new Date();
   const statuses = force ? ['stopped', 'done', 'failed'] : ['stopped'];
@@ -148,7 +131,7 @@ export async function queuePages(ws, pageIds, { force = false } = {}) {
   );
   await col('pages').updateMany({ pageId: { $in: pageIds } }, { $addToSet: { wantedBy: ws } });
   queueChanged();
-  await col('leads').updateMany({ workspaceId: ws, pageId: { $in: pageIds }, scrapeStatus: { $in: statuses } }, { $set: { scrapeStatus: 'pending', updatedAt: now } });
+  await col('leads').updateMany({ workspaceId: ws, pageId: { $in: pageIds }, scrapeStatus: { $in: statuses } }, { $set: { scrapeStatus: 'pending', updatedAt: now, changedAt: now } });
   return pageIds.length;
 }
 
@@ -377,20 +360,49 @@ export async function loadSheet(item) {
   if (!doc) doc = { _id: item._id, sheets: [item.kind === 'custom' ? { ...blankSheet({ ...item, kind: 'custom' }), celldata: [], config: {} } : blankSheet(item)], removedKeys: [] };
   let version = doc.version || 0;
   if (item.kind === 'leads' || item.kind === 'ads') {
+    // nothing changed in the database since the last merge → the stored sheet is already up to date: skip reading
+    // every lead and merging (the slow part of opening a big sheet). A full merge still runs every 10 minutes,
+    // in case a change didn't move the fingerprint.
+    const fp = await sourceFingerprint(item);
+    const recent = doc.mergedAt && Date.now() - new Date(doc.mergedAt).getTime() < FULL_MERGE_MS;
+    if (doc.updatedAt && doc.fp === fp && recent) return { sheets: doc.sheets, version };
     const live = doc.sheets.find((s) => s.id === 'live') || doc.sheets[0];
     const added = mergeLive(live, item, await sourceRows(item), doc.removedKeys);
-    if (added || !doc.updatedAt) version = await saveSheetDoc(item, doc.sheets, doc.removedKeys);
+    const mark = { fp, mergedAt: new Date() };
+    if (added || !doc.updatedAt) version = await saveSheetDoc(item, doc.sheets, doc.removedKeys, mark);
+    else await col('sheets').updateOne({ _id: item._id }, { $set: mark });
   }
   return { sheets: doc.sheets, version };
+}
+
+const FULL_MERGE_MS = 10 * 60e3;
+/**
+ * A cheap "has anything changed?" for a live sheet: how many leads the project has and when one last changed
+ * (`changedAt`, set wherever a lead changes) — for ads: how many, and the project's latest search activity.
+ */
+export async function sourceFingerprint(item) {
+  if (item.kind === 'ads') {
+    const [n, job] = await Promise.all([
+      col('ads').countDocuments({ projectIds: item.projectId }),
+      col('jobs').find({ projectId: item.projectId }).sort({ createdAt: -1 }).limit(1).project({ lastActivity: 1, createdAt: 1, adsSeen: 1, phase: 1 }).next(),
+    ]);
+    return `ads|${n}|${new Date(job?.lastActivity || job?.createdAt || 0).getTime()}|${job?.adsSeen || 0}|${job?.phase || ''}`;
+  }
+  const base = { workspaceId: item.workspaceId, projectIds: item.projectId };
+  const [n, last] = await Promise.all([
+    col('leads').countDocuments(base),
+    col('leads').find(base).sort({ changedAt: -1 }).limit(1).project({ changedAt: 1 }).next(),
+  ]);
+  return `leads|${n}|${last?.changedAt ? new Date(last.changedAt).getTime() : 0}`;
 }
 
 /** Rows that have at least one non-empty cell. */
 const filledRows = (sheet) => new Set((sheet?.celldata || []).filter((x) => x.r > 0 && !isEmpty(x.v)).map((x) => x.r));
 
 /** Saves the workbook; returns its new version. */
-async function saveSheetDoc(item, sheets, removedKeys) {
+async function saveSheetDoc(item, sheets, removedKeys, extra = {}) {
   const live = sheets.find((s) => s.id === 'live') || sheets[0];
-  return storeWorkbook(item._id, sheets, { workspaceId: item.workspaceId, removedKeys, rowCount: filledRows(live).size });
+  return storeWorkbook(item._id, sheets, { workspaceId: item.workspaceId, removedKeys, rowCount: filledRows(live).size, ...extra });
 }
 // A second column that is unique per row: if both the key AND this value are gone, the row was deleted
 // (and not just a cleared Page ID cell).
@@ -497,7 +509,7 @@ async function dropRowsFromSheets(ws, header, values, skipId) {
 }
 
 /** Delete leads from one workspace (and their rows in its sheets). The shared page data stays for others. */
-export async function deleteLeads(ws, pageIds, { skipSheet } = {}) {
+async function deleteLeadsNow(ws, pageIds, { skipSheet } = {}) {
   const ids = [...new Set((pageIds || []).map(String))];
   if (!ids.length) return { leads: 0 };
   await stopPages(ws, { pageId: { $in: ids } });
@@ -517,7 +529,7 @@ export async function removeAdsFromWorkspace(ws, adIds) {
 }
 
 /** Delete a project and everything in it. Leads shared with another project of the same workspace stay there. */
-export async function deleteProject(ws, pid) {
+async function deleteProjectNow(ws, pid) {
   const project = await col('projects').findOne({ _id: pid, workspaceId: ws });
   if (!project) return null;
   const onlyHere = await col('leads').distinct('pageId', { workspaceId: ws, projectIds: { $all: [pid], $size: 1 } });
@@ -548,3 +560,14 @@ export async function deleteWorkspaceData(ws) {
     col('workspaces').deleteOne({ _id: ws }),
   ]);
 }
+
+// ---------------- after a change, the project numbers are counted again on the next view (projectStats.js) ----------------
+const thenRecount = (fn) => async (ws, ...args) => {
+  const out = await fn(ws, ...args);
+  statsChanged(ws);
+  return out;
+};
+export const stopPages = thenRecount(stopPagesNow);
+export const queuePages = thenRecount(queuePagesNow);
+export const deleteLeads = thenRecount(deleteLeadsNow);
+export const deleteProject = thenRecount(deleteProjectNow);

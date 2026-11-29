@@ -3,10 +3,13 @@
 // went wrong lately. Plus a read-only look at one account's projects and leads (Admin → account page).
 // Mounted inside admin.js (behind requireAdmin). Reads only — nothing here changes an account.
 import { once } from 'node:events';
+import { NO_LIMIT } from './exportJobs.js';
 import express from 'express';
 import { col, httpError } from './db.js';
 import { getSettings } from './settings.js';
-import { oid, projectStats } from './projects.js';
+import { oid } from './projects.js';
+import { statsForProjects } from './projectStats.js';
+import { memo } from './memo.js';
 import { LEAD_HEADERS, buildFilter, leadRow, leadsCursor } from './leads.js';
 import { serverCollects } from './adlibCollector.js';
 import { engineLive } from './engineLive.js';
@@ -128,7 +131,8 @@ export async function liveActivity() {
   };
 }
 
-r.get('/live', ah(() => liveActivity()));
+// every open admin tab asks every 5 s: one count for all of them, the same answer for 4 s (memo.js)
+r.get('/live', ah(() => memo('adminlive', 4e3, liveActivity)));
 
 // ---------------- one account's data, read-only ----------------
 async function accountWs(id) {
@@ -154,7 +158,7 @@ r.get('/accounts/:ws', ah(async (req) => {
     },
     // getting started (onboarding.js): each step with when it happened, and how far the welcome tour was read
     onboarding: owner ? await onboardingOf(owner) : null,
-    projects: await Promise.all(projects.map(async (p) => ({ id: String(p._id), name: p.name, country: p.country, source: p.source || 'search', createdAt: p.createdAt, ...(await projectStats(p)) }))),
+    projects: await statsForProjects(w._id, projects).then((st) => projects.map((p, i) => ({ id: String(p._id), name: p.name, country: p.country, source: p.source || 'search', createdAt: p.createdAt, ...st[i] }))),
   };
 }));
 
@@ -188,7 +192,7 @@ r.get('/accounts/:ws/export.csv', ah(async (req, res) => {
   const query = projectId ? { ...q } : q;
   const cursor = projectId
     ? col('leads').find({ ...buildFilter(w._id, query), projectIds: oid(projectId) }).sort({ updatedAt: -1 })
-    : leadsCursor(w._id, query, { limit: 100000 });
+    : leadsCursor(w._id, query, { limit: NO_LIMIT });
   for await (const l of cursor) if (!res.write(line(leadRow(l)))) await once(res, 'drain');
   res.end();
 }));

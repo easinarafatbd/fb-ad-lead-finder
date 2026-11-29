@@ -2,6 +2,19 @@ export const uniq = (arr) => [...new Set((arr || []).filter(Boolean).map((x) => 
 
 export const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/**
+ * What a Page's link names it by, lowercased — "shopname", or the number of a profile.php?id= / people/…/123 link.
+ * Saved on the page (urlKey, indexed): a pasted link finds the page we already have without reading every link.
+ */
+export function urlKeyOf(url) {
+  const m = String(url || '').toLowerCase().match(/facebook\.com\/([^?#]*)(?:\?([^#]*))?/);
+  if (!m) return '';
+  const parts = m[1].split('/').filter(Boolean);
+  if (parts[0] === 'profile.php') return new URLSearchParams(m[2] || '').get('id') || '';
+  if (['people', 'pages', 'pg'].includes(parts[0])) return parts.find((p) => /^\d{5,}$/.test(p)) || '';
+  return parts[0] || '';
+}
+
 export function startOfToday() {
   const d = new Date();
   d.setHours(0, 0, 0, 0);

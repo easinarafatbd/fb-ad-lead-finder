@@ -9,14 +9,15 @@ import { accountOf, requirePerk } from './billing.js';
 import { checkSearchQuota } from './routes.js';
 import { kickAdlibCollector } from './adlibCollector.js';
 import { deleteProject, deleteSheetDocs, itemCount, loadSheet, oid, projectStats, queuePages, saveSheet } from './projects.js';
+import { statsChanged, statsForProjects } from './projectStats.js';
 
 const r = express.Router();
 const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).then((out) => out !== undefined && !res.headersSent && res.json(out)).catch(next);
 const notFound = (res, what) => res.status(404).json({ error: `${what} not found` });
 
-const itemDTO = async (it) => ({
+const itemDTO = async (it, stats) => ({
   id: String(it._id), projectId: String(it.projectId), parentId: it.parentId ? String(it.parentId) : null,
-  type: it.type, name: it.name, kind: it.kind, filter: it.filter, auto: !!it.auto, createdAt: it.createdAt, count: await itemCount(it),
+  type: it.type, name: it.name, kind: it.kind, filter: it.filter, auto: !!it.auto, createdAt: it.createdAt, count: await itemCount(it, stats),
 });
 const projectOf = (req, id) => col('projects').findOne({ _id: oid(id), workspaceId: req.ws });
 const itemOf = (req, id, extra = {}) => col('items').findOne({ _id: oid(id), workspaceId: req.ws, ...extra });
@@ -25,7 +26,20 @@ const itemOf = (req, id, extra = {}) => col('items').findOne({ _id: oid(id), wor
 r.get('/projects', ah(async (req) => {
   const projects = await col('projects').find({ workspaceId: req.ws }).sort({ createdAt: -1 }).toArray();
   // source: 'search' (a keyword in the Ad Library) or 'links' (pasted Page links) — the Projects page tabs
-  return Promise.all(projects.map(async (p) => ({ id: String(p._id), name: p.name, keyword: p.keyword, country: p.country, source: p.source || 'search', createdAt: p.createdAt, ...(await projectStats(p)) })));
+  // every project's numbers in one go (counted ahead — projectStats.js), not 6 queries per project
+  const stats = await statsForProjects(req.ws, projects);
+  return projects.map((p, i) => ({ id: String(p._id), name: p.name, keyword: p.keyword, country: p.country, source: p.source || 'search', createdAt: p.createdAt, ...stats[i] }));
+}));
+
+/** The newest few projects and how many there are — for Home (not the whole list of thousands). */
+r.get('/projects/recent', ah(async (req) => {
+  const limit = Math.min(20, Math.max(1, Number(req.query.limit) || 6));
+  const [total, projects] = await Promise.all([
+    col('projects').countDocuments({ workspaceId: req.ws }),
+    col('projects').find({ workspaceId: req.ws }).sort({ createdAt: -1 }).limit(limit).toArray(),
+  ]);
+  const stats = await statsForProjects(req.ws, projects);
+  return { total, projects: projects.map((p, i) => ({ id: String(p._id), name: p.name, keyword: p.keyword, country: p.country, source: p.source || 'search', createdAt: p.createdAt, ...stats[i] })) };
 }));
 
 /**
@@ -177,11 +191,15 @@ r.get('/projects/:id/items', ah(async (req, res) => {
   if (!p) return notFound(res, 'Project');
   const parent = req.query.parent ? await itemOf(req, req.query.parent, { projectId: p._id }) : null;
   if (req.query.parent && !parent) return notFound(res, 'Folder');
-  const items = await col('items').find({ projectId: p._id, parentId: parent ? parent._id : null }).sort({ type: -1, createdAt: 1 }).toArray();
+  const [items, stats] = await Promise.all([
+    col('items').find({ projectId: p._id, parentId: parent ? parent._id : null }).sort({ type: -1, createdAt: 1 }).toArray(),
+    projectStats(p),
+  ]);
   return {
-    project: { id: String(p._id), name: p.name, keyword: p.keyword, country: p.country, source: p.source || 'search', createdAt: p.createdAt, ...(await projectStats(p)) },
+    project: { id: String(p._id), name: p.name, keyword: p.keyword, country: p.country, source: p.source || 'search', createdAt: p.createdAt, ...stats },
     path: parent ? await breadcrumb(parent) : [],
-    items: await Promise.all(items.map(itemDTO)),
+    // the sheets' row counts come from the same counted numbers (no count per sheet)
+    items: await Promise.all(items.map((it) => itemDTO(it, stats))),
   };
 }));
 
