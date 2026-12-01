@@ -28,13 +28,28 @@ export function ago(iso) {
 export const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 
 /** One colour per category (the last one, "Other", is grey) — the same rule as the admin map. */
-export function categoryColors(n) {
-  return Array.from({ length: n }, (_, i) => {
-    if (i === n - 1) return '#9491aa';
-    const h = (i * 137.508 + 250) % 360;
-    return `hsl(${h.toFixed(0)} 72% 58%)`;
-  });
+// One meaning per colour: a dot's colour is its category's family (8 families + Other), shown in the map's legend.
+export const FAMILIES = [
+  { key: 'fashion', label: 'Fashion', color: '#7C6CF6', re: /cloth|apparel|fashion|boutique|wear|shoe|footwear|jewel|saree|bag|baby|kids|children/i },
+  { key: 'beauty', label: 'Beauty & care', color: '#E86FA8', re: /beauty|cosmetic|skin|salon|spa\b|hair|personal care|makeup/i },
+  { key: 'food', label: 'Food & grocery', color: '#F29A4A', re: /food|restaurant|grocer|cafe|bakery|kitchen|cater|snack|sweet|meat|fish|organic/i },
+  { key: 'health', label: 'Health & medical', color: '#2FBF93', re: /medical|health|hospital|clinic|doctor|pharma|dental|diagnos|fitness|gym/i },
+  { key: 'education', label: 'Education', color: '#3B6EF5', re: /educat|school|college|universit|coaching|tutor|academy|training|course|book|library/i },
+  { key: 'electronics', label: 'Electronics', color: '#22A6C9', re: /electron|phone|mobile|gadget|computer|laptop|camera/i },
+  { key: 'home', label: 'Home & decor', color: '#B7895B', re: /home|decor|furniture|interior/i },
+  { key: 'services', label: 'Services', color: '#5B6478', re: /software|information technology|\bit\b|travel|agency|consult|business service|marketing|real estate|lawyer|legal|logistic|courier/i },
+  { key: 'other', label: 'Other', color: '#C9CED8', re: null },
+];
+export const OTHER_FAMILY = FAMILIES.length - 1;
+/** The family (index into FAMILIES) of a category name; "Health/beauty" is beauty, broad shop labels are Other. */
+export function familyOf(name) {
+  const s = String(name || '');
+  if (/^(other|product\/service|shopping & retail|shopping service|e-commerce website|local business|entrepreneur|digital creator|public figure)$/i.test(s)) return OTHER_FAMILY;
+  const k = FAMILIES.findIndex((f) => f.re && f.re.test(s));
+  return k < 0 ? OTHER_FAMILY : k;
 }
+/** Each category's colour = its family's colour (categories: the names from the server, in their order). */
+export const categoryColors = (categories) => categories.map((c) => FAMILIES[familyOf(c)].color);
 
 export const cn = (...a) => a.filter(Boolean).join(' ');
 

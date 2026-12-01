@@ -142,7 +142,7 @@ test('wall rest grows 30 → 60 min on the same IP', async () => {
   assert.equal((await col('proxystate').findOne({})).wallMin, 60);
 });
 
-test('a page walled on 6 different IPs is given up with the reason', async () => {
+test('a page walled on 3 different IPs is given up with the reason', async () => {
   await settings({ ips: 8 });
   await addPages(1);
   script.p0 = [{ kind: 'wall', detail: 'login' }];
@@ -150,7 +150,19 @@ test('a page walled on 6 different IPs is given up with the reason', async () =>
   const p = await page('p0');
   assert.equal(p.scrapeStatus, 'failed');
   assert.match(p.lastError, /only shows this page after login/);
-  assert.equal(p.loginWalls, 6);
+  assert.equal(p.loginWalls, 3);
+});
+
+test('a login-only page raises the wall rate of the first IP only — the others take a short break (Saudi search, 233 IPs made bad)', async () => {
+  await settings({ ips: 8 });
+  await addPages(1);
+  script.p0 = [{ kind: 'wall', detail: 'login' }];
+  await run();
+  const rows = await col('proxystate').find({ walls: { $gt: 0 } }).toArray();
+  assert.equal(rows.length, 1, 'only one IP has the wall on its record');
+  const breaks = await col('proxystate').find({ walls: { $exists: false }, wallUntil: { $gt: new Date() } }).toArray();
+  assert.equal(breaks.length, 2, 'the other two IPs only rest');
+  assert.ok(breaks.every((x) => x.wallUntil - Date.now() < 11 * 60e3), 'a short break (10 min)');
 });
 
 test('#3 a network error → page back to the queue (no retry used), that IP rests 10 min', async () => {

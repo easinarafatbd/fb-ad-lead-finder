@@ -23,7 +23,7 @@ import { CONNECT_BONUS, connectReady } from './mapConnect.js';
 const DAY = 86400e3;
 const EPOCH = Date.UTC(2025, 0, 1);
 const SNAPSHOT_MS = 15 * 60 * 1000;
-const TOP_CATS = 30;
+const TOP_CATS = 300; // the map colours every category by its family (mapsite lib/util.js), so the long tail is kept
 const FEED = 30;
 
 // ---------- masking (exported for the tests)

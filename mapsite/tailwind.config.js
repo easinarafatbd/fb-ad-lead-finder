@@ -15,12 +15,16 @@ export default {
       },
       keyframes: {
         'fade-up': { '0%': { opacity: '0', transform: 'translateY(18px)' }, '100%': { opacity: '1', transform: 'none' } },
+        'panel-in': { '0%': { opacity: '0', transform: 'translateX(24px)' }, '100%': { opacity: '1', transform: 'none' } },
+        'row-in': { '0%': { opacity: '0', transform: 'translateY(6px)' }, '100%': { opacity: '1', transform: 'none' } },
         marquee: { '0%': { transform: 'translateX(0)' }, '100%': { transform: 'translateX(-50%)' } },
         float: { '0%,100%': { transform: 'translateY(0) rotate(var(--r, 0deg))' }, '50%': { transform: 'translateY(-12px) rotate(var(--r, 0deg))' } },
         knob: { '0%,100%': { transform: 'translateX(0)' }, '50%': { transform: 'translateX(var(--k, 0.7em))' } },
       },
       animation: {
         'fade-up': 'fade-up 0.8s cubic-bezier(0.22, 1, 0.36, 1) both',
+        'panel-in': 'panel-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both',
+        'row-in': 'row-in 200ms ease-out both',
         marquee: 'marquee 50s linear infinite',
         float: 'float 7s ease-in-out infinite',
         knob: 'knob 3.2s ease-in-out infinite',

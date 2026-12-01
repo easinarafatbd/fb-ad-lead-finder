@@ -9,7 +9,7 @@ import { accountOf } from './billing.js';
 import { applyResult, ingestAds, syncLeads } from './leads.js';
 import { ensureProject, oid } from './projects.js';
 import { workerInfo } from './worker-state.js';
-import { pickProxy, proxyPool, proxyWorked, restProxy, restProxyBriefly } from './proxies.js';
+import { pickProxy, proxyPool, proxyWorked, restProxy, restProxyBriefly, restProxyForPage } from './proxies.js';
 import { claimPage, releasePage, wallOnPage } from './pageQueue.js';
 import { isTeamWorkspace, kickAdlibCollector, serverCollects, versionsOf } from './adlibCollector.js';
 import { aboutUrl, mainUrl, startOfToday, uniq } from './util.js';
@@ -449,10 +449,14 @@ export async function recordWall(pageId, proxyId, { fromBrowser = false } = {}) 
   const s = await getSettings();
   const pool = proxyPool(s);
   const inPool = proxyId && pool.some((p) => p.id === proxyId);
+  // a page that already got a wall on another IP: this wall is the page's (it is shown only after login), so
+  // it counts against the page and the IP only takes a short break — such pages must not make good IPs "bad"
+  const before = pageId && inPool ? await col('pages').findOne({ pageId }, { projection: { loginWalls: 1, lastWallIp: 1 } }) : null;
+  const pageSuspect = (Number(before?.loginWalls) || 0) >= 1 && Boolean(before.lastWallIp) && before.lastWallIp !== proxyId;
   // the IP first: it rests (12 h when it is bad) — and a bad IP's wall says nothing about the page
-  const ip = inPool ? await restProxy(pool, proxyId) : null;
-  // the page goes back to the queue — or is given up after walls on too many (good) IPs
-  if (pageId) await wallOnPage(pageId, { pool: pool.length, count: !ip?.wasBad });
+  const ip = !inPool ? null : pageSuspect ? await restProxyForPage(pool, proxyId) : await restProxy(pool, proxyId);
+  // the page goes back to the queue — or is given up after walls on too many IPs
+  if (pageId) await wallOnPage(pageId, { pool: pool.length, count: pageSuspect || !ip?.wasBad, ip: inPool ? proxyId : '' });
   // pages are read on the server and Chrome (no proxy, this PC's own IP) got the wall: only Chrome takes the
   // break — the server's IPs are not affected
   if (fromBrowser && !proxyId && serverReads(s, pool)) {
@@ -465,7 +469,9 @@ export async function recordWall(pageId, proxyId, { fromBrowser = false } = {}) 
   // proxy pool: only the IP that got the wall rests; the worker goes on with the next IP
   if (inPool) {
     const out = ip;
-    const why = out.nowBad ? ' (a bad IP: Facebook asks it to log in most of the time — replace it in Webshare)' : '';
+    const why = pageSuspect
+      ? ' (the page asked for a login on another IP too — counted against the page, not the IP)'
+      : out.nowBad ? ' (a bad IP: Facebook asks it to log in most of the time — replace it in Webshare)' : '';
     await log('warn', `Login wall on proxy ${proxyId} — that IP rests ${out.wait} min${why}; ${out.left} of ${pool.length} IPs still working`);
     if (!out.allResting) return { ok: true, until: null };
     await activity('paused', `Facebook asked for a login on every proxy IP — continuing by itself at ${fmtTime(out.waitUntil)}`);

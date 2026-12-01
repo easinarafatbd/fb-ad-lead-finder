@@ -119,7 +119,7 @@ export default function DistrictPage({ slug, me, go, onOpenMap, onLogin }) {
                   <a href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-full bg-[#1877F2] px-3.5 py-2 text-sm font-semibold text-white hover:brightness-110"><Share2 className="h-4 w-4" /> Facebook</a>
                   <a href={`https://wa.me/?text=${encodeURIComponent(`${num(d.pages)} businesses in ${d.en} are advertising on Facebook — ${url}`)}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-full bg-[#25D366] px-3.5 py-2 text-sm font-semibold text-white hover:brightness-110"><Share2 className="h-4 w-4" /> WhatsApp</a>
                 </div>
-                <p className="mt-3 text-center text-xs text-ink-500">Signed in? Post it on Facebook and get <b>10 free credits</b> on the map.</p>
+                <p className="mt-3 text-center text-xs text-ink-500">Signed in? Post it on Facebook and get <b>60 free credits</b> on the map.</p>
               </div>
 
               {d.near.length > 0 && (

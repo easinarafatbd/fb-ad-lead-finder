@@ -9,7 +9,7 @@ import { queueVersion } from './queueSignal.js';
 export const STALE_WORK_MS = 5 * 60 * 1000; // a reader that went silent this long lost its page
 export const CHROME_GIVE_UP_MS = 24 * 3600e3; // a page only Chrome can read, and Chrome never did
 export const MAX_SERVER_MISSES = 3; // unknown answers before Chrome gets the page
-export const MAX_WALLS_POOL = 6; // login walls (each on another IP) before a page is given up
+export const MAX_WALLS_POOL = 3; // login walls (each on another IP) before a page is given up
 export const MAX_WALLS_SINGLE = 3; // … when there is one IP only
 
 // ---------------- taking turns (docs/ENGINE.md §2) ----------------
@@ -132,8 +132,9 @@ export async function failPage(pageId, reason, { name } = {}) {
  * A login wall while reading this page: back to the queue — or given up after too many walls.
  * `count: false` = the wall came from a bad IP (it walls almost everything): not held against the page.
  */
-export async function wallOnPage(pageId, { pool = 1, count = true } = {}) {
-  const p = await releasePage(pageId, count ? { inc: { loginWalls: 1 } } : {});
+export async function wallOnPage(pageId, { pool = 1, count = true, ip = '' } = {}) {
+  // lastWallIp: the next wall on ANOTHER IP is then the page's own (worker.js recordWall)
+  const p = await releasePage(pageId, count ? { inc: { loginWalls: 1 }, ...(ip ? { set: { lastWallIp: ip } } : {}) } : {});
   if (!count) return p;
   const max = pool > 1 ? MAX_WALLS_POOL : MAX_WALLS_SINGLE;
   if (p && p.loginWalls >= max) await failPage(pageId, 'Facebook only shows this page after login — skipped', { name: p.pageName });

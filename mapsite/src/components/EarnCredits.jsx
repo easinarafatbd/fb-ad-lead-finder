@@ -76,8 +76,8 @@ export default function EarnCredits({ acct, districts, total, dark, notice, onCl
         <div className="relative bg-gradient-to-br from-brand-600 to-brand-800 p-6 text-white">
           <button onClick={onClose} aria-label="Close" className="absolute right-4 top-4 rounded-full p-2 text-white/80 hover:bg-white/10 hover:text-white"><X className="h-5 w-5" /></button>
           <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/20"><Gift className="h-5 w-5" /></span>
-          <h2 id="earn-title" className="mt-3 font-display text-2xl font-extrabold tracking-tight">Get {totalFree} free credits</h2>
-          <p className="mt-1 text-sm text-white/85">1 credit shows one business in full: name, phone, WhatsApp, email and website.</p>
+          <h2 id="earn-title" className="mt-3 font-display text-2xl font-extrabold tracking-tight">Earn up to {totalFree} free credits</h2>
+          <p className="mt-1 text-sm text-white/85">1 credit unlocks one business: name, phone, WhatsApp, email, website and Facebook Page.</p>
           <div className="mt-4">
             <div className="flex justify-between text-xs font-semibold text-white/85">
               <span>{num(earned)} of {num(totalFree)} earned</span>
@@ -189,7 +189,7 @@ function PostSteps({ acct, districts, total, dark, onClaimed }) {
       <div className={cn('space-y-2 border-t p-5 text-center', dark ? 'border-white/10' : 'border-ink-100')}>
         <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-600"><Check className="h-6 w-6" /></span>
         <p className="font-display text-lg font-bold">You got {n} credits</p>
-        <p className="text-sm opacity-70">You now have {num(done.credits)} credits. Click any business on the map, then “View details”.</p>
+        <p className="text-sm opacity-70">You now have {num(done.credits)} credits. Click any business on the map, then “Unlock”.</p>
       </div>
     );
   }

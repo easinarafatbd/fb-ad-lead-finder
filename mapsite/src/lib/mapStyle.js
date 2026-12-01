@@ -12,8 +12,8 @@ const THEMES = {
     label: '#3C4043', labelHalo: '#FFFFFF', labelMinor: '#5F6368', water_label: '#3F7FC1', road_label: '#5F6368', poi: '#6B5E4A',
   },
   night: {
-    background: '#0E1626', land: '#111B2E', residential: '#14203A', park: '#13312A', wood: '#122D27', water: '#0A2B4E', waterway: '#0F3863',
-    building: '#1B2741', building3d: '#22304E', casing: '#0B1220', roadMinor: '#26324C', roadMajor: '#3B4A6B', roadMajorCase: '#1C2740',
+    background: '#0E1626', land: '#111B2E', residential: '#14203A', park: '#13312A', wood: '#122D27', water: '#10223F', waterway: '#132A4C',
+    building: '#1B2741', building3d: '#22304E', casing: '#0B1220', roadMinor: '#1E2A40', roadMajor: '#2C3B5A', buildingLine: 'rgba(255,255,255,0.12)', buildingOpacity: 0.6, roadMajorCase: '#1C2740',
     roadMotor: '#7A6431', roadMotorCase: '#3F3420', rail: '#2A3550', aeroway: '#1D2840', boundary: '#5E6E96',
     label: '#E3E8F2', labelHalo: '#0E1626', labelMinor: '#A5B0C6', water_label: '#6FA8DC', road_label: '#B5BED0', poi: '#C7B998',
   },
@@ -27,7 +27,10 @@ function paint(layer, t) {
     if (id === 'water') p['fill-color'] = t.water;
     else if (id === 'park') p['fill-color'] = t.park;
     else if (id.startsWith('landcover')) p['fill-color'] = t.wood;
-    else if (id === 'building') p['fill-color'] = t.building;
+    else if (id === 'building') {
+      p['fill-color'] = t.building;
+      if (t.buildingLine) p['fill-outline-color'] = t.buildingLine; // night: faint outlines, not bright white ones
+    }
     else if (id.startsWith('aeroway')) p['fill-color'] = t.aeroway;
     else if (id.startsWith('landuse')) p['fill-color'] = t.residential;
     else p['fill-color'] = t.land;
@@ -91,7 +94,7 @@ export async function mapStyle(theme = 'day', { labels = true, buildings3d = tru
           'fill-extrusion-color': t.building3d,
           'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 15, 0, 16, ['coalesce', ['get', 'render_height'], 8]],
           'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-          'fill-extrusion-opacity': 0.85,
+          'fill-extrusion-opacity': t.buildingOpacity ?? 0.85,
           'fill-extrusion-vertical-gradient': true,
         },
       });

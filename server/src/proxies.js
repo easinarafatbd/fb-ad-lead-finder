@@ -133,6 +133,19 @@ export async function restProxy(pool, id) {
 }
 
 /**
+ * A login wall from a page that already asked for a login on another IP: the page is the cause (Facebook shows
+ * some Pages only to logged-in visitors), not this IP. The IP only takes a short break — its wall rate is not
+ * raised, so such pages can't turn good IPs "bad" (a Saudi search of 16,000 pages made 233 of 250 IPs bad that way).
+ */
+export async function restProxyForPage(pool, id, minutes = 10) {
+  const until = new Date(Date.now() + minutes * 60e3);
+  await col('proxystate').updateOne({ _id: id, $or: [{ wallUntil: { $exists: false } }, { wallUntil: null }, { wallUntil: { $lt: until } }] }, { $set: { wallUntil: until } });
+  const st = await states(pool);
+  const left = pool.filter((p) => !resting(st.get(p.id))).length;
+  return { wait: minutes, wasBad: false, nowBad: false, left, allResting: left === 0, waitUntil: left ? null : (await pickProxy(pool)).waitUntil };
+}
+
+/**
  * The IP didn't connect (proxy down / refused): rest it a few minutes — not counted as a login wall.
  * Failing again and again without one page read in between (`netStreak`) = the IP is dead: it rests 12 h
  * instead of being tried every 10 minutes forever (3 dead IPs made 300 failed tries in 3 days).

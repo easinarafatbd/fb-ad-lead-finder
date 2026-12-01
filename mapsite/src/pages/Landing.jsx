@@ -1,7 +1,7 @@
 // The landing page — built to spread. Two ways in:
 //   • agencies & freelancers: "Find clients" → free account → the full map (and, later, FB Lead Finder for contacts)
 //   • business owners: "Find my business" → their own page with a shareable Advertiser Card (our brand on every share)
-// Everything here is counts and public facts; names behind the map need an account, contacts are never shown.
+// Everything here is counts and public facts; names and contacts are unlocked on the map (1 credit per business).
 import { useEffect, useMemo, useState } from 'react';
 import {
   Activity, ArrowRight, ArrowUpRight, BadgeCheck, BarChart3, Bell, Briefcase, Building2, CalendarClock, Clapperboard, Crosshair, Globe, Layers, Mail,
@@ -39,7 +39,7 @@ export default function Landing({ me, go, onOpenMap, onLogin, onLogout }) {
   const top = useMemo(() => (t ? t.districts.map((d, i) => ({ ...d, i })).sort((a, b) => b.pages - a.pages) : []), [t]);
   const districtsAll = useMemo(() => top.filter((d) => d.pages > 0).sort((a, b) => a.en.localeCompare(b.en)), [top]);
   const cats = t?.categories?.filter((c) => c.name !== 'Other').slice(0, 8) || [];
-  const colors = useMemo(() => categoryColors(t?.categories?.length || 2), [t]);
+  const colors = useMemo(() => categoryColors((t?.categories || []).map((c) => c.name)), [t]);
   const T = t?.totals;
   const S = t?.signals || {};
   const signedIn = me && me.user;
@@ -218,17 +218,17 @@ export default function Landing({ me, go, onOpenMap, onLogin, onLogout }) {
         </div>
       </section>
 
-      {/* ================= the poster: download, post, 10 free credits ================= */}
+      {/* ================= the poster: download, post, 60 free credits ================= */}
       <section id="poster" className="mx-auto max-w-7xl scroll-mt-24 px-5 py-16">
         <div className="grid items-center gap-10 rounded-[36px] bg-white p-6 shadow-card ring-1 ring-ink-200/70 sm:p-10 lg:grid-cols-[1fr_1.1fr]">
           <div>
-            <p className="chip"><Gift className="h-3.5 w-3.5" /> 10 free credits</p>
-            <h2 className="mt-4 font-display text-3xl font-extrabold leading-tight tracking-[-0.02em] sm:text-4xl">Post the live map. <span className="text-brand-600">Get 10 businesses free.</span></h2>
+            <p className="chip"><Gift className="h-3.5 w-3.5" /> 60 free credits</p>
+            <h2 className="mt-4 font-display text-3xl font-extrabold leading-tight tracking-[-0.02em] sm:text-4xl">Post the live map. <span className="text-brand-600">Unlock 60 businesses free.</span></h2>
             <ol className="mt-6 space-y-4">
               {[
                 ['Download the poster', 'All of Bangladesh, or your own district.'],
                 ['Post it on your Facebook', 'Public, with a line about it.'],
-                ['Paste the post link on the map', 'You get 10 credits. 1 credit shows one business in full — name, ad text and Facebook Page.'],
+                ['Paste the post link on the map', 'You get 60 credits. 1 credit unlocks one business: name, phone, WhatsApp, email, website and Facebook Page.'],
               ].map(([a, b], k) => (
                 <li key={a} className="flex gap-3">
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-600 text-sm font-bold text-white">{k + 1}</span>
@@ -350,7 +350,7 @@ export default function Landing({ me, go, onOpenMap, onLogin, onLogout }) {
             </div>
           </div>
           <div className="mx-auto flex max-w-7xl flex-col gap-4 px-5 py-8 text-sm text-white/70 md:flex-row md:items-center md:justify-between">
-            <p className="flex items-center gap-2"><ShieldCheck className="h-4 w-4" /> Data from public ads in the Meta Ad Library. Contacts are never shown on this site.</p>
+            <p className="flex items-center gap-2"><ShieldCheck className="h-4 w-4" /> Data from public ads in the Meta Ad Library.</p>
             <div className="flex flex-wrap items-center gap-5">
               <button onClick={() => setRemove(true)} className="hover:text-white">Remove my business</button>
               <a href="https://specter.monster" className="flex items-center gap-1.5 hover:text-white"><Building2 className="h-4 w-4" /> FB Lead Finder</a>
