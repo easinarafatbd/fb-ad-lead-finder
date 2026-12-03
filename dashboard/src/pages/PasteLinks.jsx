@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { AlertTriangle, CheckCircle2, ChevronDown, FileUp, FolderOpen, Info, Link2, Loader2, Zap } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, FileUp, FolderOpen, Info, Link2, Loader2, Play, Zap } from 'lucide-react';
 import { api } from '../lib/api';
 import { cn, formatNumber, timeAgo } from '../lib/utils';
 import { Button, PageHeader, Progress } from '../components/ui';
@@ -73,6 +73,20 @@ export default function PasteLinks() {
   }, [text]);
 
   // the batches of an uploaded file are shown with their file (Uploaded files), not one by one here
+  const [continuing, setContinuing] = useState(null);
+  // a list's stopped pages → read again (POST /jobs/:id/continue)
+  const continueList = async (j) => {
+    setContinuing(j.id);
+    try {
+      const r = await api(`/jobs/${j.id}/continue`, { method: 'POST' });
+      toast.success(`${formatNumber(r.pages)} pages of "${j.keyword}" are being read again`);
+      loadRecent();
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setContinuing(null);
+    }
+  };
   const loadRecent = () => api('/jobs').then((jobs) => setRecent(jobs.filter((j) => j.kind === 'links' && !j.dripId).slice(0, 8))).catch(() => {});
   const [uploads, setUploads] = useState({ allowed: false, drips: [] });
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -245,9 +259,15 @@ export default function PasteLinks() {
                           <>
                             <Progress value={j.pageCount ? (j.scraped / j.pageCount) * 100 : 0} />
                             <span className="mt-1 block text-[11px] tabular-nums text-slate-500">{formatNumber(j.scraped)}/{formatNumber(j.pageCount)} read</span>
+                            {j.stoppedPages > 0 && !j.pending && <span className="block text-[11px] font-medium tabular-nums text-rose-500">{formatNumber(j.stoppedPages)} stopped</span>}
                           </>
                         )}
                       </div>
+                      {j.stoppedPages > 0 && !j.pending && (
+                        <Button size="sm" variant="soft" loading={continuing === j.id} onClick={() => continueList(j)}>
+                          {continuing !== j.id && <Play className="h-3.5 w-3.5" />} Continue
+                        </Button>
+                      )}
                       {j.projectId && (
                         <Link to={`/projects/${j.projectId}`} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-indigo-600 hover:bg-indigo-50 dark:text-indigo-300 dark:hover:bg-indigo-500/10">
                           <FolderOpen className="h-3.5 w-3.5" /> Open

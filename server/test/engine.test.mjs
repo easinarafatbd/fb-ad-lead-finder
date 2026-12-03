@@ -647,6 +647,39 @@ test('the same keyword is not queued twice while it is waiting or collecting', a
   }
 });
 
+test('pasted links stopped with Stop: the list shows its stopped pages, and Continue queues only those again', async () => {
+  const { default: routes } = await import('../src/routes.js');
+  const user = { _id: new ObjectId(), role: 'admin' };
+  const app = express().use(express.json()).use((req, _res, next) => ((req.ws = WS), (req.user = user), next())).use('/api', routes);
+  const srv = app.listen(0);
+  const url = (p) => `http://127.0.0.1:${srv.address().port}/api${p}`;
+  try {
+    const { insertedId: jobId } = await col('jobs').insertOne({ workspaceId: WS, kind: 'links', keyword: 'Links — 29 Nov', country: 'ALL', phase: 'collected', pageIds: ['l1', 'l2', 'l3'], createdAt: new Date() });
+    const lead = (pageId, scrapeStatus) => ({ workspaceId: WS, pageId, scrapeStatus, jobIds: [String(jobId)], createdAt: new Date() });
+    await col('leads').insertMany([lead('l1', 'done'), lead('l2', 'stopped'), lead('l3', 'stopped')]);
+    await col('pages').insertMany([
+      { pageId: 'l1', scrapeStatus: 'done', retries: 0 },
+      { pageId: 'l2', scrapeStatus: 'stopped', retries: 2 },
+      { pageId: 'l3', scrapeStatus: 'stopped', retries: 0 },
+    ]);
+    const row = (await (await fetch(url('/jobs'))).json()).find((j) => j.id === String(jobId));
+    assert.equal(row.stoppedPages, 2, 'the list knows 2 pages were stopped');
+    assert.equal(row.scraped, 1);
+
+    const r = await (await fetch(url(`/jobs/${jobId}/continue`), { method: 'POST' })).json();
+    assert.equal(r.pages, 2);
+    const st = Object.fromEntries((await col('pages').find({ pageId: { $in: ['l1', 'l2', 'l3'] } }).toArray()).map((p) => [p.pageId, p.scrapeStatus]));
+    assert.deepEqual(st, { l1: 'done', l2: 'pending', l3: 'pending' }, 'the read page is not read again');
+    assert.equal(await col('leads').countDocuments({ workspaceId: WS, jobIds: String(jobId), scrapeStatus: 'pending' }), 2);
+    assert.equal((await col('pages').findOne({ pageId: 'l2' })).retries, 0, 'a fresh start');
+
+    const again = await fetch(url(`/jobs/${jobId}/continue`), { method: 'POST' });
+    assert.equal(again.status, 409, 'nothing stopped any more');
+  } finally {
+    srv.close();
+  }
+});
+
 test('Computers: a PC with "Runs Dashboard searches" off never gets one; the search remembers which PC runs it', async () => {
   const { default: workerRoutes } = await import('../src/worker.js');
   await col('pcs').deleteMany({});

@@ -130,8 +130,24 @@ export function AdStatusCounts({ projectId = null, refreshKey = 0, compact = fal
     };
   }, [projectId, refreshKey]);
   const total = c ? AD_STATUS_ORDER.reduce((n, k) => n + (c[k] || 0), 0) : 0;
+  // the two groups: leads we have Ad Library data for (seen in a search, or checked) vs leads never checked
+  const withData = c ? (c.live || 0) + (c.ran || 0) + (c.none || 0) : 0;
+  const q = projectId ? `&project=${projectId}` : '';
+  const groups = [
+    { key: 'with', to: `/leads?ads=live,ran,none${q}`, n: withData, label: 'With Ad Library data', hint: 'Ads seen in the Ad Library, or checked', cls: 'border-emerald-200 bg-emerald-50/60 hover:bg-emerald-50 dark:border-emerald-500/30 dark:bg-emerald-500/10', num: 'text-emerald-700 dark:text-emerald-300' },
+    { key: 'without', to: `/leads?ads=unchecked${q}`, n: c?.unchecked || 0, label: 'No Ad Library data', hint: 'Lead only — ads never checked', cls: 'border-dashed border-slate-300 bg-white hover:bg-slate-50 dark:border-white/20 dark:bg-transparent dark:hover:bg-white/5', num: 'text-slate-700 dark:text-slate-200' },
+  ];
   return (
     <div>
+      <div className="mb-3 grid grid-cols-2 gap-2">
+        {groups.map((g) => (
+          <Link key={g.key} to={g.to} className={cn('rounded-xl border p-2.5 transition', g.cls)} title={`Open these leads — ${g.hint.toLowerCase()}`}>
+            <span className={cn('block text-lg font-bold tabular-nums leading-tight', g.num)}>{c ? formatNumber(g.n) : '…'}</span>
+            <span className="block text-[11px] font-semibold text-slate-700 dark:text-slate-200">{g.label}</span>
+            <span className="block text-[10px] text-slate-500 dark:text-slate-400">{c && total ? `${Math.round((g.n / total) * 100)}% · ` : ''}{g.hint}</span>
+          </Link>
+        ))}
+      </div>
       {/* the share of each status as one bar */}
       <div className="flex h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-white/10" aria-hidden="true">
         {c &&

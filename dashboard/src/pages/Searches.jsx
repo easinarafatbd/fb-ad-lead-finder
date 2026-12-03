@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
 import {
-  Check, CheckCircle2, CircleStop, Clock, ExternalLink, FileSearch, FolderOpen, Hourglass, Info, Link2, Loader2, Lock, RotateCw, Search, Sparkles, Trash2, X,
+  Check, CheckCircle2, CircleStop, Clock, ExternalLink, FileSearch, FolderOpen, Hourglass, Info, Link2, Loader2, Lock, Play, RotateCw, Search, Sparkles, Trash2, X,
 } from 'lucide-react';
 import { api, extensionHere, kickExtension } from '../lib/api';
 import CountryPicker from '../components/CountryPicker';
@@ -31,8 +31,9 @@ const withVersions = (j) => (j.versionsSeen > (j.adsSeen || 0) ? ` (${formatNumb
 function stageOf(j) {
   if (j.phase === 'queued') return 'waiting';
   if (j.phase === 'collecting') return 'collecting';
-  if (j.phase === 'stopped') return j.pending > 0 ? 'reading' : 'stopped';
   if (j.pending > 0) return 'reading';
+  // stopped: the search itself, or pages of it that Stop cancelled (a paste of links has no search to stop)
+  if (j.phase === 'stopped' || j.stoppedPages > 0) return 'stopped';
   return 'done';
 }
 const STAGE = {
@@ -639,6 +640,20 @@ export default function Searches() {
   const [showAllBatches, setShowAllBatches] = useState(false);
   const [batchTab, setBatchTab] = useState('all');
   const [restarting, setRestarting] = useState(false);
+  const [continuing, setContinuing] = useState(null);
+  // a search's (or a paste of links') stopped pages → back into the reading queue
+  const continueJob = async (j) => {
+    setContinuing(j.id);
+    try {
+      const r = await api(`/jobs/${j.id}/continue`, { method: 'POST' });
+      toast.success(`${formatNumber(r.pages)} pages of "${j.keyword}" are being read again`);
+      load();
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setContinuing(null);
+    }
+  };
   // asked again only when a search changes phase (the list itself reloads every few seconds)
   const phaseKey = jobs ? jobs.map((j) => j.phase[0]).join('') : '';
   useEffect(() => {
@@ -1011,6 +1026,9 @@ export default function Searches() {
                       {/* status: a chip, and why it ended in a few words (the whole reason on hover) */}
                       <td className="px-3 py-4">
                         <StageChip stage={st} />
+                        {st === 'stopped' && j.stoppedPages > 0 && (
+                          <p className="mt-1.5 text-[11px] font-medium tabular-nums text-rose-500">{formatNumber(j.stoppedPages)} pages not read yet</p>
+                        )}
                         {why && (
                           <p className={cn('mt-1.5 flex items-center gap-1 text-[11px] font-medium', why[1])} title={j.endReasonText}>
                             <Info className="h-3 w-3 shrink-0" aria-hidden="true" /> <span className="truncate">{why[0]}</span>
@@ -1086,6 +1104,17 @@ export default function Searches() {
                             <a href={j.url} target="_blank" rel="noreferrer" title="Open in the Ad Library" aria-label="Open in the Ad Library" className="flex h-8 w-8 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-white/10">
                               <ExternalLink className="h-4 w-4" />
                             </a>
+                          )}
+                          {!['waiting', 'collecting', 'reading'].includes(st) && j.stoppedPages > 0 && (
+                            <button
+                              title={`Continue — read the ${j.stoppedPages} stopped pages`}
+                              aria-label={`Continue: read the ${j.stoppedPages} stopped pages`}
+                              disabled={continuing === j.id}
+                              onClick={() => continueJob(j)}
+                              className="flex h-8 w-8 items-center justify-center rounded-full text-emerald-600 transition hover:bg-emerald-50 disabled:opacity-40 dark:text-emerald-300 dark:hover:bg-emerald-500/10"
+                            >
+                              {continuing === j.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+                            </button>
                           )}
                           {['waiting', 'collecting'].includes(st) ? (
                             <button title="Stop this search" aria-label="Stop this search" onClick={() => stop(j)} className="flex h-8 w-8 items-center justify-center rounded-full text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/10">

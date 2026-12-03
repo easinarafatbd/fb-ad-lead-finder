@@ -161,7 +161,8 @@ const SELECTS = (meta) => [
   // where the lead came from: a keyword search or a pasted list of links (server: leads.js buildFilter)
   ['source', 'From anywhere', [['search', 'From searches'], ['links', 'From pasted links']]],
   // is the page running ads (server: adCheck.js)
-  ['ads', 'Any ad status', AD_STATUS_ORDER.map((k) => [k, AD_STATUS[k].long])],
+  // 'live,ran,none' = every lead we have Ad Library data for; 'unchecked' = the ones with none
+  ['ads', 'Any ad status', [['live,ran,none', 'With Ad Library data'], ...AD_STATUS_ORDER.map((k) => [k, k === 'unchecked' ? 'No Ad Library data (not checked)' : AD_STATUS[k].long])]],
   ['kw', 'All keywords', meta.keywords.map((k) => [k, k])],
   ['status', 'Any status', STATUSES.map((s) => [s, s])],
   ['minFollowers', 'Any followers', [['1000', '1K+ followers'], ['10000', '10K+ followers'], ['100000', '100K+ followers'], ['1000000', '1M+ followers']]],

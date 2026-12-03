@@ -17,6 +17,15 @@ import { AdCheckDialog, AdStatusCounts, useAdCheck } from '../components/AdCheck
 const VIEW_KEY = 'fblf_view';
 const PAGE_STEP = 120; // projects drawn at a time
 const SORT_KEY = 'fblf_project_sort';
+const ADVIEW_KEY = 'fblf_project_adview';
+// The projects page by Ad Library data: every lead, only the leads we have Ad Library data for (seen in a search
+// or checked: live / ran / none), or only the leads never checked. Tiles count that group; opening one shows those leads.
+const AD_VIEWS = {
+  all: { label: 'All leads' },
+  with: { label: 'With Ad Library data', ads: 'live,ran,none', word: 'with ad data' },
+  without: { label: 'No Ad Library data', ads: 'unchecked', word: 'no ad data' },
+};
+const withAdData = (p) => (p.adLive || 0) + (p.adRan || 0) + (p.adNone || 0);
 // How the project folders are ordered. `rank` = show #1, #2, #3… on the tiles (it means "biggest first").
 const byTime = (i) => new Date(i.createdAt || 0).getTime();
 const SORTS = {
@@ -32,25 +41,28 @@ const adLibUrl = (p) =>
   `https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=${p.country}&media_type=all&q=${encodeURIComponent(p.keyword)}&search_type=keyword_unordered`;
 
 function subtitle(item) {
+  if (item.type === 'project' && item.adView) return `${formatNumber(item.leads)} ${item.adView} · of ${formatNumber(item.allLeads)} leads`;
   if (item.type === 'project') return `${formatNumber(item.leads)} leads · ${formatNumber(item.withContact)} contact`;
   if (item.type === 'folder') return `${item.count} item${item.count === 1 ? '' : 's'}`;
   return `${formatNumber(item.count)} ${item.kind === 'ads' ? 'ads' : 'rows'}`;
 }
 
-/** "● 80 live · ● 12 ran" under a project — its leads by ad status (adCheck.js). Nothing until a page is checked. */
+/** "● 80 live · ● 12 ran · ● 40 no ad data" under a project — its leads by ad status (adCheck.js); "no ad data" = never checked. */
 function ProjectAdLine({ item, className }) {
+  const unchecked = Math.max(0, (item.allLeads ?? item.leads ?? 0) - withAdData(item));
   const parts = [
     ['adLive', 'live', 'bg-emerald-500'],
     ['adRan', 'ran before', 'bg-amber-500'],
     ['adNone', 'no ads', 'bg-slate-400'],
-  ].filter(([k]) => item[k] > 0);
+    ['unchecked', 'no ad data', 'bg-white ring-1 ring-slate-300 dark:bg-transparent dark:ring-white/30'],
+  ].map(([k, label, dot]) => [k, label, dot, k === 'unchecked' ? unchecked : item[k]]).filter((p) => p[3] > 0);
   if (item.type !== 'project' || !parts.length) return null;
   return (
     <span className={cn('flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[10px] font-medium text-slate-500 dark:text-slate-400', className)}>
-      {parts.map(([k, label, dot]) => (
+      {parts.map(([k, label, dot, n]) => (
         <span key={k} className="inline-flex items-center gap-1 tabular-nums">
           <span className={cn('h-1.5 w-1.5 rounded-full', dot)} aria-hidden="true" />
-          {formatNumber(item[k])} {label}
+          {formatNumber(n)} {label}
         </span>
       ))}
     </span>
@@ -395,6 +407,22 @@ export default function Explorer() {
       return 'newest';
     }
   });
+  const [adView, setAdViewState] = useState(() => {
+    try {
+      const v = localStorage.getItem(ADVIEW_KEY);
+      return AD_VIEWS[v] ? v : 'all';
+    } catch {
+      return 'all';
+    }
+  });
+  const setAdView = (v) => {
+    setAdViewState(v);
+    try {
+      localStorage.setItem(ADVIEW_KEY, v);
+    } catch {
+      /* ignore */
+    }
+  };
   const setSortMode = (s) => {
     setSort(s);
     try {
@@ -485,17 +513,25 @@ export default function Explorer() {
 
   const items = useMemo(() => {
     const list = atRoot
-      ? (projects || []).filter((p) => (source === 'all' || (p.source || 'search') === source) && (!countryF || p.country === countryF)).map((p) => ({ ...p, type: 'project' }))
+      ? (projects || [])
+          .filter((p) => (source === 'all' || (p.source || 'search') === source) && (!countryF || p.country === countryF))
+          .map((p) => {
+            if (adView === 'all') return { ...p, type: 'project' };
+            // count only this group: "Most leads first" then sorts by it, and empty projects drop out
+            const n = adView === 'with' ? withAdData(p) : Math.max(0, (p.leads || 0) - withAdData(p));
+            return { ...p, type: 'project', allLeads: p.leads || 0, leads: n, adView: AD_VIEWS[adView].word };
+          })
+          .filter((p) => adView === 'all' || p.leads > 0)
       : data?.items || [];
     // projects are ranked over the whole list, so "#3" stays #3 while you type in the search box
     if (atRoot) [...list].sort(SORTS[sort].cmp).forEach((p, i) => (p.rank = i + 1));
     const q = filter.trim().toLowerCase();
     const shown = q ? list.filter((i) => i.name.toLowerCase().includes(q)) : list;
     return atRoot ? shown.sort((a, b) => a.rank - b.rank) : shown;
-  }, [atRoot, projects, data, filter, sort, source, countryF]);
+  }, [atRoot, projects, data, filter, sort, source, countryF, adView]);
   // thousands of projects: draw the first ones, more on "Show more" (drawing 4,500 folders at once froze the page)
   const [limit, setLimit] = useState(PAGE_STEP);
-  useEffect(() => setLimit(PAGE_STEP), [atRoot, pid, fid, filter, sort, source, countryF]);
+  useEffect(() => setLimit(PAGE_STEP), [atRoot, pid, fid, filter, sort, source, countryF, adView]);
   const visible = useMemo(() => items.slice(0, limit), [items, limit]);
   const countOf = (s) => (projects || []).filter((p) => (s === 'all' || (p.source || 'search') === s) && (!countryF || p.country === countryF)).length;
   // projects per country, for the filter (only shown when there is more than one country)
@@ -518,7 +554,8 @@ export default function Explorer() {
 
   // ---------- actions ----------
   const open = (item) => {
-    if (item.type === 'project') openTo(`/projects/${item.id}`);
+    if (item.type === 'project' && item.adView) navigate(`/leads?project=${item.id}&ads=${AD_VIEWS[adView].ads}`); // just that group's leads
+    else if (item.type === 'project') openTo(`/projects/${item.id}`);
     else if (item.type === 'folder') openTo(`/projects/${pid}/f/${item.id}`);
     else openTo(`/projects/${pid}/s/${item.id}`);
   };
@@ -604,7 +641,8 @@ export default function Explorer() {
   };
 
   const selectedItem = items.find((i) => i.id === selected);
-  const detailProject = atRoot ? (selectedItem?.type === 'project' ? selectedItem : null) : data?.project;
+  // the details panel always shows the whole project (the ad-data view only changes what the tiles count)
+  const detailProject = atRoot ? (selectedItem?.type === 'project' ? (selectedItem.adView ? { ...selectedItem, leads: selectedItem.allLeads, adView: undefined } : selectedItem) : null) : data?.project;
   const crumbs = [
     { label: 'Projects', to: '/projects', icon: HardDrive },
     ...(data && !atRoot ? [{ label: data.project.name, to: `/projects/${pid}` }] : []),
@@ -733,7 +771,28 @@ export default function Explorer() {
           </>
         )}
         {atRoot && (
-          <label className="ml-auto flex items-center gap-2 text-xs font-medium text-slate-500">
+          <label className="ml-auto flex items-center gap-2 text-xs font-medium text-slate-500" title="Show projects by Ad Library data — opening a project then lists only those leads">
+            <Radar className="h-4 w-4" aria-hidden="true" />
+            <span className="hidden sm:inline">Ad data</span>
+            <select
+              value={adView}
+              onChange={(e) => setAdView(e.target.value)}
+              aria-label="Show projects by Ad Library data"
+              className={cn(
+                'h-9 rounded-xl border bg-white px-2.5 text-sm font-medium outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 dark:bg-slate-900 dark:focus:ring-indigo-500/20',
+                adView === 'all' ? 'border-slate-200 text-slate-700 dark:border-white/10 dark:text-slate-200' : 'border-emerald-300 text-emerald-800 dark:border-emerald-500/40 dark:text-emerald-200',
+              )}
+            >
+              {Object.entries(AD_VIEWS).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {atRoot && (
+          <label className="flex items-center gap-2 text-xs font-medium text-slate-500">
             <ArrowDownWideNarrow className="h-4 w-4" aria-hidden="true" />
             <span className="hidden sm:inline">Sort</span>
             <select
@@ -829,7 +888,7 @@ export default function Explorer() {
                       setSelected(item.id);
                       setMenu({ x: e.clientX, y: e.clientY, actions: itemActions(item) });
                     }}
-                    title={`${item.name} — double-click to open`}
+                    title={`${item.name} — double-click to open${item.adView ? ` its ${formatNumber(item.leads)} leads ${item.adView}` : ''}`}
                     className={cn(
                       'group relative flex w-full flex-col items-center rounded-xl border px-2 pb-3 pt-3 text-center transition-all duration-150',
                       selected === item.id

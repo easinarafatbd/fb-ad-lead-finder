@@ -464,6 +464,7 @@ async function jobCounts(ws, ids) {
           _id: '$jobIds',
           scraped: { $sum: { $cond: [{ $in: ['$s', ['done', 'failed']] }, 1, 0] } },
           pending: { $sum: { $cond: [{ $in: ['$s', ['pending', 'working']] }, 1, 0] } },
+          stopped: { $sum: { $cond: [{ $eq: ['$s', 'stopped'] }, 1, 0] } },
           withContact: { $sum: { $cond: ['$c', 1, 0] } },
         },
       },
@@ -495,7 +496,7 @@ r.get('/jobs', ah(async (req) => {
   return jobs.map((j) => {
     const c = counts.get(String(j._id)) || {};
     return {
-      ...jobDTO(j), projectId: j.projectId ? String(j.projectId) : null, scraped: c.scraped || 0, withContact: c.withContact || 0, pending: c.pending || 0,
+      ...jobDTO(j), projectId: j.projectId ? String(j.projectId) : null, scraped: c.scraped || 0, withContact: c.withContact || 0, pending: c.pending || 0, stoppedPages: c.stopped || 0,
       // which computer collected it: for the team only (a customer sees what was found, not where)
       pc: isAdmin(req) && j.collector ? (j.collector === 'server' ? 'Server (Background)' : names.get(j.collector) || null) : null,
       serverBackground: j.collector === 'server',
@@ -649,6 +650,20 @@ r.post('/jobs/:id/requeue', ah(async (req) => {
   );
   kickAdlibCollector().catch(() => {});
   return { ok: true };
+}));
+
+/**
+ * Continue the pages of one search (a keyword search or a paste of links) that Stop cancelled: they go back into the
+ * page queue for this account, like a project's "Restart stopped pages". Pages already read are not read again.
+ */
+r.post('/jobs/:id/continue', ah(async (req) => {
+  const j = await col('jobs').findOne({ _id: oid(req.params.id), workspaceId: req.ws }, { projection: { keyword: 1, projectId: 1 } });
+  if (!j) throw httpError(404, 'Search not found');
+  const pageIds = await col('leads').distinct('pageId', { workspaceId: req.ws, jobIds: String(j._id), scrapeStatus: 'stopped' });
+  if (!pageIds.length) throw httpError(409, 'No stopped pages to continue in this search');
+  const n = await queuePages(req.ws, pageIds);
+  await activity('resumed', `"${j.keyword}" — ${n} stopped pages queued again`, { workspaceId: req.ws, projectId: j.projectId });
+  return { pages: n };
 }));
 
 // ---------------- batches: the keywords that were started together ----------------
