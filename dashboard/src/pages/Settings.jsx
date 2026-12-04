@@ -197,23 +197,29 @@ function IpHealth({ status }) {
 }
 
 // ---------------- the two proxy groups: Static and Rotating ----------------
+/** One group of IPs as one row: its name, how many, on / off — the list itself opens with "Edit list". */
 function ProxyGroup({ id, title, hint, on, onToggle, value, onChange, count, placeholder, testing, onTest, note }) {
   const [show, setShow] = useState(false);
+  const [edit, setEdit] = useState(!count); // an empty group opens its box at once
   return (
     <div className={cn('rounded-xl border p-4 transition', on ? 'border-indigo-200 bg-indigo-50/30 dark:border-indigo-500/30 dark:bg-indigo-500/5' : 'border-slate-200 dark:border-white/10')}>
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="font-semibold">{title}</h3>
-            <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-bold tabular-nums text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-200">{count} lines</span>
-            <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-bold', on ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-slate-100 text-slate-500 dark:bg-white/10')}>
-              {on ? 'IN USE' : 'OFF'}
-            </span>
+            <span className="rounded-full bg-white px-2 py-0.5 text-xs font-bold tabular-nums text-slate-700 ring-1 ring-slate-200 dark:bg-white/10 dark:text-slate-200 dark:ring-white/10">{count} IPs</span>
           </div>
           <p className="mt-0.5 text-xs text-slate-500">{hint}</p>
         </div>
-        <Toggle id={`${id}-on`} checked={on} onChange={onToggle} label={on ? 'On' : 'Off'} />
+        <div className="flex items-center gap-3">
+          <Button size="sm" variant="ghost" onClick={() => setEdit((e) => !e)} aria-expanded={edit} aria-controls={`${id}-box`}>
+            {edit ? 'Close' : 'Edit list'} <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', edit && 'rotate-180')} aria-hidden="true" />
+          </Button>
+          <Toggle id={`${id}-on`} checked={on} onChange={onToggle} label={on ? 'On' : 'Off'} />
+        </div>
       </div>
+      {edit && (
+      <div id={`${id}-box`}>
       {note && <p className="mt-3 rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-900 dark:bg-sky-500/10 dark:text-sky-100">{note}</p>}
       <div className="mb-1.5 mt-3 flex items-center justify-between gap-2">
         <label htmlFor={id} className="label mb-0">One per line: host:port:user:pass</label>
@@ -238,9 +244,74 @@ function ProxyGroup({ id, title, hint, on, onToggle, value, onChange, count, pla
       )}
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <Button size="sm" loading={testing} onClick={onTest}><PlugZap className="h-3.5 w-3.5" /> Test the first line</Button>
-        <p className="text-xs text-slate-500">A login wall rests only the line that got it — the others keep reading.</p>
+        <p className="text-xs text-slate-500">Changes apply after Save.</p>
       </div>
+      </div>
+      )}
     </div>
+  );
+}
+
+/** The bad IPs, one per line, as Webshare wants them for "Replace Proxy". */
+const copyBadIps = (bad) =>
+  navigator.clipboard
+    .writeText(bad.map((p) => (p.group === 'rotating' ? p.label.split(' · ')[1] : p.label.split(' · ')[0].split(':')[0])).join('\n'))
+    .then(() => toast.success(`${bad.length} bad IPs copied`));
+
+/** The top of the proxy page: one plain sentence on how the IPs are doing, the main switch, and what to do if not. */
+function ProxyOverview({ on, onToggle, status, lines }) {
+  const bad = status.filter((p) => p.bad);
+  const resting = status.filter((p) => !p.bad && p.restingUntil);
+  const ready = status.length ? status.length - bad.length - resting.length : lines;
+  const tone = !on ? 'amber' : bad.length ? 'rose' : 'emerald';
+  const box = {
+    amber: 'border-amber-200 bg-amber-50 dark:border-amber-500/30 dark:bg-amber-500/10',
+    rose: 'border-rose-200 bg-rose-50 dark:border-rose-500/30 dark:bg-rose-500/10',
+    emerald: 'border-emerald-200 bg-emerald-50 dark:border-emerald-500/30 dark:bg-emerald-500/10',
+  }[tone];
+  return (
+    <section className={cn('card border p-6', box)} aria-live="polite">
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white', tone === 'emerald' ? 'bg-emerald-500' : tone === 'rose' ? 'bg-rose-500' : 'bg-amber-500')}>
+            <Network className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <div>
+            <h2 className="font-display text-lg font-bold">
+              {!on ? 'The proxy is off' : bad.length ? `${bad.length} IPs are blocked by Facebook` : `All good — ${lines} IPs are reading pages`}
+            </h2>
+            <p className="mt-0.5 max-w-xl text-sm text-slate-600 dark:text-slate-300">
+              {!on
+                ? 'Pages are read from the server’s own IP, which Facebook blocks quickly. Turn the proxy on.'
+                : bad.length
+                  ? 'Replace them in Webshare: Proxy List → select them → Replace Proxy, then paste the new list below.'
+                  : 'Facebook pages are read through your proxy IPs. A blocked IP rests for a while by itself — the others keep going.'}
+            </p>
+          </div>
+        </div>
+        <Toggle id="pe" checked={on} onChange={onToggle} label={on ? 'On' : 'Off'} />
+      </div>
+      {on && (
+        <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-2">
+          {[
+            ['Ready', ready, 'bg-emerald-500'],
+            ['Resting a while', resting.length, 'bg-amber-400'],
+            ['Blocked', bad.length, 'bg-rose-500'],
+          ].map(([label, n, dot]) => (
+            <span key={label} className="inline-flex items-center gap-2 text-sm">
+              <span className={cn('h-2.5 w-2.5 rounded-full', dot)} aria-hidden="true" />
+              <span className="text-slate-600 dark:text-slate-300">{label}</span>
+              <b className="tabular-nums">{n}</b>
+            </span>
+          ))}
+          {bad.length > 0 && (
+            <Button size="sm" className="ml-auto" onClick={() => copyBadIps(bad)}>
+              <Copy className="h-3.5 w-3.5" aria-hidden="true" /> Copy the blocked IPs
+            </Button>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -333,7 +404,7 @@ export default function Settings() {
       proxyEnabled: Boolean(k.proxyEnabled), proxyHost: k.proxyHost || '', proxyPort: Number(k.proxyPort) || 44445,
       proxyUser: k.proxyUser || '', proxyPass: k.proxyPass || '', proxyList: k.proxyList || '',
       proxyStaticOn: k.proxyStaticOn !== false, resiOn: Boolean(k.resiOn), resiList: k.resiList || '',
-      serverReader: k.serverReader !== false, serverParallel: Number(k.serverParallel) || 5, ipGapSec: Number(k.ipGapSec) || 0,
+      serverReader: k.serverReader !== false, serverCollector: Boolean(k.serverCollector), serverParallel: Number(k.serverParallel) || 5, ipGapSec: Number(k.ipGapSec) || 0,
     } } : {}),
   });
   const apply = (r) => {
@@ -464,26 +535,16 @@ export default function Settings() {
         <div className="min-w-0 space-y-6">
           {tab === 'proxy' && k && (
             <>
-              <Card
-                icon={Network}
-                title="Proxy IPs"
-                text="Facebook pages are read through these IPs — the Ad Library and your own browsing never use them"
-                right={<Toggle id="pe" checked={k.proxyEnabled} onChange={setK('proxyEnabled')} label={k.proxyEnabled ? 'On' : 'Off'} />}
-              >
-                {!k.proxyEnabled && (
-                  <p className="mb-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
-                    The proxy is <b>off</b> — pages are read from the server's own IP, which Facebook blocks quickly. Turn it on (switch on the right).
-                  </p>
-                )}
-                <p className="mb-4 text-xs text-slate-500">
-                  Two groups, each with its own switch. Pages are read through the groups that are <b>on</b> — turn one off and the other does all the work.
-                  A group that is off keeps its counts, so you can switch back any time. Changes apply after Save.
-                </p>
-                <div className="space-y-4">
+              {/* 1. how it is going, in one sentence */}
+              <ProxyOverview on={Boolean(k.proxyEnabled)} onToggle={setK('proxyEnabled')} status={proxyStatus} lines={(k.proxyStaticOn !== false ? proxyLines.length : 0) + (k.resiOn ? resiLines.length : 0)} />
+
+              {/* 2. the IP lists — one row each */}
+              <Card icon={ShieldCheck} title="Your IPs" text="Two lists from Webshare. The ones that are On do the work — turn one off and the other carries on.">
+                <div className="space-y-3">
                   <ProxyGroup
                     id="pl"
                     title="Static IPs"
-                    hint="Webshare Static Residential — fixed IPs, a lot of data included"
+                    hint="Fixed IPs — the main list"
                     on={k.proxyStaticOn !== false}
                     onToggle={setK('proxyStaticOn')}
                     value={k.proxyList || ''}
@@ -495,8 +556,8 @@ export default function Settings() {
                   />
                   <ProxyGroup
                     id="rl"
-                    title="Rotating residential"
-                    hint="Webshare Rotating Residential — home IPs from many countries, paid per GB (every line shares the same data)"
+                    title="Rotating IPs"
+                    hint="Home IPs from many countries — paid per GB"
                     on={Boolean(k.resiOn)}
                     onToggle={setK('resiOn')}
                     value={k.resiList || ''}
@@ -515,48 +576,61 @@ export default function Settings() {
                 </div>
               </Card>
 
-              {proxyGroups.some((g) => g.lines > 0) && (
-                <Card icon={Gauge} title="Static vs Rotating" text="What each group's IPs did — compare the wall % to see which one Facebook blocks less">
-                  <GroupCompare groups={proxyGroups} />
-                </Card>
-              )}
-
-              {proxyStatus.length > 1 && (
-                <Card icon={ShieldCheck} title="How the IPs are doing" text="Click a box to list only those IPs">
-                  <IpHealth status={proxyStatus} />
-                </Card>
-              )}
-
-              <Card icon={ShieldCheck} title="Facebook account (for comments)" text="Your own Facebook account — used only to read comments, replies and reactions of posts, videos and reels">
-                <FbAccountCard />
-              </Card>
-
-              <Card icon={Server} title="Reading & collecting on the server" text="The server collects Ad Library searches and reads pages in the background through your proxy pool — no Chrome needed">
+              {/* 3. what the server does by itself */}
+              <Card icon={Server} title="Work on the server" text="So nobody has to keep Chrome open">
                 <div className="divide-y divide-slate-100 dark:divide-white/10">
                   <Toggle
                     id="sc"
                     checked={Boolean(k.serverCollector)}
                     onChange={setK('serverCollector')}
-                    label="Collect the team's Ad Library searches on the server (background)"
-                    help="The team's (admin / Internal plan) searches are collected on the server through the Rotating/Static proxy pool — no Chrome tab or extension needed. Customers' searches always run in their own Chrome extension; their pages are read here through the proxy pool."
+                    label="Run the team's searches on the server"
+                    help="Your own (team) searches collect ads in the background. Customers' searches always run in their own Chrome."
                   />
                   <Toggle
                     id="sr"
                     checked={serverOn}
                     onChange={setK('serverReader')}
-                    label="Read pages on the server (fast)"
-                    help="~200 KB per page. Off = Chrome reads the pages one at a time."
+                    label="Read the pages on the server"
+                    help="Fast, many at a time. Off = Chrome reads them one by one."
                   />
                 </div>
-                {serverOn && (
-                  <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                    <NumberField id="spar" label="Pages at the same time" unit="pages" min={1} max={20} value={k.serverParallel ?? 5} onChange={setK('serverParallel')} help="Each one uses its own IP (at most the number of IPs)" />
-                    <NumberField id="gap" label="Rest per IP" unit="sec" min={0} max={600} value={k.ipGapSec ?? 20} onChange={setK('ipGapSec')} help="One IP opens at most one page every this many seconds" />
-                  </div>
-                )}
               </Card>
 
-              <Disclosure title="Single proxy (old setup — used only when the list above is empty)">
+              {/* 4. the team's Facebook account — only for reading comments */}
+              <Card icon={ShieldCheck} title="Facebook account (for comments)" text="Used only to read comments and reactions of posts, videos and reels">
+                <FbAccountCard />
+              </Card>
+
+              {/* 5. everything for experts, folded */}
+              <Disclosure title="Advanced — speed, IP details, the old single proxy">
+                <div className="space-y-8">
+                  {serverOn && (
+                    <div>
+                      <h3 className="text-sm font-semibold">Speed</h3>
+                      <p className="mb-3 text-xs text-slate-500">Faster = more pages a minute, but Facebook blocks the IPs sooner.</p>
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <NumberField id="spar" label="Pages at the same time" unit="pages" min={1} max={20} value={k.serverParallel ?? 5} onChange={setK('serverParallel')} help="Each one uses its own IP (at most the number of IPs)" />
+                        <NumberField id="gap" label="Rest per IP" unit="sec" min={0} max={600} value={k.ipGapSec ?? 20} onChange={setK('ipGapSec')} help="One IP opens at most one page every this many seconds" />
+                      </div>
+                    </div>
+                  )}
+                  {proxyGroups.some((g) => g.lines > 0) && (
+                    <div>
+                      <h3 className="text-sm font-semibold">Static vs Rotating</h3>
+                      <p className="mb-3 text-xs text-slate-500">What each list did — the lower the wall %, the less Facebook blocks it.</p>
+                      <GroupCompare groups={proxyGroups} />
+                    </div>
+                  )}
+                  {proxyStatus.length > 1 && (
+                    <div>
+                      <h3 className="text-sm font-semibold">Every IP</h3>
+                      <p className="mb-3 text-xs text-slate-500">Click a box to list only those IPs.</p>
+                      <IpHealth status={proxyStatus} />
+                    </div>
+                  )}
+                  <div>
+                    <h3 className="text-sm font-semibold">Single proxy (old setup)</h3>
+                    <p className="mb-3 text-xs text-slate-500">Used only when both lists above are empty.</p>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
                     <label htmlFor="ph" className="label">Host</label>
@@ -573,6 +647,8 @@ export default function Settings() {
                   <div>
                     <label htmlFor="pw" className="label">Password</label>
                     <input id="pw" type="password" autoComplete="new-password" className="input" value={k.proxyPass || ''} onChange={setK('proxyPass')} />
+                  </div>
+                </div>
                   </div>
                 </div>
               </Disclosure>

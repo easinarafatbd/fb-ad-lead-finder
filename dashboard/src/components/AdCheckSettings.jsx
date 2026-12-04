@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
-import { ArrowRight, ChevronDown, Radar, Save } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, Radar, Save } from 'lucide-react';
 import { api } from '../lib/api';
 import { cn, formatNumber } from '../lib/utils';
 import { Button, Skeleton } from './ui';
@@ -17,6 +17,13 @@ const FIELDS = [
   ['sleepAfter', '“Quiet” after', 'checks', 'How many checks in a row without ads make a page quiet'],
   ['perDay', 'Automatic checks a day', 'pages', 'At most this many automatic checks a day (manual “Check ads” is not counted)'],
   ['lanes', 'Pages at the same time', 'pages', 'More = faster, but uses more of the Ad Library IPs (searches always go first)'],
+];
+
+// the three ready schedules for the automatic re-check (Normal = the defaults)
+const SCHEDULES = [
+  { id: 'often', name: 'Often', hint: 'Fresh news fast — uses the IPs most', values: { liveDays: 7, idleDays: 15, sleepDays: 30, sleepAfter: 3, perDay: 8000 } },
+  { id: 'normal', name: 'Normal', hint: 'The balance — recommended', values: { liveDays: 15, idleDays: 30, sleepDays: 60, sleepAfter: 3, perDay: 6000 } },
+  { id: 'rarely', name: 'Rarely', hint: 'Light on the IPs — slower news', values: { liveDays: 30, idleDays: 60, sleepDays: 90, sleepAfter: 3, perDay: 3000 } },
 ];
 
 /** The Ad check's own IPs: a separate engine that never takes the searches' IPs (server: proxies.js adCheckReserved). */
@@ -98,6 +105,8 @@ export default function AdCheckSettings() {
   };
   const dirty = FIELDS.some(([k]) => Number(form[k]) !== Number(d.settings[k]));
   const on = d.settings.auto;
+  // which of the three schedules is set now ('custom' = the admin's own numbers)
+  const current = SCHEDULES.find((p) => Object.entries(p.values).every(([k, v]) => Number(d.settings[k]) === v))?.id || 'custom';
 
   return (
     <div className="space-y-6">
@@ -155,16 +164,61 @@ export default function AdCheckSettings() {
           </div>
         )}
 
-        {/* the rule: open while it is on; folded away while it is off */}
-        <details open={on} className="group mt-5 rounded-xl border border-slate-200 dark:border-white/10">
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-sm font-semibold">
-            How often a page is checked {on ? '' : '(used only when this is on)'}
-            <ChevronDown className="h-4 w-4 text-slate-400 transition group-open:rotate-180" aria-hidden="true" />
+        {/* how often: three choices, one click each; your own numbers only behind "Set my own numbers" */}
+        <div className="mt-6">
+          <h3 className="text-sm font-semibold">
+            How often pages are checked again {!on && <span className="font-normal text-slate-400">— used when the switch is on</span>}
+          </h3>
+          <div role="radiogroup" aria-label="How often" className="mt-3 grid gap-3 sm:grid-cols-3">
+            {SCHEDULES.map((p) => {
+              const picked = current === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={picked}
+                  disabled={busy === 'rule'}
+                  onClick={() => !picked && save(p.values, 'rule')}
+                  className={cn(
+                    'rounded-2xl border p-4 text-left transition',
+                    picked ? 'border-indigo-400 bg-indigo-50/60 ring-2 ring-indigo-500/20 dark:border-indigo-400/60 dark:bg-indigo-500/10' : 'border-slate-200 hover:border-indigo-300 dark:border-white/10',
+                  )}
+                >
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="font-display text-base font-bold">{p.name}</span>
+                    {picked && <Check className="h-4 w-4 text-indigo-600 dark:text-indigo-300" aria-hidden="true" />}
+                  </span>
+                  <span className="mt-0.5 block text-xs text-slate-500">{p.hint}</span>
+                  <span className="mt-3 block space-y-1 text-xs text-slate-600 dark:text-slate-300">
+                    <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />Running ads — every <b>{p.values.liveDays} days</b></span>
+                    <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-slate-400" aria-hidden="true" />No ads — every <b>{p.values.idleDays} days</b></span>
+                    <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-slate-300 dark:bg-slate-600" aria-hidden="true" />Quiet for a long time — every <b>{p.values.sleepDays} days</b></span>
+                  </span>
+                  <span className="mt-3 block text-[11px] text-slate-400">At most {formatNumber(p.values.perDay)} pages a day</span>
+                </button>
+              );
+            })}
+          </div>
+          {current === 'custom' && (
+            <p className="mt-3 rounded-xl bg-slate-50 px-4 py-2.5 text-xs text-slate-600 dark:bg-white/5 dark:text-slate-300">
+              Your own numbers: running ads every <b>{d.settings.liveDays} days</b>, no ads every <b>{d.settings.idleDays} days</b>, quiet pages every{' '}
+              <b>{d.settings.sleepDays} days</b>, at most <b>{formatNumber(d.settings.perDay)}</b> a day.
+            </p>
+          )}
+          <p className="mt-3 text-[11px] text-slate-500">
+            A page that runs ads is worth watching closely; a page with no ads is looked at less often, and one that stays quiet ({d.settings.sleepAfter} checks in a row with no ads) even less.
+            This saves the IPs for the pages that matter.
+          </p>
+        </div>
+
+        <details className="group mt-4">
+          <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200">
+            Set my own numbers <ChevronDown className="h-3.5 w-3.5 transition group-open:rotate-180" aria-hidden="true" />
           </summary>
-          <div className="border-t border-slate-100 px-4 pb-4 pt-3 dark:border-white/5">
-            <p className="text-xs text-slate-500">Pages that advertise are checked more often; pages that stay quiet less often. Changes apply after Save.</p>
-            <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              {FIELDS.map(([k, label, unit, help]) => (
+          <div className="mt-3 rounded-xl border border-slate-200 p-4 dark:border-white/10">
+            <div className="grid gap-4 sm:grid-cols-2">
+              {FIELDS.filter(([k]) => !(k === 'lanes' && d.engine?.own)).map(([k, label, unit, help]) => (
                 <div key={k}>
                   <label htmlFor={`ac-${k}`} className="label">{label}</label>
                   <div className="relative">
