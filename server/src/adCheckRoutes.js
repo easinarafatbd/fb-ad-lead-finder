@@ -5,7 +5,7 @@ import { ObjectId } from 'mongodb';
 import { col, httpError, log } from './db.js';
 import { isTeamWorkspace } from './adlibCollector.js';
 import { updateSettings } from './settings.js';
-import { adAnalysis, adCalendar, adCalendarDay, compareRounds, compareRoundsRows, adCheckOverview, adStatusCounts, batchStatus, cancelBatch, listRounds, startAdCheckBatch, updateAdCheckSettings } from './adCheck.js';
+import { adAnalysis, adCalendar, adCalendarDay, compareRounds, compareRoundsRows, listCategories, adCheckOverview, adStatusCounts, batchStatus, cancelBatch, listRounds, startAdCheckBatch, updateAdCheckSettings } from './adCheck.js';
 
 const r = express.Router();
 const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).then((out) => out !== undefined && !res.headersSent && res.json(out)).catch(next);
@@ -37,8 +37,14 @@ r.get('/ad-check', ah(async (req) => {
   return { allowed: await canCheck(req), admin: req.user?.role === 'admin', current: await batchStatus(b) };
 }));
 
-// leads by ad status — one project (?projectId=) or all
-r.get('/ad-check/counts', ah(async (req) => adStatusCounts(req.ws, await projectOf(req, req.query.projectId))));
+// the Ad Tracker scope: a project (?projectId=) and/or a category (?category= — the first category of a page)
+const catOf = (v) => String(v || '').trim().slice(0, 120);
+
+// leads by ad status — one project / one category, or all
+r.get('/ad-check/counts', ah(async (req) => adStatusCounts(req.ws, await projectOf(req, req.query.projectId), catOf(req.query.category))));
+
+// the categories of the leads (one project or all), biggest first — the category picker
+r.get('/ad-check/categories', ah(async (req) => ({ categories: await listCategories(req.ws, await projectOf(req, req.query.projectId)) })));
 
 // "Check ads": { projectId? (none = every project), only: 'unchecked' | 'all' }
 r.post('/ad-check/batches', ah(async (req) => {
@@ -50,16 +56,16 @@ r.post('/ad-check/batches', ah(async (req) => {
   }
   const projectId = await projectOf(req, req.body?.projectId);
   const only = ['all', 'checked'].includes(req.body?.only) ? req.body.only : 'unchecked';
-  const b = await startAdCheckBatch({ ws: req.ws, userId: req.user._id, projectId, only });
+  const b = await startAdCheckBatch({ ws: req.ws, userId: req.user._id, projectId, only, category: catOf(req.body?.category) });
   return batchStatus(b);
 }));
 
-// the rounds (each manual check, with what it found) — one project (?projectId=) or all
-r.get('/ad-check/rounds', ah(async (req) => ({ rounds: await listRounds(req.ws, await projectOf(req, req.query.projectId)) })));
+// the rounds (each manual check, with what it found) — one project / one category, or all
+r.get('/ad-check/rounds', ah(async (req) => ({ rounds: await listRounds(req.ws, await projectOf(req, req.query.projectId), 50, catOf(req.query.category)) })));
 
-// the calendar: a month's days (?month=YYYY-MM), one day's detail (?date=YYYY-MM-DD) — one project or all
-r.get('/ad-check/calendar', ah(async (req) => adCalendar(req.ws, String(req.query.month || ''), await projectOf(req, req.query.projectId))));
-r.get('/ad-check/calendar/day', ah(async (req) => adCalendarDay(req.ws, String(req.query.date || ''), await projectOf(req, req.query.projectId))));
+// the calendar: a month's days (?month=YYYY-MM), one day's detail (?date=YYYY-MM-DD) — one project / category or all
+r.get('/ad-check/calendar', ah(async (req) => adCalendar(req.ws, String(req.query.month || ''), await projectOf(req, req.query.projectId), catOf(req.query.category))));
+r.get('/ad-check/calendar/day', ah(async (req) => adCalendarDay(req.ws, String(req.query.date || ''), await projectOf(req, req.query.projectId), catOf(req.query.category))));
 
 // the analysis: ?from=YYYY-MM&to=YYYY-MM&category=&projectId=
 r.get('/ad-check/analysis', ah(async (req) =>

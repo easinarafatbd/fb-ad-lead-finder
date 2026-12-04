@@ -56,7 +56,7 @@ function CatBars({ title, rows, bar }) {
   );
 }
 
-export default function AdCompare({ projectId, names }) {
+export default function AdCompare({ projectId, category, names }) {
   const [rounds, setRounds] = useState(null);
   const [a, setA] = useState('');
   const [b, setB] = useState('');
@@ -67,7 +67,7 @@ export default function AdCompare({ projectId, names }) {
 
   useEffect(() => {
     setRounds(null);
-    api(`/ad-check/rounds${projectId ? `?projectId=${projectId}` : ''}`).then(
+    api(`/ad-check/rounds?${qs({ projectId, category })}`).then(
       (x) => {
         const list = x.rounds.filter(comparable);
         setRounds(list);
@@ -76,7 +76,7 @@ export default function AdCompare({ projectId, names }) {
       },
       () => setRounds([]),
     );
-  }, [projectId]);
+  }, [projectId, category]);
   useEffect(() => setPage(1), [a, b, group]);
   useEffect(() => {
     if (!a || !b || a === b) return setD(null);
@@ -88,7 +88,7 @@ export default function AdCompare({ projectId, names }) {
     };
   }, [a, b, group, page]);
 
-  const label = useMemo(() => (r) => `${when(r.createdAt)} · ${r.projectId ? names.get(r.projectId) || 'A project' : 'All projects'} · ${formatNumber(r.total)} pages`, [names]);
+  const label = useMemo(() => (r) => `${when(r.createdAt)} · ${r.projectId ? names.get(r.projectId) || 'A project' : 'All projects'}${r.category ? ` · ${r.category}` : ''} · ${formatNumber(r.total)} pages`, [names]);
   const csv = async () => {
     setBusy(true);
     try {

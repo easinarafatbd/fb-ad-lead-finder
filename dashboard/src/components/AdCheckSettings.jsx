@@ -40,7 +40,7 @@ function EngineIps({ d, onSaved }) {
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="font-display font-bold">Its own engine</h2>
         <span className={cn('rounded-full px-2.5 py-0.5 text-xs font-semibold', e.own ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300')}>
-          {e.own ? `Own IPs: ${e.ips}` : 'Shares the IPs with the searches'}
+          {e.own ? `Own IPs: ${e.ips} · ${e.lanes} pages at a time` : 'Shares the IPs with the searches'}
         </span>
       </div>
       <p className="mt-0.5 max-w-2xl text-xs text-slate-500">
@@ -57,7 +57,8 @@ function EngineIps({ d, onSaved }) {
         </Button>
       </div>
       <p id="ac-reserve-help" className="mt-1.5 text-[11px] text-slate-500">
-        5–10 is a good start. 0 = share them (like before). The last IPs of the static list are taken, at most half of it. The main engine keeps {formatNumber(e.mainIps)} IPs.
+        Up to 50. Every 6 IPs carry one page at a time (50 IPs → 8 pages at once, about 3 pages a second), each IP used in turn. 0 = share them (like before).
+        The last IPs of the static list are taken, at most half of it. The main engine keeps {formatNumber(e.mainIps)} IPs.
       </p>
     </section>
   );

@@ -210,19 +210,20 @@ function Categories({ rows, more, picked, onPick, projectId }) {
   );
 }
 
-export default function AdAnalysis({ projectId }) {
+export default function AdAnalysis({ projectId, category = '', onCategory }) {
   const now = bdMonth();
-  const [f, setF] = useState({ from: shift(now, -11), to: now, category: '' });
+  const [range, setF] = useState({ from: shift(now, -11), to: now });
+  const f = { ...range, category };
   const [metric, setMetric] = useState('ads');
   const [d, setD] = useState(null);
   useEffect(() => {
     let live = true;
     setD(null);
-    api(`/ad-check/analysis?${qs({ ...f, projectId })}`).then((x) => live && setD(x), () => live && setD({ error: true }));
+    api(`/ad-check/analysis?${qs({ ...range, category, projectId })}`).then((x) => live && setD(x), () => live && setD({ error: true }));
     return () => {
       live = false;
     };
-  }, [f, projectId]);
+  }, [range, category, projectId]);
   const preset = (n) => setF((x) => ({ ...x, from: shift(now, -(n - 1)), to: now }));
   const months = (() => {
     const [a, b] = [f.from, f.to].map((m) => m.split('-').map(Number));
@@ -255,17 +256,9 @@ export default function AdAnalysis({ projectId }) {
             </button>
           ))}
         </div>
-        <div className="min-w-[200px] flex-1 sm:flex-none">
-          <label htmlFor="an-cat" className="label">Category</label>
-          <select id="an-cat" className="input h-10 w-full sm:w-64" value={f.category} onChange={(e) => setF((x) => ({ ...x, category: e.target.value }))}>
-            <option value="">All categories</option>
-            {(d?.allCategories || (f.category ? [{ name: f.category, leads: 0 }] : [])).map((c) => (
-              <option key={c.name} value={c.name}>{c.name}{c.leads ? ` (${formatNumber(c.leads)})` : ''}</option>
-            ))}
-          </select>
-        </div>
+        {/* the category is chosen at the top of the page (Category), or by clicking one in the list below */}
         {f.category && (
-          <Button variant="ghost" size="sm" onClick={() => setF((x) => ({ ...x, category: '' }))}>
+          <Button variant="ghost" size="sm" onClick={() => onCategory('')}>
             <X className="h-3.5 w-3.5" aria-hidden="true" /> {f.category}
           </Button>
         )}
@@ -292,7 +285,7 @@ export default function AdAnalysis({ projectId }) {
             <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
               {AD_STATUS_ORDER.map((k) => (
                 <li key={k}>
-                  <Link to={`/leads?${qs({ ads: k, project: projectId, cat: f.category })}`} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-slate-50 dark:hover:bg-white/5">
+                  <Link to={`/leads?${qs({ ads: k, project: projectId, cat: f.category === 'No category' ? '' : f.category })}`} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-slate-50 dark:hover:bg-white/5">
                     <span className={cn('h-2.5 w-2.5 rounded-full', AD_STATUS[k].dot)} aria-hidden="true" />
                     <span className="flex-1 text-slate-600 dark:text-slate-300">{AD_STATUS[k].label}</span>
                     <b className="tabular-nums">{formatNumber(t[k])}</b>
@@ -323,7 +316,7 @@ export default function AdAnalysis({ projectId }) {
             <section className="card p-5" aria-labelledby="an-cats">
               <h3 id="an-cats" className="font-display font-bold">Categories <span className="text-xs font-semibold text-slate-400">({formatNumber(t.categories)})</span></h3>
               <p className="mb-4 text-xs text-slate-500">By ads running in the range. Click a category to see only it.</p>
-              {d.categories.length ? <Categories rows={d.categories} more={d.moreCategories} picked={f.category} onPick={(c) => setF((x) => ({ ...x, category: c }))} projectId={projectId} /> : <p className="text-sm text-slate-500">No categories.</p>}
+              {d.categories.length ? <Categories rows={d.categories} more={d.moreCategories} picked={f.category} onPick={(c) => onCategory?.(c)} projectId={projectId} /> : <p className="text-sm text-slate-500">No categories.</p>}
             </section>
             {!f.category && d.stacked.series.length > 1 && (
               <section className="card p-5" aria-labelledby="an-stack">

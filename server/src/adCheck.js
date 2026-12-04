@@ -380,6 +380,8 @@ const running = new Set();
 let lastNote = 0;
 const CLAIM_PROJECTION = { pageId: 1, pageUrl: 1, adPageId: 1, adWant: 1, adWantBatch: 1, category: 1, adMisses: 1, adFails: 1, adEver: 1, adStatus: 1 };
 
+export const ownLanes = (ac, ips) => Math.max(1, Math.min(ips, 20, Math.max(ac.lanes, Math.floor(ips / 6))));
+
 async function claim(filter, sort) {
   return col('pages').findOneAndUpdate({ ...filter, adBusy: { $ne: true } }, { $set: { adBusy: true, adBusyAt: new Date() } }, { sort, projection: CLAIM_PROJECTION, returnDocument: 'after' });
 }
@@ -395,8 +397,9 @@ export async function kickAdChecks() {
   const ac = await getAdCheckSettings();
   // the keyword searches come first: when they fill the collector's lanes, only one manual check runs beside them
   const searchesBusy = !own && serverCollectorActiveCount() >= Math.max(1, lanesFor(s) - 1);
-  // with its own IPs: at most one page per IP at a time
-  const lanes = searchesBusy ? 1 : own ? Math.min(ac.lanes, pool.length) : ac.lanes;
+  // with its own IPs: as many pages at a time as the IPs carry safely — one per 6 IPs, the same rule as the
+  // search collector (50 IPs → 8), or the admin's number if higher; never more pages than IPs
+  const lanes = searchesBusy ? 1 : own ? ownLanes(ac, pool.length) : ac.lanes;
   const now = new Date();
   let autoLeft = null;
   while (running.size < lanes) {
@@ -497,6 +500,38 @@ export async function backfillAdStatus() {
  * Queue the pages of a workspace's leads (one project, or all) for a check now. only: 'unchecked' (never checked)
  * or 'all'. Returns the batch.
  */
+// ---------------- a category as a scope (Ad Tracker "Category") ----------------
+// The category of a page is its first one: "Health/beauty · Medical & health" and "Health/beauty, Spa" are both
+// Health/beauty. This matches leads, pages and adresults by that first category; 'No category' = none at all.
+const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export const NO_CATEGORY = 'No category';
+export function categoryFilter(category) {
+  const c = String(category || '').trim().slice(0, 120);
+  if (!c) return {};
+  if (c === NO_CATEGORY) return { $or: [{ category: { $exists: false } }, { category: null }, { category: '' }] };
+  return { category: new RegExp(`^\\s*${escRe(c)}\\s*(,| · |$)`) };
+}
+const catCache = new Map();
+/** The first categories of an account's leads (one project or all), biggest first — for the category picker. */
+export async function listCategories(ws, projectId = null) {
+  const key = `${ws}|${projectId || ''}`;
+  const hit = catCache.get(key);
+  if (hit && Date.now() - hit.at < 5 * 60e3) return hit.v;
+  const firstOf = (input, sep) => ({ $arrayElemAt: [{ $split: [input, sep] }, 0] });
+  const rows = await col('leads')
+    .aggregate([
+      { $match: { workspaceId: ws, ...(projectId ? { projectIds: projectId } : {}) } },
+      { $group: { _id: { $trim: { input: firstOf(firstOf({ $convert: { input: '$category', to: 'string', onError: '', onNull: '' } }, ','), ' · ') } }, n: { $sum: 1 } } },
+      { $sort: { n: -1 } },
+      { $limit: 2000 },
+    ], { allowDiskUse: true })
+    .toArray();
+  const v = rows.map((r) => ({ name: r._id || NO_CATEGORY, leads: r.n }));
+  catCache.set(key, { at: Date.now(), v });
+  if (catCache.size > 200) catCache.delete(catCache.keys().next().value);
+  return v;
+}
+
 // which leads a round takes: never checked ("No Ad Library data"), the ones with Ad Library data (live / ran /
 // none — "check them again"), or all
 export const ROUND_GROUPS = {
@@ -504,8 +539,9 @@ export const ROUND_GROUPS = {
   checked: { adStatus: { $in: ['live', 'ran', 'none'] } },
   all: {},
 };
-export async function startAdCheckBatch({ ws, userId, projectId = null, only = 'unchecked' }) {
-  const leadFilter = { workspaceId: ws, ...(projectId ? { projectIds: projectId } : {}), ...(ROUND_GROUPS[only] || ROUND_GROUPS.unchecked) };
+export async function startAdCheckBatch({ ws, userId, projectId = null, only = 'unchecked', category = '' }) {
+  category = String(category || '').trim().slice(0, 120);
+  const leadFilter = { $and: [{ workspaceId: ws, ...(projectId ? { projectIds: projectId } : {}), ...(ROUND_GROUPS[only] || ROUND_GROUPS.unchecked) }, categoryFilter(category)] };
   const batchId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
   const now = new Date();
   let total = 0;
@@ -522,7 +558,7 @@ export async function startAdCheckBatch({ ws, userId, projectId = null, only = '
     if (chunk.length >= 2000) await flush();
   }
   await flush();
-  const doc = { _id: batchId, workspaceId: ws, userId, projectId, only, total, createdAt: now, state: total ? 'running' : 'done' };
+  const doc = { _id: batchId, workspaceId: ws, userId, projectId, ...(category ? { category } : {}), only, total, createdAt: now, state: total ? 'running' : 'done' };
   await col('adcheckbatches').insertOne(doc);
   return doc;
 }
@@ -541,11 +577,11 @@ export async function batchStatus(b) {
   }
   if (b.state === 'stopped') left = b.left || 0; // stopped: the ones it never got to
   const out = {
-    id: b._id, projectId: b.projectId ? String(b.projectId) : null, only: b.only, total: b.total, done: Math.max(0, b.total - left), state: b.state, createdAt: b.createdAt, doneAt: b.doneAt || null,
+    id: b._id, projectId: b.projectId ? String(b.projectId) : null, category: b.category || '', only: b.only, total: b.total, done: Math.max(0, b.total - left), state: b.state, createdAt: b.createdAt, doneAt: b.doneAt || null,
     // what this round found (its own results — the round history), next to the leads' status now (result)
     counts: Object.fromEntries(RESULT_STATUSES.map((k) => [k, b.counts?.[k] || 0])),
   };
-  if (b.state !== 'running') out.result = await adStatusCounts(b.workspaceId, b.projectId);
+  if (b.state !== 'running') out.result = await adStatusCounts(b.workspaceId, b.projectId, b.category || '');
   return out;
 }
 
@@ -559,8 +595,8 @@ export async function cancelBatch(ws, id) {
 }
 
 /** A workspace's rounds, newest first (one project or all) — each with what it found. */
-export async function listRounds(ws, projectId = null, limit = 50) {
-  const rows = await col('adcheckbatches').find({ workspaceId: ws, ...(projectId ? { projectId } : {}) }).sort({ createdAt: -1 }).limit(limit).toArray();
+export async function listRounds(ws, projectId = null, limit = 50, category = '') {
+  const rows = await col('adcheckbatches').find({ workspaceId: ws, ...(projectId ? { projectId } : {}), ...(category ? { category } : {}) }).sort({ createdAt: -1 }).limit(limit).toArray();
   const out = [];
   for (const b of rows) {
     const st = await batchStatus(b);
@@ -578,16 +614,16 @@ const nextMonth = (m) => {
   const [y, mo] = m.split('-').map(Number);
   return mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, '0')}`;
 };
-async function resultMatch(ws, projectId, dayMatch) {
-  const match = { workspaceId: ws, day: dayMatch };
+async function resultMatch(ws, projectId, dayMatch, category = '') {
+  const match = { workspaceId: ws, day: dayMatch, ...categoryFilter(category) };
   // a project: its pages' results (whichever round checked them — a round of all projects counts too)
   if (projectId) match.pageId = { $in: await col('leads').distinct('pageId', { workspaceId: ws, projectIds: projectId }) };
   return match;
 }
-async function foundPerDay(ws, projectId, from, to) {
+async function foundPerDay(ws, projectId, from, to, category = '') {
   const rows = await col('leads')
     .aggregate([
-      { $match: { workspaceId: ws, createdAt: { $gte: from, $lt: to }, ...(projectId ? { projectIds: projectId } : {}) } },
+      { $match: { workspaceId: ws, createdAt: { $gte: from, $lt: to }, ...(projectId ? { projectIds: projectId } : {}), ...categoryFilter(category) } },
       { $group: { _id: { d: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: '+06:00' } }, w: { $in: [{ $ifNull: ['$adStatus', ''] }, WITH_DATA] } }, n: { $sum: 1 } } },
     ])
     .toArray();
@@ -595,7 +631,7 @@ async function foundPerDay(ws, projectId, from, to) {
 }
 
 /** One month ('YYYY-MM'): { days: { 'YYYY-MM-DD': { live, ran, none, noid, failed, newWith, newWithout } }, totals }. */
-export async function adCalendar(ws, month, projectId = null) {
+export async function adCalendar(ws, month, projectId = null, category = '') {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) month = bdDay(new Date()).slice(0, 7);
   const first = `${month}-01`;
   const after = `${nextMonth(month)}-01`;
@@ -606,17 +642,17 @@ export async function adCalendar(ws, month, projectId = null) {
     totals[k] = (totals[k] || 0) + n;
   };
   const checks = await col('adresults')
-    .aggregate([{ $match: await resultMatch(ws, projectId, { $gte: first, $lt: after }) }, { $group: { _id: { d: '$day', s: '$status' }, n: { $sum: 1 } } }])
+    .aggregate([{ $match: await resultMatch(ws, projectId, { $gte: first, $lt: after }, category) }, { $group: { _id: { d: '$day', s: '$status' }, n: { $sum: 1 } } }])
     .toArray();
   for (const r of checks) add(r._id.d, r._id.s, r.n);
-  for (const r of await foundPerDay(ws, projectId, new Date(`${first}T00:00:00+06:00`), new Date(`${after}T00:00:00+06:00`))) add(r.day, r.key, r.n);
+  for (const r of await foundPerDay(ws, projectId, new Date(`${first}T00:00:00+06:00`), new Date(`${after}T00:00:00+06:00`), category)) add(r.day, r.key, r.n);
   return { month, days, totals, today: bdDay(new Date()) };
 }
 
 /** One day: its rounds and their results, the pages checked (up to 300), the leads found. */
-export async function adCalendarDay(ws, day, projectId = null) {
+export async function adCalendarDay(ws, day, projectId = null, category = '') {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) day = bdDay(new Date());
-  const match = await resultMatch(ws, projectId, day);
+  const match = await resultMatch(ws, projectId, day, category);
   const [byRound, rows] = await Promise.all([
     col('adresults').aggregate([{ $match: match }, { $group: { _id: { r: '$roundId', s: '$status' }, n: { $sum: 1 } } }]).toArray(),
     col('adresults').find(match, { projection: { pageId: 1, status: 1, adsNow: 1, category: 1, at: 1, roundId: 1 } }).sort({ at: -1 }).limit(300).toArray(),
@@ -642,7 +678,7 @@ export async function adCalendarDay(ws, day, projectId = null) {
   }));
   const from = new Date(`${day}T00:00:00+06:00`);
   const found = {};
-  for (const r of await foundPerDay(ws, projectId, from, new Date(from.getTime() + 86400e3))) found[r.key] = (found[r.key] || 0) + r.n;
+  for (const r of await foundPerDay(ws, projectId, from, new Date(from.getTime() + 86400e3), category)) found[r.key] = (found[r.key] || 0) + r.n;
   const checked = Object.values(counts).reduce((a, b) => a + b, 0);
   return { day, counts, checked, rounds, pages, morePages: Math.max(0, checked - pages.length), found: { with: found.newWith || 0, without: found.newWithout || 0 } };
 }
@@ -856,9 +892,9 @@ export async function compareRoundsRows(ws, aId, bId, group) {
 }
 
 /** How many of the leads (one project or all) are live / ran / none / not checked. */
-export async function adStatusCounts(ws, projectId = null) {
+export async function adStatusCounts(ws, projectId = null, category = '') {
   const rows = await col('leads')
-    .aggregate([{ $match: { workspaceId: ws, ...(projectId ? { projectIds: projectId } : {}) } }, { $group: { _id: { $ifNull: ['$adStatus', 'unchecked'] }, n: { $sum: 1 } } }])
+    .aggregate([{ $match: { workspaceId: ws, ...(projectId ? { projectIds: projectId } : {}), ...categoryFilter(category) } }, { $group: { _id: { $ifNull: ['$adStatus', 'unchecked'] }, n: { $sum: 1 } } }])
     .toArray();
   const out = { live: 0, ran: 0, none: 0, unchecked: 0 };
   for (const r of rows) out[r._id in out ? r._id : 'unchecked'] += r.n;
@@ -883,7 +919,7 @@ export async function adCheckOverview() {
   return {
     settings,
     // the engine's IPs: its own (set aside for it) or shared with the searches; what the main engine keeps
-    engine: { own: own.own, ips: own.pool.length, reserve: Number(s.adCheckReserve) || 0, mainIps: proxyPool(s).length },
+    engine: { own: own.own, ips: own.pool.length, reserve: Number(s.adCheckReserve) || 0, mainIps: proxyPool(s).length, lanes: own.own ? ownLanes(settings, own.pool.length) : settings.lanes },
     running: await col('pages').countDocuments({ adBusy: true }),
     today: { auto: todayDoc?.auto || 0, manual: todayDoc?.manual || 0, failed: todayDoc?.failed || 0 },
     waiting: { manual: wanting, due: dueNow },

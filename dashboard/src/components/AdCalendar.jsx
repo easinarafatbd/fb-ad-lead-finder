@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
-import { api } from '../lib/api';
+import { api, qs } from '../lib/api';
 import { cn, formatNumber, safeUrl } from '../lib/utils';
 import { Badge, Button, Skeleton } from './ui';
 
@@ -75,13 +75,13 @@ function Cell({ day, d, today, selected, max, onPick }) {
   );
 }
 
-function DayPanel({ day, projectId, names }) {
+function DayPanel({ day, projectId, category, names }) {
   const [d, setD] = useState(null);
   useEffect(() => {
     setD(null);
-    api(`/ad-check/calendar/day?date=${day}${projectId ? `&projectId=${projectId}` : ''}`).then(setD, () => setD({ error: true }));
-  }, [day, projectId]);
-  const q = projectId ? `&project=${projectId}` : '';
+    api(`/ad-check/calendar/day?${qs({ date: day, projectId, category })}`).then(setD, () => setD({ error: true }));
+  }, [day, projectId, category]);
+  const q = `${projectId ? `&project=${projectId}` : ''}${category && category !== 'No category' ? `&cat=${encodeURIComponent(category)}` : ''}`;
   if (!d) return <Skeleton className="mt-5 h-64" />;
   if (d.error) return <p className="mt-5 text-sm text-rose-600">Could not load this day.</p>;
   return (
@@ -181,15 +181,15 @@ function DayPanel({ day, projectId, names }) {
   );
 }
 
-export default function AdCalendar({ projectId, names }) {
+export default function AdCalendar({ projectId, category, names }) {
   const today = bdToday();
   const [month, setMonth] = useState(today.slice(0, 7));
   const [picked, setPicked] = useState(today);
   const [data, setData] = useState(null);
   useEffect(() => {
     setData(null);
-    api(`/ad-check/calendar?month=${month}${projectId ? `&projectId=${projectId}` : ''}`).then(setData, () => setData({ days: {}, totals: {} }));
-  }, [month, projectId]);
+    api(`/ad-check/calendar?${qs({ month, projectId, category })}`).then(setData, () => setData({ days: {}, totals: {} }));
+  }, [month, projectId, category]);
   const cells = useMemo(() => weeksOf(month), [month]);
   const max = useMemo(() => Math.max(1, ...Object.values(data?.days || {}).map(checkedOf)), [data]);
   const t = data?.totals || {};
@@ -238,7 +238,7 @@ export default function AdCalendar({ projectId, names }) {
           <span>Greener day = more pages checked. Bangladesh time.</span>
         </div>
       </section>
-      {picked && picked.slice(0, 7) === month && <DayPanel day={picked} projectId={projectId} names={names} />}
+      {picked && picked.slice(0, 7) === month && <DayPanel day={picked} projectId={projectId} category={category} names={names} />}
     </div>
   );
 }

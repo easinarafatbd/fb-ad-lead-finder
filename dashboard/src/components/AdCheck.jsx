@@ -100,9 +100,9 @@ export function useAdCheck({ onDone } = {}) {
   }, [track]);
 
   const start = useCallback(
-    async ({ projectId = null, only = 'unchecked' }) => {
+    async ({ projectId = null, only = 'unchecked', category = '' }) => {
       try {
-        const b = await api('/ad-check/batches', { method: 'POST', body: { projectId, only } });
+        const b = await api('/ad-check/batches', { method: 'POST', body: { projectId, only, category } });
         if (!b.total) {
           toast.info(only === 'unchecked' ? 'Every page here is already checked — choose “Check all again”' : 'No pages to check');
           return;

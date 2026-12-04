@@ -3,8 +3,8 @@
 // Tabs (?tab=): Overview (here) · Calendar (components/AdCalendar.jsx) · Analysis (next phase).
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowLeftRight, ArrowRight, CalendarDays, History, LineChart, Radar, RotateCw, Square } from 'lucide-react';
-import { api } from '../lib/api';
+import { ArrowLeftRight, ArrowRight, CalendarDays, FolderOpen, Tags, History, LineChart, Radar, RotateCw, Square } from 'lucide-react';
+import { api, qs } from '../lib/api';
 import { cn, formatNumber } from '../lib/utils';
 import { Badge, Button, Modal, PageHeader, Skeleton } from '../components/ui';
 import { AD_STATUS } from '../components/AdStatus';
@@ -12,6 +12,7 @@ import { useAdCheck } from '../components/AdCheck';
 import AdCalendar from '../components/AdCalendar';
 import AdAnalysis from '../components/AdAnalysis';
 import AdCompare from '../components/AdCompare';
+import SearchPicker from '../components/SearchPicker';
 
 const GROUPS = {
   checked: { title: 'With Ad Library data', ads: 'live,ran,none', verb: 'Re-check' },
@@ -143,7 +144,7 @@ function Rounds({ rounds, projects, current, onStop }) {
               <span className="font-semibold">{dayTime(r.createdAt)}</span>
               <Badge tone={live ? 'indigo' : r.state === 'stopped' ? 'slate' : 'emerald'} dot={live ? 'pulse' : undefined}>{live ? 'Running' : r.state === 'stopped' ? 'Stopped' : 'Done'}</Badge>
               <span className="text-xs text-slate-500">
-                {r.projectId ? projects.get(r.projectId) || 'A project' : 'All projects'} · {GROUPS[r.only]?.title || r.only} · {formatNumber(r.total)} pages
+                {r.projectId ? projects.get(r.projectId) || 'A project' : 'All projects'}{r.category ? ` · ${r.category}` : ''} · {GROUPS[r.only]?.title || r.only} · {formatNumber(r.total)} pages
               </span>
               {live && current?.id === r.id && (
                 <button type="button" onClick={() => onStop(r.id)} className="ml-auto inline-flex items-center gap-1 text-xs font-semibold text-rose-600 hover:underline">
@@ -172,6 +173,7 @@ function Rounds({ rounds, projects, current, onStop }) {
 export default function AdTracker() {
   const [params, setParams] = useSearchParams();
   const projectId = params.get('project') || '';
+  const category = params.get('cat') || '';
   const tab = TABS.some(([k, , , ready]) => k === params.get('tab') && ready) ? params.get('tab') : 'overview';
   // the address keeps the tab and the project (a reload or a shared link opens the same view)
   const setView = (patch) => {
@@ -184,11 +186,17 @@ export default function AdTracker() {
   const [rounds, setRounds] = useState(null);
   const [ask, setAsk] = useState(null); // the group a check is about to start for
   const [starting, setStarting] = useState(false);
+  const [cats, setCats] = useState(null);
 
   const load = useCallback(() => {
-    const q = projectId ? `?projectId=${projectId}` : '';
+    const q = `?${qs({ projectId, category })}`;
     api(`/ad-check/counts${q}`).then(setCounts, () => setCounts(null));
     api(`/ad-check/rounds${q}`).then((d) => setRounds(d.rounds), () => setRounds([]));
+  }, [projectId, category]);
+  // the categories of the leads in view (one project or all) — the category picker
+  useEffect(() => {
+    setCats(null);
+    api(`/ad-check/categories${projectId ? `?projectId=${projectId}` : ''}`).then((d) => setCats(d.categories), () => setCats([]));
   }, [projectId]);
   const adCheck = useAdCheck({ onDone: load });
   useEffect(() => {
@@ -208,11 +216,14 @@ export default function AdTracker() {
 
   const names = useMemo(() => new Map((projects || []).map((p) => [p.id, p.name])), [projects]);
   const total = counts ? counts.live + counts.ran + counts.none + counts.unchecked : 0;
-  const leadsLink = (ads) => `/leads?ads=${ads}${projectId ? `&project=${projectId}` : ''}`;
+  const leadsLink = (ads) => `/leads?${qs({ ads, project: projectId, cat: category === 'No category' ? '' : category })}`;
   const sizeOf = (kind) => (!counts ? 0 : kind === 'checked' ? counts.live + counts.ran + counts.none : kind === 'unchecked' ? counts.unchecked : total);
+  const scopeName = [projectId ? names.get(projectId) || 'this project' : 'all projects', category].filter(Boolean).join(' · ');
+  const projectItems = useMemo(() => (projects || []).map((p) => ({ value: p.id, label: p.name, count: p.leads })), [projects]);
+  const catItems = useMemo(() => (cats || []).map((c) => ({ value: c.name, label: c.name, count: c.leads })), [cats]);
   const start = async () => {
     setStarting(true);
-    await adCheck.start({ projectId: projectId || null, only: ask });
+    await adCheck.start({ projectId: projectId || null, only: ask, category });
     setStarting(false);
     setAsk(null);
     load();
@@ -227,20 +238,31 @@ export default function AdTracker() {
       />
       <Tabs tab={tab} onTab={(t) => setView({ tab: t })} />
 
-      <div className="mb-5 flex flex-wrap items-center gap-3">
-        <label htmlFor="at-scope" className="text-sm font-semibold text-slate-600 dark:text-slate-300">Show</label>
-        <select
-          id="at-scope"
-          className="input h-10 w-auto min-w-[240px] max-w-full text-sm"
+      {/* the scope: type a project's or a category's name to find it */}
+      <div className="mb-5 flex flex-wrap items-end gap-3">
+        <SearchPicker
+          className="w-full sm:w-80"
+          label="Project"
+          icon={FolderOpen}
+          items={projectItems}
+          loading={!projects}
           value={projectId}
-          onChange={(e) => setView({ project: e.target.value })}
-        >
-          <option value="">All projects</option>
-          {(projects || []).map((p) => (
-            <option key={p.id} value={p.id}>{p.name}{p.leads != null ? ` · ${formatNumber(p.leads)} leads` : ''}</option>
-          ))}
-        </select>
-        {!adCheck.allowed && <span className="text-xs text-slate-500">Checking is done by the team — you see every result here.</span>}
+          onChange={(v) => setView({ project: v, cat: '' })}
+          allLabel="All projects"
+          placeholder="Search projects by name…"
+        />
+        <SearchPicker
+          className="w-full sm:w-72"
+          label="Category"
+          icon={Tags}
+          items={catItems}
+          loading={!cats}
+          value={category}
+          onChange={(v) => setView({ cat: v })}
+          allLabel="All categories"
+          placeholder="Search categories…"
+        />
+        {!adCheck.allowed && <span className="pb-2.5 text-xs text-slate-500">Checking is done by the team — you see every result here.</span>}
       </div>
 
       {adCheck.current && (
@@ -250,7 +272,9 @@ export default function AdTracker() {
             <span className="text-sm font-semibold">
               {formatNumber(adCheck.current.done)} of {formatNumber(adCheck.current.total)} pages
             </span>
-            <span className="text-xs text-slate-500">{adCheck.current.projectId ? names.get(adCheck.current.projectId) || 'A project' : 'All projects'} · runs on the server, you can close this page</span>
+            <span className="text-xs text-slate-500">
+              {[adCheck.current.projectId ? names.get(adCheck.current.projectId) || 'A project' : 'All projects', adCheck.current.category].filter(Boolean).join(' · ')} · runs on the server, you can close this page
+            </span>
             <Button size="sm" variant="ghost" className="ml-auto text-rose-600" onClick={() => adCheck.stop(adCheck.current.id)}>
               <Square className="h-3 w-3 fill-current" aria-hidden="true" /> Stop
             </Button>
@@ -262,11 +286,11 @@ export default function AdTracker() {
       )}
 
       {tab === 'calendar' ? (
-        <AdCalendar projectId={projectId} names={names} />
+        <AdCalendar projectId={projectId} category={category} names={names} />
       ) : tab === 'analysis' ? (
-        <AdAnalysis projectId={projectId} />
+        <AdAnalysis projectId={projectId} category={category} onCategory={(c) => setView({ cat: c })} />
       ) : tab === 'compare' ? (
-        <AdCompare projectId={projectId} names={names} />
+        <AdCompare projectId={projectId} category={category} names={names} />
       ) : (
       <>
       {!counts ? (
@@ -315,7 +339,7 @@ export default function AdTracker() {
         {ask && (
           <div className="space-y-3 text-sm text-slate-600 dark:text-slate-300">
             <p>
-              <b>{GROUPS[ask].title}</b> in {projectId ? <b>{names.get(projectId) || 'this project'}</b> : <b>all projects</b>}: each page is looked up in the Meta Ad Library —
+              <b>{GROUPS[ask].title}</b> in <b>{scopeName}</b>: each page is looked up in the Meta Ad Library —
               running ads now, ran before, or none.
             </p>
             <ul className="space-y-1 text-xs text-slate-500">
