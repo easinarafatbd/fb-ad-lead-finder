@@ -12,7 +12,7 @@ import { clockTime, cn, fmtDate, formatNumber, PHASE, timeAgo } from '../lib/uti
 import { Badge, Button, EmptyState, Modal, Progress, PromptModal, Skeleton } from '../components/ui';
 import { FolderIcon, SheetIcon } from '../components/FileIcons';
 import CountryPicker, { CountryFlag, countryName } from '../components/CountryPicker';
-import { AdCheckDialog, AdStatusCounts, useAdCheck } from '../components/AdCheck';
+import { AdStatusCounts, useAdCheck } from '../components/AdCheck';
 
 const VIEW_KEY = 'fblf_view';
 const PAGE_STEP = 120; // projects drawn at a time
@@ -290,7 +290,7 @@ function DeleteModal({ item, onClose, onConfirm }) {
   );
 }
 
-function ProjectDetails({ project, onCollect, onDelete, onContinue, onCheckAds, adKey, checking }) {
+function ProjectDetails({ project, onCollect, onDelete, onContinue, adKey }) {
   if (!project) return null;
   const phase = PHASE[project.phase] || PHASE.done;
   const scraped = Math.max(0, project.leads - project.pending);
@@ -327,17 +327,14 @@ function ProjectDetails({ project, onCollect, onDelete, onContinue, onCheckAds, 
       <div className="border-b border-slate-100 p-4 dark:border-white/5">
         <div className="mb-2 flex items-center justify-between">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Ad status</p>
-          {onCheckAds && (
-            <button
-              type="button"
-              onClick={onCheckAds}
-              disabled={checking}
-              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-50 disabled:opacity-50 dark:text-emerald-300 dark:hover:bg-emerald-500/10"
-              title={checking ? 'A check is running — see the progress at the bottom' : 'Is each page running ads right now?'}
-            >
-              <Radar className="h-3.5 w-3.5" aria-hidden="true" /> Check ads
-            </button>
-          )}
+          {/* checking (and every past check) lives in the Ad Tracker now */}
+          <Link
+            to={`/ad-tracker?project=${project.id}`}
+            className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200 transition hover:bg-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/30"
+            title="Check this project's pages again and see every past check"
+          >
+            <Radar className="h-3.5 w-3.5" aria-hidden="true" /> Ad Tracker
+          </Link>
         </div>
         <AdStatusCounts projectId={project.id} refreshKey={adKey} />
       </div>
@@ -432,8 +429,7 @@ export default function Explorer() {
     }
   };
   const [menu, setMenu] = useState(null);
-  // "Check ads": a project (checkFor = project) or all of them (checkFor = 'all') — adCheck.js on the server
-  const [checkFor, setCheckFor] = useState(null);
+  // a running ad check (started in the Ad Tracker): its progress toast, and the counts refresh when it ends
   const [adKey, setAdKey] = useState(0);
   const adCheck = useAdCheck({ onDone: () => setAdKey((k) => k + 1) });
   const [prompt, setPrompt] = useState(null); // {title,label,initial,onSubmit}
@@ -615,7 +611,7 @@ export default function Explorer() {
     { label: 'Open', icon: FolderOpen, hint: 'Enter', run: () => open(item) },
     { label: 'Rename', icon: Pencil, hint: 'F2', run: () => rename(item) },
     ...(item.type === 'project' && item.source !== 'links' ? [{ label: 'Collect more ads', icon: RotateCw, run: () => collectMore(item) }] : []),
-    ...(item.type === 'project' && adCheck.allowed ? [{ label: 'Check ads', icon: Radar, run: () => setCheckFor(item) }] : []),
+    ...(item.type === 'project' ? [{ label: 'Ad Tracker', icon: Radar, run: () => navigate(`/ad-tracker?project=${item.id}`) }] : []),
     '-',
     { label: 'Delete', icon: Trash2, hint: 'Del', danger: true, run: () => setConfirm({ item }) },
   ];
@@ -721,11 +717,13 @@ export default function Explorer() {
                 </button>
               ))}
             </div>
-            {adCheck.allowed && (
-              <Button onClick={() => setCheckFor('all')} disabled={!!adCheck.current} title={adCheck.current ? 'A check is running — see the progress at the bottom' : 'Is each page of every project running ads right now?'}>
-                <Radar className="h-4 w-4 text-emerald-600" /> Check ads
-              </Button>
-            )}
+            <Link
+              to="/ad-tracker"
+              className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-[0_1px_2px_rgba(24,22,42,0.05)] transition hover:border-emerald-200 hover:bg-emerald-50/40 dark:border-white/10 dark:bg-white/5 dark:text-slate-200"
+              title="Leads with and without Ad Library data — check them again, see every past check"
+            >
+              <Radar className="h-4 w-4 text-emerald-600" aria-hidden="true" /> Ad Tracker
+            </Link>
             {(countryCodes.length > 1 || countryF) && (
               <CountryPicker
                 id="project-country"
@@ -988,8 +986,6 @@ export default function Explorer() {
             <ProjectDetails
               project={detailProject}
               onCollect={() => collectMore(detailProject)}
-              onCheckAds={adCheck.allowed ? () => setCheckFor(detailProject) : null}
-              checking={!!adCheck.current}
               adKey={adKey}
               onDelete={() => setConfirm({ item: { ...detailProject, type: 'project' } })}
               onContinue={async () => {
@@ -1013,13 +1009,6 @@ export default function Explorer() {
       </div>
 
       <ContextMenu menu={menu} onClose={() => setMenu(null)} />
-      <AdCheckDialog
-        open={!!checkFor}
-        onClose={() => setCheckFor(null)}
-        projectId={checkFor && checkFor !== 'all' ? checkFor.id : null}
-        projectName={checkFor && checkFor !== 'all' ? checkFor.name : ''}
-        onStart={adCheck.start}
-      />
       <PromptModal
         open={!!prompt}
         title={prompt?.title}

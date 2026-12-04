@@ -16,6 +16,8 @@ import routes from './routes.js';
 import projectRoutes from './projectRoutes.js';
 import adCheckRoutes from './adCheckRoutes.js';
 import commentRoutes from './commentRoutes.js';
+import pluginRoutes from './plugins.js';
+import googleAdsRoutes from './googleAds.js';
 import adminRoutes from './admin.js';
 import workerRoutes from './worker.js';
 import { touchPc } from './pcs.js';
@@ -287,6 +289,8 @@ export function createApp() {
   // reads comments with the team's own Facebook account — the team only
   app.use('/api/comments', requireAdmin, commentRoutes);
   app.use('/api', adCheckRoutes); // is a page running ads now (adCheck.js)
+  app.use('/api', pluginRoutes); // the Plugins page and the admin's plugin switches (plugins.js)
+  app.use('/api', googleAdsRoutes); // Google Ads Leads plugin (googleAds.js)
   app.use('/api', routes);
   app.use('/api', projectRoutes);
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));

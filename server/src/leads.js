@@ -609,6 +609,11 @@ export function buildFilter(ws, q = {}) {
   if (num(q.maxFollowers)) and.push({ followersNum: { $lte: num(q.maxFollowers) } });
   if (num(q.minAds)) and.push({ adCount: { $gte: num(q.minAds) } });
   if (num(q.days)) and.push({ createdAt: { $gte: new Date(Date.now() - num(q.days) * 86400e3) } });
+  // found on one day (Bangladesh time) — the Ad Tracker calendar opens a day's leads with this
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s(q.day))) {
+    const from = new Date(`${s(q.day)}T00:00:00+06:00`);
+    if (!Number.isNaN(from.getTime())) and.push({ createdAt: { $gte: from, $lt: new Date(from.getTime() + 86400e3) } });
+  }
   // from the ads: how it takes orders, ad formats (any of the ticked ones), its website, advertising for N+ days
   const list = (v) => s(v).split(',').map((x) => x.trim()).filter(Boolean).slice(0, 10);
   if (list(q.via).length) and.push({ orderVia: { $in: list(q.via) } });

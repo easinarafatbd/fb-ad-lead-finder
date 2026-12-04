@@ -64,7 +64,7 @@ function safeLookup(hostname, options, cb) {
 }
 const publicOnly = new Agent({ connect: { lookup: safeLookup } });
 
-async function fetchText(href, timeoutMs = 12000) {
+export async function fetchText(href, timeoutMs = 12000) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeoutMs);
   try {

@@ -4,7 +4,7 @@ import { ProxyAgent, fetch } from 'undici';
 import { activity, col, log } from './db.js';
 import { getSettings } from './settings.js';
 import { ingestAds } from './leads.js';
-import { parseProxyLine, proxyLines } from './proxies.js';
+import { adCheckReserved, parseProxyLine, proxyLines, withoutReserved } from './proxies.js';
 import { uniq } from './util.js';
 import { isEngine } from './roles.js';
 
@@ -61,8 +61,17 @@ export function adlibProxyPool(s) {
   const resi = !s.resiOn ? [] : proxyLines(s.resiList).map(parseProxyLine).filter(Boolean).map((p) => ({ ...p, group: 'rotating', id: `${p.host}:${p.port}:${p.user}` }));
   const stat = s.proxyStaticOn === false ? [] : proxyLines(s.proxyList).map(parseProxyLine).filter(Boolean).map((p) => ({ ...p, group: 'static', id: `${p.host}:${p.port}:${p.user}` }));
   // Always prefer rotating residential proxies for Ad Library (they don't get datacenter rate-limits),
-  // followed by static proxies as fallback.
-  return [...resi, ...stat];
+  // followed by static proxies as fallback. The Ad check's own IPs (if any) are left out.
+  return withoutReserved(s, [...resi, ...stat]);
+}
+
+/**
+ * The Ad check's pool: its own IPs when the admin set some aside (it then never waits for the searches), else
+ * the shared Ad Library pool. → { pool, own }
+ */
+export function adCheckPool(s) {
+  const own = adCheckReserved(s);
+  return own.length ? { pool: own, own: true } : { pool: adlibProxyPool(s), own: false };
 }
 
 /** True when the server collects Ad Library searches in the background without Chrome. */
@@ -94,6 +103,7 @@ function nextProxyFrom(pool, preferGroup = 'rotating') {
 }
 
 function makeAgent(p) {
+  if (!p) return undefined; // no proxy: straight from the server (the Ad check's "direct" mode)
   return new ProxyAgent({
     uri: `http://${p.host}:${p.port}`,
     token: p.user ? `Basic ${Buffer.from(`${p.user}:${p.pass}`).toString('base64')}` : undefined,

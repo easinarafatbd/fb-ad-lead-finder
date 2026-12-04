@@ -35,13 +35,29 @@ const uniqueIds = (list) => [...new Map(list.map((p) => [p.id, p])).values()];
 /** Every proxy in both lists, on or off — their counts are kept while a group is switched off. */
 export const allProxies = (s) => uniqueIds([...withIds(groupLines(s, 'static'), 'static'), ...withIds(groupLines(s, 'rotating'), 'rotating')]);
 
+/**
+ * The Ad check's own IPs (Settings: adCheckReserve = N): the last N static proxies of the list — at most half of
+ * it, so the main engine always keeps the rest. Empty = the Ad check shares the pool like before.
+ */
+export function adCheckReserved(s) {
+  const n = Math.max(0, Math.floor(Number(s?.adCheckReserve) || 0));
+  if (!n || !s?.proxyEnabled) return [];
+  const all = withIds(groupLines(s, 'static'), 'static');
+  return all.slice(all.length - Math.min(n, Math.floor(all.length / 2)));
+}
+/** A pool without the Ad check's own IPs — what the searches and the page reader use. */
+export const withoutReserved = (s, pool) => {
+  const r = new Set(adCheckReserved(s).map((p) => p.id));
+  return r.size ? pool.filter((p) => !r.has(p.id)) : pool;
+};
+
 /** The proxies to use now: the groups that are on (static: the list, else the single Host/Port/Username/Password). */
 export function proxyPool(s) {
   if (!s.proxyEnabled) return [];
   const out = [];
   if (s.proxyStaticOn !== false) out.push(...withIds(groupLines(s, 'static'), 'static'));
   if (s.resiOn) out.push(...withIds(groupLines(s, 'rotating'), 'rotating'));
-  return uniqueIds(out);
+  return withoutReserved(s, uniqueIds(out));
 }
 
 const forWorker = (p) => (p ? { enabled: true, id: p.id, host: p.host, port: p.port, user: p.user, pass: p.pass } : { enabled: false });

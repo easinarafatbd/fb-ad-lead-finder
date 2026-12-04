@@ -21,6 +21,7 @@ import { refreshCommentStats } from './commentRoutes.js';
 import { chargeReadPages, ensurePlans, expirePlans, migrateBilling } from './billing.js';
 import { publishEngineLive } from './engineLive.js';
 import { tickLinkDrips } from './linkDrip.js';
+import { ensureGoogleAdsIndexes, kickGoogleAds, resetGoogleAds } from './googleAds.js';
 
 const PORT = Number(process.env.PORT) || 4000;
 const WEB_PROCESSES = Math.min(16, Math.max(0, Math.floor(Number(process.env.WEB_PROCESSES) || 0)));
@@ -84,6 +85,10 @@ async function startEngine({ multi }) {
   backfillAdStatus().catch((e) => log('warn', `Ad check first status: ${e.message}`));
   setInterval(() => kickAdChecks().catch((e) => log('warn', `Ad check: ${e.message}`)), 4000);
   setInterval(() => adCheckHousekeeping().catch(() => {}), 5 * 60 * 1000);
+  // Google Ads Leads plugin (googleAds.js): one keyword search at a time, slowly
+  await ensureGoogleAdsIndexes().catch((e) => log('warn', `Google Ads indexes: ${e.message}`));
+  await resetGoogleAds().catch(() => {});
+  setInterval(() => kickGoogleAds().catch((e) => log('warn', `Google Ads: ${e.message}`)), 5000);
   // pages queued → read them on the server through the proxy list (picks up new pages within 5 s)
   setInterval(() => kickServerReader().catch((e) => log('warn', `Server reader: ${e.message}`)), 5000);
   // uploaded link files: the next batch of each goes into the page queue when its wait is over (linkDrip.js)

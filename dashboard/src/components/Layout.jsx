@@ -4,9 +4,10 @@ import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import {
   BadgeDollarSign, Bot, ChevronLeft, Coins, Megaphone, CreditCard, FolderOpen, Gauge, KeyRound, LayoutDashboard, Link2, LogOut, Radio, MailCheck, Menu, Moon, Pause, Play, Plus, Receipt, Search, ScrollText, Settings, Square, Sun, UserCog, Users, X, MessageSquareQuote,
-  MapPinned, Contact,
+  MapPinned, Contact, Puzzle, Radar,
 } from 'lucide-react';
 import { api } from '../lib/api';
+import { activePlugins } from '../lib/plugins';
 import { useAuth } from '../lib/auth';
 import { cn, formatNumber } from '../lib/utils';
 import { Button, Modal } from './ui';
@@ -19,7 +20,7 @@ export const useStats = () => useContext(StatsCtx);
 
 // Two spaces: the WORKSPACE (doing the work — everybody) and, for the team, the ADMIN console (customers, money,
 // the engine). The admin switches between them at the top of the menu; the address decides which one is shown.
-const WORKSPACE_NAV = (admin) => [
+const WORKSPACE_NAV = (admin, plugins = []) => [
   { label: null, items: [{ to: '/dashboard', label: 'Home', icon: LayoutDashboard, end: true }] },
   {
     label: 'Collect',
@@ -35,14 +36,18 @@ const WORKSPACE_NAV = (admin) => [
     items: [
       { to: '/leads', label: 'Leads', icon: Users },
       { to: '/projects', label: 'Projects', icon: FolderOpen },
+      { to: '/ad-tracker', label: 'Ad Tracker', icon: Radar },
     ],
   },
+  // the plugins this account turned on (lib/plugins.js) — each its own item
+  ...(plugins.length ? [{ label: 'Plugins', items: plugins.map((p) => ({ to: p.path, label: p.label, icon: p.icon })) }] : []),
   {
     label: 'Account',
     items: [
       { to: '/billing', label: 'Billing', icon: CreditCard },
       { to: '/settings', label: 'Settings', icon: Settings },
       { to: '/ai-connect', label: 'AI Connect', icon: Bot },
+      { to: '/plugins', label: 'Plugins', icon: Puzzle },
     ],
   },
 ];
@@ -61,6 +66,7 @@ const ADMIN_NAV = [
       { to: '/admin/users', label: 'Customers', icon: UserCog },
       { to: '/admin/orders', label: 'Orders', icon: Receipt },
       { to: '/admin/plans', label: 'Plans & prices', icon: BadgeDollarSign },
+      { to: '/admin/plugins', label: 'Plugins', icon: Puzzle },
       { to: '/admin/notices', label: 'Notices', icon: Megaphone },
     ],
   },
@@ -72,7 +78,7 @@ const ADMIN_NAV = [
     ],
   },
 ];
-const navFor = (admin, adminMode) => (admin && adminMode ? ADMIN_NAV : WORKSPACE_NAV(admin));
+const navFor = (admin, adminMode, plugins) => (admin && adminMode ? ADMIN_NAV : WORKSPACE_NAV(admin, plugins));
 function Logo() {
   return <img src="/favicon.png" alt="" width={36} height={36} className="h-9 w-9 rounded-[22%] shadow-lg shadow-indigo-500/25" />;
 }
@@ -139,7 +145,7 @@ function Sidebar({ open, onClose, mini, onToggleMini }) {
   const { pathname } = useLocation();
   const admin = me?.user.role === 'admin';
   const adminMode = admin && /^\/admin(\/|$)/.test(pathname);
-  const NAV = navFor(admin, adminMode);
+  const NAV = navFor(admin, adminMode, activePlugins(me));
   const hideMini = mini && 'lg:hidden'; // text that the slim menu leaves out
   return (
     <aside

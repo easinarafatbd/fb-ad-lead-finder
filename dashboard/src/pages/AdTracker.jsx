@@ -1,0 +1,331 @@
+// Ad Tracker (Results): the leads in two groups — with Ad Library data / without — a one-click re-check of each
+// group, and every check run kept as its own round (server: adCheck.js rounds + adresults).
+// Tabs (?tab=): Overview (here) · Calendar (components/AdCalendar.jsx) · Analysis (next phase).
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { ArrowLeftRight, ArrowRight, CalendarDays, History, LineChart, Radar, RotateCw, Square } from 'lucide-react';
+import { api } from '../lib/api';
+import { cn, formatNumber } from '../lib/utils';
+import { Badge, Button, Modal, PageHeader, Skeleton } from '../components/ui';
+import { AD_STATUS } from '../components/AdStatus';
+import { useAdCheck } from '../components/AdCheck';
+import AdCalendar from '../components/AdCalendar';
+import AdAnalysis from '../components/AdAnalysis';
+import AdCompare from '../components/AdCompare';
+
+const GROUPS = {
+  checked: { title: 'With Ad Library data', ads: 'live,ran,none', verb: 'Re-check' },
+  unchecked: { title: 'No Ad Library data', ads: 'unchecked', verb: 'Check' },
+  all: { title: 'Every lead', ads: '', verb: 'Check' },
+};
+const ROUND_STATUS = [
+  ['live', 'Live ads', 'bg-emerald-500'],
+  ['ran', 'Ran before', 'bg-amber-500'],
+  ['none', 'No ads', 'bg-slate-400'],
+  ['noid', 'No Ad Library page', 'bg-slate-300 dark:bg-slate-600'],
+  ['failed', 'Could not check', 'bg-rose-400'],
+];
+// about 1.5 pages a second with 4 lanes
+const timeFor = (n) => {
+  const min = Math.max(1, Math.round(n / 1.5 / 60));
+  return min < 90 ? `about ${min} min` : `about ${Math.round(min / 60)} h`;
+};
+const dayTime = (d) => (d ? new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+
+const TABS = [
+  ['overview', 'Overview', History, true],
+  ['calendar', 'Calendar', CalendarDays, true],
+  ['analysis', 'Analysis', LineChart, true],
+  ['compare', 'Compare', ArrowLeftRight, true],
+];
+function Tabs({ tab, onTab }) {
+  return (
+    <div role="tablist" aria-label="Ad Tracker" className="mb-6 inline-flex gap-1 rounded-xl bg-slate-100 p-1 dark:bg-white/5">
+      {TABS.map(([key, label, Icon, ready]) => {
+        const on = tab === key;
+        return (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={on}
+            disabled={!ready}
+            onClick={() => onTab(key)}
+            title={ready ? undefined : 'Coming next'}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition',
+              on ? 'bg-white text-indigo-700 shadow-sm dark:bg-slate-800 dark:text-indigo-200' : ready ? 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white' : 'cursor-not-allowed text-slate-400',
+            )}
+          >
+            <Icon className="h-4 w-4" aria-hidden="true" /> {label}
+            {!ready && <span className="rounded bg-slate-200 px-1 text-[10px] font-bold uppercase text-slate-500 dark:bg-white/10">soon</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** One of the two groups: its number, what it holds, its leads, its check. */
+function GroupCard({ kind, counts, total, leadsLink, canCheck, busy, onCheck }) {
+  const withData = kind === 'checked';
+  const n = withData ? counts.live + counts.ran + counts.none : counts.unchecked;
+  const pct = total ? Math.round((n / total) * 100) : 0;
+  return (
+    <section
+      aria-labelledby={`g-${kind}`}
+      className={cn('card flex flex-col p-6', withData ? 'ring-1 ring-emerald-200 dark:ring-emerald-500/30' : 'border-2 border-dashed border-slate-300 dark:border-white/15')}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 id={`g-${kind}`} className="font-display text-lg font-bold">{GROUPS[kind].title}</h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            {withData ? 'Ads seen in a search, or the page was checked in the Ad Library' : 'Leads only — the Ad Library was never asked about these pages'}
+          </p>
+        </div>
+        <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', withData ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-slate-100 text-slate-500 dark:bg-white/10')}>
+          <Radar className="h-5 w-5" aria-hidden="true" />
+        </span>
+      </div>
+      <p className="mt-4 font-display text-4xl font-extrabold tabular-nums tracking-tight">
+        {formatNumber(n)} <span className="text-base font-bold text-slate-400">{pct}% of {formatNumber(total)}</span>
+      </p>
+      {withData ? (
+        <ul className="mt-4 space-y-1.5">
+          {['live', 'ran', 'none'].map((k) => (
+            <li key={k}>
+              <Link to={leadsLink(k)} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm transition hover:bg-slate-50 dark:hover:bg-white/5">
+                <span className={cn('h-2.5 w-2.5 rounded-full', AD_STATUS[k].dot)} aria-hidden="true" />
+                <span className="flex-1 text-slate-600 dark:text-slate-300">{AD_STATUS[k].long}</span>
+                <span className="font-semibold tabular-nums">{formatNumber(counts[k])}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-4 text-sm text-slate-600 dark:text-slate-300">
+          Mostly pasted links. One check tells for each page: running ads now, ran before, or never.
+        </p>
+      )}
+      <div className="mt-auto flex flex-wrap items-center gap-2 pt-5">
+        <Link to={leadsLink(withData ? 'live,ran,none' : 'unchecked')} className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 px-4 text-sm font-semibold hover:bg-slate-50 dark:border-white/10 dark:hover:bg-white/5">
+          Open leads <ArrowRight className="h-4 w-4" aria-hidden="true" />
+        </Link>
+        {canCheck && (
+          <Button variant={withData ? 'primary' : 'dark'} disabled={!n || busy} onClick={onCheck} title={busy ? 'A check is running — wait for it or stop it' : undefined}>
+            <RotateCw className="h-4 w-4" aria-hidden="true" /> {GROUPS[kind].verb} {formatNumber(n)} pages
+          </Button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function RoundBar({ counts, total }) {
+  return (
+    <div className="flex h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-white/10" aria-hidden="true">
+      {ROUND_STATUS.map(([k, , dot]) => (counts?.[k] ? <div key={k} className={dot} style={{ width: `${(counts[k] / Math.max(1, total)) * 100}%` }} /> : null))}
+    </div>
+  );
+}
+
+function Rounds({ rounds, projects, current, onStop }) {
+  if (!rounds) return <Skeleton className="h-40" />;
+  if (!rounds.length) return <p className="py-6 text-center text-sm text-slate-500">No check has run yet. Each check you start is kept here as its own round.</p>;
+  return (
+    <ul className="divide-y divide-slate-100 dark:divide-white/5">
+      {rounds.map((r) => {
+        const live = r.state === 'running';
+        const done = ROUND_STATUS.reduce((n, [k]) => n + (r.counts?.[k] || 0), 0);
+        return (
+          <li key={r.id} className="py-3.5">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="font-semibold">{dayTime(r.createdAt)}</span>
+              <Badge tone={live ? 'indigo' : r.state === 'stopped' ? 'slate' : 'emerald'} dot={live ? 'pulse' : undefined}>{live ? 'Running' : r.state === 'stopped' ? 'Stopped' : 'Done'}</Badge>
+              <span className="text-xs text-slate-500">
+                {r.projectId ? projects.get(r.projectId) || 'A project' : 'All projects'} · {GROUPS[r.only]?.title || r.only} · {formatNumber(r.total)} pages
+              </span>
+              {live && current?.id === r.id && (
+                <button type="button" onClick={() => onStop(r.id)} className="ml-auto inline-flex items-center gap-1 text-xs font-semibold text-rose-600 hover:underline">
+                  <Square className="h-3 w-3 fill-current" aria-hidden="true" /> Stop
+                </button>
+              )}
+            </div>
+            <div className="mt-2"><RoundBar counts={r.counts} total={Math.max(r.total, done)} /></div>
+            <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-300">
+              {ROUND_STATUS.filter(([k]) => r.counts?.[k]).map(([k, label, dot]) => (
+                <li key={k} className="inline-flex items-center gap-1.5">
+                  <span className={cn('h-2 w-2 rounded-full', dot)} aria-hidden="true" />
+                  {label} <b className="tabular-nums">{formatNumber(r.counts[k])}</b>
+                </li>
+              ))}
+              {live && <li className="text-slate-400">{formatNumber(r.done)} of {formatNumber(r.total)} done</li>}
+              {!done && !live && <li className="text-slate-400">Results are kept from Ad Tracker’s start — older checks only show their total</li>}
+            </ul>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export default function AdTracker() {
+  const [params, setParams] = useSearchParams();
+  const projectId = params.get('project') || '';
+  const tab = TABS.some(([k, , , ready]) => k === params.get('tab') && ready) ? params.get('tab') : 'overview';
+  // the address keeps the tab and the project (a reload or a shared link opens the same view)
+  const setView = (patch) => {
+    const n = new URLSearchParams(params);
+    for (const [k, v] of Object.entries(patch)) (v && !(k === 'tab' && v === 'overview') ? n.set(k, v) : n.delete(k));
+    setParams(n, { replace: true });
+  };
+  const [projects, setProjects] = useState(null);
+  const [counts, setCounts] = useState(null);
+  const [rounds, setRounds] = useState(null);
+  const [ask, setAsk] = useState(null); // the group a check is about to start for
+  const [starting, setStarting] = useState(false);
+
+  const load = useCallback(() => {
+    const q = projectId ? `?projectId=${projectId}` : '';
+    api(`/ad-check/counts${q}`).then(setCounts, () => setCounts(null));
+    api(`/ad-check/rounds${q}`).then((d) => setRounds(d.rounds), () => setRounds([]));
+  }, [projectId]);
+  const adCheck = useAdCheck({ onDone: load });
+  useEffect(() => {
+    setCounts(null);
+    setRounds(null);
+    load();
+  }, [load]);
+  // while a check runs: the rounds list follows it
+  useEffect(() => {
+    if (!adCheck.current) return;
+    const t = setInterval(() => !document.hidden && load(), 8000);
+    return () => clearInterval(t);
+  }, [adCheck.current, load]);
+  useEffect(() => {
+    api('/projects').then((l) => setProjects(l), () => setProjects([]));
+  }, []);
+
+  const names = useMemo(() => new Map((projects || []).map((p) => [p.id, p.name])), [projects]);
+  const total = counts ? counts.live + counts.ran + counts.none + counts.unchecked : 0;
+  const leadsLink = (ads) => `/leads?ads=${ads}${projectId ? `&project=${projectId}` : ''}`;
+  const sizeOf = (kind) => (!counts ? 0 : kind === 'checked' ? counts.live + counts.ran + counts.none : kind === 'unchecked' ? counts.unchecked : total);
+  const start = async () => {
+    setStarting(true);
+    await adCheck.start({ projectId: projectId || null, only: ask });
+    setStarting(false);
+    setAsk(null);
+    load();
+  };
+
+  return (
+    <div>
+      <PageHeader
+        icon={Radar}
+        title="Ad Tracker"
+        subtitle="Your leads with and without Ad Library data — check them again in one click. Every check is kept as its own round."
+      />
+      <Tabs tab={tab} onTab={(t) => setView({ tab: t })} />
+
+      <div className="mb-5 flex flex-wrap items-center gap-3">
+        <label htmlFor="at-scope" className="text-sm font-semibold text-slate-600 dark:text-slate-300">Show</label>
+        <select
+          id="at-scope"
+          className="input h-10 w-auto min-w-[240px] max-w-full text-sm"
+          value={projectId}
+          onChange={(e) => setView({ project: e.target.value })}
+        >
+          <option value="">All projects</option>
+          {(projects || []).map((p) => (
+            <option key={p.id} value={p.id}>{p.name}{p.leads != null ? ` · ${formatNumber(p.leads)} leads` : ''}</option>
+          ))}
+        </select>
+        {!adCheck.allowed && <span className="text-xs text-slate-500">Checking is done by the team — you see every result here.</span>}
+      </div>
+
+      {adCheck.current && (
+        <section className="card mb-5 p-5 ring-1 ring-indigo-200 dark:ring-indigo-500/30" aria-live="polite">
+          <div className="flex flex-wrap items-center gap-3">
+            <Badge tone="indigo" dot="pulse">Checking</Badge>
+            <span className="text-sm font-semibold">
+              {formatNumber(adCheck.current.done)} of {formatNumber(adCheck.current.total)} pages
+            </span>
+            <span className="text-xs text-slate-500">{adCheck.current.projectId ? names.get(adCheck.current.projectId) || 'A project' : 'All projects'} · runs on the server, you can close this page</span>
+            <Button size="sm" variant="ghost" className="ml-auto text-rose-600" onClick={() => adCheck.stop(adCheck.current.id)}>
+              <Square className="h-3 w-3 fill-current" aria-hidden="true" /> Stop
+            </Button>
+          </div>
+          <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-white/10" role="progressbar" aria-label="Pages checked" aria-valuenow={Math.round((adCheck.current.done / Math.max(1, adCheck.current.total)) * 100)} aria-valuemin={0} aria-valuemax={100}>
+            <div className="h-full rounded-full bg-indigo-500 transition-[width] duration-700" style={{ width: `${Math.max(2, (adCheck.current.done / Math.max(1, adCheck.current.total)) * 100)}%` }} />
+          </div>
+        </section>
+      )}
+
+      {tab === 'calendar' ? (
+        <AdCalendar projectId={projectId} names={names} />
+      ) : tab === 'analysis' ? (
+        <AdAnalysis projectId={projectId} />
+      ) : tab === 'compare' ? (
+        <AdCompare projectId={projectId} names={names} />
+      ) : (
+      <>
+      {!counts ? (
+        <div className="grid gap-5 md:grid-cols-2"><Skeleton className="h-72" /><Skeleton className="h-72" /></div>
+      ) : (
+        <div className="grid gap-5 md:grid-cols-2">
+          {['checked', 'unchecked'].map((k) => (
+            <GroupCard key={k} kind={k} counts={counts} total={total} leadsLink={leadsLink} canCheck={adCheck.allowed} busy={!!adCheck.current} onCheck={() => setAsk(k)} />
+          ))}
+        </div>
+      )}
+
+      <section className="card mt-6 p-5" aria-labelledby="at-rounds">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 id="at-rounds" className="font-display text-lg font-bold">Check rounds</h2>
+            <p className="text-xs text-slate-500">Every check is kept apart — this month’s results never overwrite last month’s.</p>
+          </div>
+          {adCheck.allowed && counts && (
+            <Button size="sm" disabled={!!adCheck.current || !total} onClick={() => setAsk('all')}>
+              <RotateCw className="h-3.5 w-3.5" aria-hidden="true" /> Check every lead
+            </Button>
+          )}
+        </div>
+        <div className="mt-3">
+          <Rounds rounds={rounds} projects={names} current={adCheck.current} onStop={adCheck.stop} />
+        </div>
+      </section>
+      </>
+      )}
+
+      <Modal
+        open={!!ask}
+        onClose={() => setAsk(null)}
+        title={ask ? `${GROUPS[ask].verb} ${formatNumber(sizeOf(ask))} pages?` : ''}
+        width="max-w-md"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setAsk(null)}>Cancel</Button>
+            <Button variant="primary" loading={starting} onClick={start}>
+              <RotateCw className="h-4 w-4" aria-hidden="true" /> Start
+            </Button>
+          </>
+        }
+      >
+        {ask && (
+          <div className="space-y-3 text-sm text-slate-600 dark:text-slate-300">
+            <p>
+              <b>{GROUPS[ask].title}</b> in {projectId ? <b>{names.get(projectId) || 'this project'}</b> : <b>all projects</b>}: each page is looked up in the Meta Ad Library —
+              running ads now, ran before, or none.
+            </p>
+            <ul className="space-y-1 text-xs text-slate-500">
+              <li>• Takes {timeFor(sizeOf(ask))} — it runs on the server, you can close the page.</li>
+              <li>• This run is saved as a new round; earlier rounds stay as they were.</li>
+              <li>• Each lead shows its newest status; you can stop at any time.</li>
+            </ul>
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}

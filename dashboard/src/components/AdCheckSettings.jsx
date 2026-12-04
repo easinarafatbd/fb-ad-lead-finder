@@ -18,6 +18,51 @@ const FIELDS = [
   ['lanes', 'Pages at the same time', 'pages', 'More = faster, but uses more of the Ad Library IPs (searches always go first)'],
 ];
 
+/** The Ad check's own IPs: a separate engine that never takes the searches' IPs (server: proxies.js adCheckReserved). */
+function EngineIps({ d, onSaved }) {
+  const e = d.engine || { own: false, ips: 0, reserve: 0, mainIps: 0 };
+  const [n, setN] = useState(String(e.reserve));
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setN(String(e.reserve)), [e.reserve]);
+  const save = async () => {
+    setBusy(true);
+    try {
+      onSaved(await api('/ad-check/admin/engine', { method: 'PUT', body: { reserve: Number(n) || 0 } }));
+      toast.success(Number(n) ? `${n} IPs set aside for the Ad check` : 'The Ad check shares the IPs again');
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="card p-6">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="font-display font-bold">Its own engine</h2>
+        <span className={cn('rounded-full px-2.5 py-0.5 text-xs font-semibold', e.own ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300')}>
+          {e.own ? `Own IPs: ${e.ips}` : 'Shares the IPs with the searches'}
+        </span>
+      </div>
+      <p className="mt-0.5 max-w-2xl text-xs text-slate-500">
+        Set some static IPs aside for the Ad check alone. The searches and the page reader then never use them, and a big re-check (tens of thousands of
+        pages) runs at full speed without slowing the main engine. Without a proxy Facebook blocks the server after a dozen pages, so the check always needs IPs.
+      </p>
+      <div className="mt-4 flex flex-wrap items-end gap-3">
+        <div>
+          <label htmlFor="ac-reserve" className="label">IPs only for the Ad check</label>
+          <input id="ac-reserve" type="number" min={0} max={50} className="input w-40 tabular-nums" value={n} onChange={(x) => setN(x.target.value)} aria-describedby="ac-reserve-help" />
+        </div>
+        <Button variant="primary" loading={busy} disabled={Number(n) === e.reserve} onClick={save}>
+          <Save className="h-4 w-4" /> Save
+        </Button>
+      </div>
+      <p id="ac-reserve-help" className="mt-1.5 text-[11px] text-slate-500">
+        5–10 is a good start. 0 = share them (like before). The last IPs of the static list are taken, at most half of it. The main engine keeps {formatNumber(e.mainIps)} IPs.
+      </p>
+    </section>
+  );
+}
+
 export default function AdCheckSettings() {
   const [d, setD] = useState(null);
   const [form, setForm] = useState(null);
@@ -103,6 +148,8 @@ export default function AdCheckSettings() {
         )}
         {d.today.failed > 0 && <p className="mt-3 text-xs text-slate-500">{formatNumber(d.today.failed)} checks could not reach the Ad Library today — they are tried again later.</p>}
       </section>
+
+      <EngineIps d={d} onSaved={(x) => setD(x)} />
 
       {/* the mixed rule */}
       <section className="card p-6">

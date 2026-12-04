@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import express from 'express';
 import { col, httpError, log } from './db.js';
 import { accountOf, billingSettings, startTrial } from './billing.js';
+import { activePlugins } from './plugins.js';
 import { getSmtp, sendEmail } from './notify.js';
 import { notifyWorkspace } from './inbox.js';
 // the full rules (the server decides; the dashboard uses the small set only to help while typing)
@@ -248,6 +249,7 @@ async function meDTO(user) {
     user: { ...userDTO(user), emailVerified: user.emailVerified !== false },
     workspace: { id: String(user.workspaceId), name: ws?.name || '', limits: ws?.limits || {} },
     account: await accountOf(user.workspaceId),
+    plugins: await activePlugins(user), // the plugins this account has on (plugins.js) — the menu is built from it
   };
 }
 

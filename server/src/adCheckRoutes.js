@@ -2,9 +2,10 @@
 // count the leads by ad status; the admin's switch for the automatic re-check.
 import express from 'express';
 import { ObjectId } from 'mongodb';
-import { col, httpError } from './db.js';
+import { col, httpError, log } from './db.js';
 import { isTeamWorkspace } from './adlibCollector.js';
-import { adCheckOverview, adStatusCounts, batchStatus, cancelBatch, startAdCheckBatch, updateAdCheckSettings } from './adCheck.js';
+import { updateSettings } from './settings.js';
+import { adAnalysis, adCalendar, adCalendarDay, compareRounds, compareRoundsRows, adCheckOverview, adStatusCounts, batchStatus, cancelBatch, listRounds, startAdCheckBatch, updateAdCheckSettings } from './adCheck.js';
 
 const r = express.Router();
 const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).then((out) => out !== undefined && !res.headersSent && res.json(out)).catch(next);
@@ -48,9 +49,55 @@ r.post('/ad-check/batches', ah(async (req) => {
     if (st.state === 'running') throw httpError(409, `A check is already running (${st.done.toLocaleString('en')} of ${st.total.toLocaleString('en')}) — wait for it or stop it first`);
   }
   const projectId = await projectOf(req, req.body?.projectId);
-  const only = req.body?.only === 'all' ? 'all' : 'unchecked';
+  const only = ['all', 'checked'].includes(req.body?.only) ? req.body.only : 'unchecked';
   const b = await startAdCheckBatch({ ws: req.ws, userId: req.user._id, projectId, only });
   return batchStatus(b);
+}));
+
+// the rounds (each manual check, with what it found) — one project (?projectId=) or all
+r.get('/ad-check/rounds', ah(async (req) => ({ rounds: await listRounds(req.ws, await projectOf(req, req.query.projectId)) })));
+
+// the calendar: a month's days (?month=YYYY-MM), one day's detail (?date=YYYY-MM-DD) — one project or all
+r.get('/ad-check/calendar', ah(async (req) => adCalendar(req.ws, String(req.query.month || ''), await projectOf(req, req.query.projectId))));
+r.get('/ad-check/calendar/day', ah(async (req) => adCalendarDay(req.ws, String(req.query.date || ''), await projectOf(req, req.query.projectId))));
+
+// the analysis: ?from=YYYY-MM&to=YYYY-MM&category=&projectId=
+r.get('/ad-check/analysis', ah(async (req) =>
+  adAnalysis(req.ws, { from: String(req.query.from || ''), to: String(req.query.to || ''), category: String(req.query.category || ''), projectId: await projectOf(req, req.query.projectId) }),
+));
+
+// two rounds side by side: ?a=&b= (round ids) &group=started|stopped|continued|quiet|notCompared &page=
+r.get('/ad-check/compare', ah(async (req) => compareRounds(req.ws, req.query.a, req.query.b, { group: String(req.query.group || ''), page: req.query.page })));
+
+const csvCell = (v) => {
+  let s = Array.isArray(v) ? v.join(' | ') : String(v ?? '');
+  if (/^[=+\-@]/.test(s)) s = `'${s}`; // never a formula in Excel
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+const STATUS_TEXT = { live: 'Running ads', ran: 'Ran before', none: 'No ads', noid: 'No Ad Library page', failed: 'Could not check' };
+const GROUP_TEXT = { started: 'Started ads', stopped: 'Stopped ads', continued: 'Still running', quiet: 'Still no ads', notCompared: 'Not compared' };
+r.get('/ad-check/compare.csv', ah(async (req, res) => {
+  const group = String(req.query.group || '');
+  const { a, b, rows } = await compareRoundsRows(req.ws, req.query.a, req.query.b, group);
+  const day = (d) => new Date(d).toISOString().slice(0, 10);
+  const head = ['Page', 'Facebook link', 'Category', 'Change', `Result ${day(a.createdAt)}`, `Ads ${day(a.createdAt)}`, `Result ${day(b.createdAt)}`, `Ads ${day(b.createdAt)}`, 'Phones', 'Emails', 'Website'];
+  const lines = [head.join(','), ...rows.map((x) => [
+    x.lead.pageName || x._id, x.lead.pageUrl || '', x.cat || x.lead.category || '', GROUP_TEXT[x.g] || x.g,
+    STATUS_TEXT[x.A?.s] || '—', x.A ? x.aN : '', STATUS_TEXT[x.B?.s] || '—', x.B ? x.bN : '',
+    x.lead.phones || [], x.lead.emails || [], x.lead.website || '',
+  ].map(csvCell).join(','))];
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="ad-rounds-${GROUP_TEXT[group] ? group : 'all'}-${day(a.createdAt)}-vs-${day(b.createdAt)}.csv"`);
+  res.send(`﻿${lines.join('\n')}`);
+}));
+
+// the admin: how many IPs the Ad check keeps for itself (0 = shares them with the searches)
+r.put('/ad-check/admin/engine', ah(async (req) => {
+  needAdmin(req);
+  const n = Math.max(0, Math.min(50, Math.round(Number(req.body?.reserve) || 0)));
+  await updateSettings({ adCheckReserve: n });
+  await log('info', `Ad check: ${n ? `${n} IPs set aside for it alone` : 'shares the IPs with the searches again'}`);
+  return adCheckOverview();
 }));
 
 r.get('/ad-check/batches/:id', ah(async (req) => {

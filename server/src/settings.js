@@ -3,6 +3,9 @@ import { parseProxyLine, proxyLines, proxyPool } from './proxies.js';
 
 // ---------------- worker settings (global — one Chrome worker, one IP; admin only) ----------------
 export const DEFAULTS = {
+  // the Ad check's own IPs: the last N static proxies are kept for it alone — the searches and the page reader
+  // never use them, so a big re-check never slows the main engine (proxies.js adCheckReserved). 0 = it shares them.
+  adCheckReserve: 0,
   running: true,
   pausedReason: '',
   // Pages are read without a Facebook login. Facebook shows a login wall when one IP opens pages fast
@@ -49,7 +52,7 @@ export const DEFAULTS = {
 export const MAX_ADS_LIMIT = 50000;
 export const clampMaxAds = (n, fallback = 200) => Math.min(MAX_ADS_LIMIT, Math.max(10, Math.round(Number(n) || fallback)));
 
-const NUMBER_KEYS = ['delayMin', 'delayMax', 'dailyLimit', 'maxAds', 'parallel', 'proxyPort', 'serverParallel', 'ipGapSec'];
+const NUMBER_KEYS = ['delayMin', 'delayMax', 'dailyLimit', 'maxAds', 'parallel', 'proxyPort', 'serverParallel', 'ipGapSec', 'adCheckReserve'];
 const BOOL_KEYS = ['running', 'insights', 'websiteFallback', 'closeAdTab', 'fullDetails', 'proxyEnabled', 'serverReader', 'serverCollector', 'proxyStaticOn', 'resiOn'];
 const STRING_KEYS = ['pausedReason', 'proxyHost', 'proxyUser', 'proxyPass'];
 

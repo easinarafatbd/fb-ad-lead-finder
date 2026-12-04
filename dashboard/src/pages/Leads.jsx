@@ -131,7 +131,7 @@ function LeadForm({ lead, onClose, onSaved }) {
 }
 
 // ---------------- shortlist: filters & sort ----------------
-const EMPTY = { q: '', kw: '', status: '', need: '', has: '', scrape: '', cat: '', country: '', minFollowers: '', minAds: '', days: '', via: '', format: '', site: '', platform: '', minRunDays: '', offer: '', source: '', ads: '', project: '', sort: 'updatedAt', dir: 'desc' };
+const EMPTY = { q: '', kw: '', status: '', need: '', has: '', scrape: '', cat: '', country: '', minFollowers: '', minAds: '', days: '', via: '', format: '', site: '', platform: '', minRunDays: '', offer: '', source: '', ads: '', project: '', day: '', sort: 'updatedAt', dir: 'desc' };
 const SORT_OPTIONS = [
   ['updatedAt:desc', 'Recently updated'],
   ['contacts:desc', 'Most contacts (phone + email)'],
@@ -282,6 +282,8 @@ export default function Leads() {
     filters.has && filters.has !== 'none' && ['has', `Has ${filters.has}`],
     filters.cat && ['cat', `Category: ${filters.cat}`],
     filters.project && ['project', projectName ? `Project: ${projectName}` : 'One project'],
+    // a day from the Ad Tracker calendar
+    filters.day && ['day', `Found on ${new Date(`${filters.day}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}`],
     ...SELECTS(meta)
       .filter(([k]) => filters[k])
       .map(([k, , opts]) => [k, opts.find(([v]) => v === filters[k])?.[1] || filters[k]]),

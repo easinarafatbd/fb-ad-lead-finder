@@ -26,6 +26,10 @@ import AdminLive from './pages/admin/AdminLive';
 import AdminOrders from './pages/admin/AdminOrders';
 import AdminPlans from './pages/admin/AdminPlans';
 import AdminNotices from './pages/admin/AdminNotices';
+import AdminPlugins from './pages/admin/AdminPlugins';
+import Plugins from './pages/Plugins';
+import AdTracker from './pages/AdTracker';
+import { PLUGINS } from './lib/plugins';
 // the 3D map library is big: only admins who open the Market Map download it
 const MarketMap = lazy(() => import('./pages/admin/MarketMap'));
 import AdminMapUsers from './pages/admin/AdminMapUsers';
@@ -45,6 +49,7 @@ const APP_TITLES = [
   ['/admin/notices', 'Notices · Admin'], ['/admin', 'Overview · Admin'], ['/dashboard', 'Home'], ['/projects', 'Projects'], ['/search', 'Searches'],
   ['/links', 'Paste links'], ['/comments', 'Post comments'], ['/leads/insights', 'Ad insights'], ['/leads', 'Leads'], ['/settings', 'Settings'],
   ['/billing', 'Billing'], ['/connect-extension', 'Extension'], ['/ai-connect', 'AI Connect'],
+  ['/admin/plugins', 'Plugins · Admin'], ['/plugins', 'Plugins'], ['/ad-tracker', 'Ad Tracker'], ['/google-ads', 'Google Ads Leads'],
 ];
 const appTitle = (path) => `${APP_TITLES.find(([p]) => path === p || path.startsWith(`${p}/`))?.[1] || 'Dashboard'} · FB Lead Finder`;
 
@@ -172,6 +177,19 @@ function App() {
           <Route path="billing" element={<Billing />} />
           <Route path="connect-extension" element={<ConnectExtension />} />
           <Route path="ai-connect" element={<AiConnect />} />
+          <Route path="ad-tracker" element={<AdTracker />} />
+          <Route path="plugins" element={<Plugins />} />
+          {/* each plugin that is on: its own page (lib/plugins.js); one that is off sends you to Plugins */}
+          {Object.entries(PLUGINS).map(([id, p]) => (
+            <Route
+              key={id}
+              path={p.path.slice(1)}
+              element={
+                // an older saved login has no plugin list yet: wait for /auth/me instead of sending you away
+                !me?.plugins ? <Skeleton className="h-[60vh]" /> : me.plugins.includes(id) ? <Suspense fallback={<div className="p-8"><Skeleton className="h-[60vh]" /></div>}><p.page /></Suspense> : <Navigate to="/plugins" replace />
+              }
+            />
+          ))}
 
           {/* the admin panel — the team only */}
           {admin && <Route path="admin" element={<AdminOverview />} />}
@@ -184,6 +202,7 @@ function App() {
           {admin && <Route path="admin/plans" element={<AdminPlans />} />}
           {admin && <Route path="admin/logs" element={<Logs />} />}
           {admin && <Route path="admin/notices" element={<AdminNotices />} />}
+          {admin && <Route path="admin/plugins" element={<AdminPlugins />} />}
           {/* old addresses */}
           <Route path="users" element={<Navigate to="/admin/users" replace />} />
           <Route path="logs" element={<Navigate to="/admin/logs" replace />} />
