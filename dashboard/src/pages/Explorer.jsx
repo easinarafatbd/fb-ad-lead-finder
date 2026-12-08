@@ -4,13 +4,14 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
 import {
   ArrowDownWideNarrow, ArrowLeft, ArrowUp, ChevronRight, ExternalLink, FolderOpen, FolderPlus, FilePlus2, HardDrive, LayoutGrid, List,
-  Pencil, Play, RefreshCw, Search, Trash2, RotateCw, Plus, Globe2, Lightbulb, Link2, Radar,
+  Pencil, Play, RefreshCw, Search, Trash2, RotateCw, Plus, Globe2, Lightbulb, Link2, Radar, Users, Phone, MousePointerClick, MoreHorizontal, Lock, Crown, Sparkles,
 } from 'lucide-react';
 import { api, kickExtension } from '../lib/api';
 import { useFolderNav } from '../lib/nav';
 import { clockTime, cn, fmtDate, formatNumber, PHASE, timeAgo } from '../lib/utils';
 import { Badge, Button, EmptyState, Modal, Progress, PromptModal, Skeleton } from '../components/ui';
 import { FolderIcon, SheetIcon } from '../components/FileIcons';
+import { Icon3D } from '../components/BrandIcons';
 import CountryPicker, { CountryFlag, countryName } from '../components/CountryPicker';
 import { AdStatusCounts, useAdCheck } from '../components/AdCheck';
 
@@ -66,6 +67,35 @@ function ProjectAdLine({ item, className }) {
         </span>
       ))}
     </span>
+  );
+}
+
+/** Four numbers over the projects: how many, leads, with contact, running ads — each with a glossy icon. */
+function ProjectTotals({ projects, adData }) {
+  const sum = (k) => projects.reduce((n, p) => n + (p[k] || 0), 0);
+  const leads = sum('leads');
+  const contact = sum('withContact');
+  const live = sum('adLive');
+  const busy = projects.filter((p) => p.phase && p.phase !== 'done').length;
+  const tiles = [
+    { icon: FolderOpen, tone: 'brand', label: 'Projects', value: formatNumber(projects.length), hint: busy ? `${formatNumber(busy)} working now` : 'All caught up' },
+    { icon: Users, tone: 'sky', label: 'Leads', value: formatNumber(leads), hint: 'Across every project' },
+    { icon: Phone, tone: 'emerald', label: 'With contact', value: formatNumber(contact), hint: leads ? `${Math.round((contact / leads) * 100)}% of the leads` : '—' },
+    ...(adData ? [{ icon: Radar, tone: 'amber', label: 'Running ads now', value: formatNumber(live), hint: leads ? `${Math.round((live / leads) * 100)}% advertising today` : '—' }] : []),
+  ];
+  return (
+    <div className={cn('mb-4 grid grid-cols-2 gap-3', tiles.length === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3')}>
+      {tiles.map((t) => (
+        <div key={t.label} className="relative flex items-center gap-3 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-[0_1px_2px_rgba(24,22,42,0.04),0_10px_24px_-20px_rgba(24,22,42,0.3)] dark:border-white/10 dark:bg-white/[0.03]">
+          <Icon3D icon={t.icon} tone={t.tone} size="sm" />
+          <div className="min-w-0">
+            <p className="truncate text-[12px] font-semibold text-slate-500 dark:text-slate-400">{t.label}</p>
+            <p className="font-display text-[22px] font-extrabold leading-tight tabular-nums text-slate-900 dark:text-white">{t.value}</p>
+            <p className="truncate text-[11px] text-slate-400">{t.hint}</p>
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -290,10 +320,13 @@ function DeleteModal({ item, onClose, onConfirm }) {
   );
 }
 
-function ProjectDetails({ project, onCollect, onDelete, onContinue, adKey }) {
+function ProjectDetails({ project, onCollect, onDelete, onContinue, adKey, tracker }) {
   if (!project) return null;
   const phase = PHASE[project.phase] || PHASE.done;
-  const scraped = Math.max(0, project.leads - project.pending);
+  // a limited account: leads/withContact count only the paid leads; `found` = every lead found, `locked` = not paid yet
+  const found = project.found ?? project.leads;
+  const locked = project.locked || 0;
+  const scraped = Math.max(0, found - project.pending);
   const links = project.source === 'links';
   return (
     <div className="card sticky top-24 overflow-hidden">
@@ -316,15 +349,26 @@ function ProjectDetails({ project, onCollect, onDelete, onContinue, adKey }) {
           ['Leads', project.leads],
           ['With contact', project.withContact],
           links ? ['Read', scraped] : ['Ads', project.ads],
-          ['In queue', project.pending],
-        ].map(([k, v]) => (
+          locked ? ['Locked', locked, true] : ['In queue', project.pending],
+        ].map(([k, v, lock]) => (
           <div key={k} className="bg-white p-3.5 dark:bg-slate-900">
-            <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">{k}</dt>
-            <dd className="mt-0.5 font-display text-xl font-extrabold tabular-nums">{formatNumber(v)}</dd>
+            <dt className={cn('flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider', lock ? 'text-indigo-500' : 'text-slate-400')}>
+              {lock && <Lock className="h-3 w-3" aria-hidden="true" />}{k}
+            </dt>
+            <dd className={cn('mt-0.5 font-display text-xl font-extrabold tabular-nums', lock && 'text-indigo-600 dark:text-indigo-300')}>{formatNumber(v)}</dd>
           </div>
         ))}
       </dl>
-      <div className="border-b border-slate-100 p-4 dark:border-white/5">
+      {locked > 0 && (
+        <div className="border-b border-slate-100 p-4 dark:border-white/5">
+          <p className="text-[12.5px] font-semibold text-slate-700 dark:text-slate-200">{formatNumber(locked)} more lead{locked === 1 ? '' : 's'} locked</p>
+          <p className="mt-0.5 text-[11.5px] text-slate-500">1 credit unlocks 1 lead.</p>
+          <Link to="/billing" className="mt-2.5 flex h-9 w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-b from-indigo-500 to-indigo-600 text-[13px] font-bold text-white shadow-glow">
+            <Sparkles className="h-4 w-4" aria-hidden="true" /> Buy credits
+          </Link>
+        </div>
+      )}
+      {tracker && <div className="border-b border-slate-100 p-4 dark:border-white/5">
         <div className="mb-2 flex items-center justify-between">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Ad status</p>
           {/* checking (and every past check) lives in the Ad Tracker now */}
@@ -337,14 +381,14 @@ function ProjectDetails({ project, onCollect, onDelete, onContinue, adKey }) {
           </Link>
         </div>
         <AdStatusCounts projectId={project.id} refreshKey={adKey} />
-      </div>
+      </div>}
       <div className="space-y-3 p-4">
         <div>
           <div className="mb-1.5 flex justify-between text-xs font-medium text-slate-500">
-            <span>Pages scraped</span>
-            <span className="tabular-nums">{scraped}/{project.leads}</span>
+            <span>{locked ? 'Leads unlocked' : 'Pages scraped'}</span>
+            <span className="tabular-nums">{locked ? `${project.leads}/${found}` : `${scraped}/${found}`}</span>
           </div>
-          <Progress value={project.leads ? (scraped / project.leads) * 100 : 0} />
+          <Progress value={found ? ((locked ? project.leads : scraped) / found) * 100 : 0} />
         </div>
         {project.stopped > 0 && (
           <Button variant="primary" className="w-full" onClick={onContinue}>
@@ -357,9 +401,15 @@ function ProjectDetails({ project, onCollect, onDelete, onContinue, adKey }) {
           </Link>
         ) : (
           <>
-            <Link to={`/projects/${project.id}/insights`} className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700">
-              <Lightbulb className="h-4 w-4" /> Ad insights — hooks, offers, prices
-            </Link>
+            {project.insightsLocked ? (
+              <Link to="/billing" title="Ad insights come with a paid plan" className="flex w-full items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-slate-500 ring-1 ring-inset ring-slate-200 transition hover:text-amber-700 hover:ring-amber-300 dark:bg-white/5 dark:ring-white/10">
+                <Lock className="h-4 w-4" /> Ad insights <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-700 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30"><Crown className="h-3 w-3" /> Upgrade</span>
+              </Link>
+            ) : (
+              <Link to={`/projects/${project.id}/insights`} className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700">
+                <Lightbulb className="h-4 w-4" /> Ad insights — hooks, offers, prices
+              </Link>
+            )}
             <Button variant="soft" className="w-full" onClick={onCollect}>
               <RotateCw className="h-4 w-4" /> Collect more ads
             </Button>
@@ -611,7 +661,7 @@ export default function Explorer() {
     { label: 'Open', icon: FolderOpen, hint: 'Enter', run: () => open(item) },
     { label: 'Rename', icon: Pencil, hint: 'F2', run: () => rename(item) },
     ...(item.type === 'project' && item.source !== 'links' ? [{ label: 'Collect more ads', icon: RotateCw, run: () => collectMore(item) }] : []),
-    ...(item.type === 'project' ? [{ label: 'Ad Tracker', icon: Radar, run: () => navigate(`/ad-tracker?project=${item.id}`) }] : []),
+    ...(item.type === 'project' && adCheck.allowed ? [{ label: 'Ad Tracker', icon: Radar, run: () => navigate(`/ad-tracker?project=${item.id}`) }] : []),
     '-',
     { label: 'Delete', icon: Trash2, hint: 'Del', danger: true, run: () => setConfirm({ item }) },
   ];
@@ -684,6 +734,9 @@ export default function Explorer() {
         </div>
       </div>
 
+      {/* ---------- the totals of every project ---------- */}
+      {atRoot && projects?.length > 0 && <ProjectTotals projects={projects} adData={adCheck.allowed} />}
+
       {/* ---------- command bar ---------- */}
       <div className="mb-4 flex flex-wrap items-center gap-2">
         {atRoot ? (
@@ -717,13 +770,15 @@ export default function Explorer() {
                 </button>
               ))}
             </div>
-            <Link
-              to="/ad-tracker"
-              className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-[0_1px_2px_rgba(24,22,42,0.05)] transition hover:border-emerald-200 hover:bg-emerald-50/40 dark:border-white/10 dark:bg-white/5 dark:text-slate-200"
-              title="Leads with and without Ad Library data — check them again, see every past check"
-            >
-              <Radar className="h-4 w-4 text-emerald-600" aria-hidden="true" /> Ad Tracker
-            </Link>
+            {adCheck.allowed && (
+              <Link
+                to="/ad-tracker"
+                className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-[0_1px_2px_rgba(24,22,42,0.05)] transition hover:border-emerald-200 hover:bg-emerald-50/40 dark:border-white/10 dark:bg-white/5 dark:text-slate-200"
+                title="Leads with and without Ad Library data — check them again, see every past check"
+              >
+                <Radar className="h-4 w-4 text-emerald-600" aria-hidden="true" /> Ad Tracker
+              </Link>
+            )}
             {(countryCodes.length > 1 || countryF) && (
               <CountryPicker
                 id="project-country"
@@ -888,10 +943,10 @@ export default function Explorer() {
                     }}
                     title={`${item.name} — double-click to open${item.adView ? ` its ${formatNumber(item.leads)} leads ${item.adView}` : ''}`}
                     className={cn(
-                      'group relative flex w-full flex-col items-center rounded-xl border px-2 pb-3 pt-3 text-center transition-all duration-150',
+                      'group relative flex w-full flex-col items-center rounded-2xl border px-2 pb-3 pt-3 text-center transition-all duration-200',
                       selected === item.id
-                        ? 'border-indigo-200 bg-indigo-50 dark:border-indigo-500/40 dark:bg-indigo-500/15'
-                        : 'border-transparent hover:bg-slate-50 dark:hover:bg-white/5',
+                        ? 'border-indigo-300 bg-indigo-50 shadow-[0_12px_28px_-18px_rgba(91,108,255,0.8)] dark:border-indigo-500/40 dark:bg-indigo-500/15'
+                        : 'border-transparent hover:-translate-y-0.5 hover:border-slate-200 hover:bg-white hover:shadow-[0_14px_30px_-20px_rgba(24,22,42,0.45)] dark:hover:border-white/10 dark:hover:bg-white/5',
                     )}
                   >
                     {showRank && <RankBadge rank={item.rank} className="absolute left-2 top-2" />}
@@ -903,7 +958,12 @@ export default function Explorer() {
                       {item.type === 'project' && item.country && <CountryFlag code={item.country} className="h-3 w-3" />}
                       {subtitle(item)}
                     </span>
-                    <ProjectAdLine item={item} className="mt-1" />
+                    {item.type === 'project' && item.leads > 0 && (
+                      <span className="mt-1.5 block h-1 w-16 overflow-hidden rounded-full bg-slate-100 dark:bg-white/10" title={`${Math.round(((item.withContact || 0) / item.leads) * 100)}% with contact`}>
+                        <span className="block h-full rounded-full bg-gradient-to-r from-emerald-400 to-teal-500" style={{ width: `${Math.min(100, Math.round(((item.withContact || 0) / item.leads) * 100))}%` }} />
+                      </span>
+                    )}
+                    {adCheck.allowed && <ProjectAdLine item={item} className="mt-1" />}
                     {item.type === 'project' && item.source === 'links' && (
                       <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
                         <Link2 className="h-3 w-3" /> Pasted links
@@ -917,6 +977,21 @@ export default function Explorer() {
                   </button>
                 </motion.li>
               ))}
+              {atRoot && !filter && (
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => navigate(source === 'links' ? '/links' : '/search?new=1')}
+                    className="group flex h-full min-h-[150px] w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-200 px-2 py-3 text-center transition hover:border-indigo-300 hover:bg-indigo-50/40 dark:border-white/10 dark:hover:border-indigo-400/50 dark:hover:bg-indigo-500/5"
+                  >
+                    <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400 transition group-hover:scale-105 group-hover:bg-gradient-to-br group-hover:from-indigo-500 group-hover:to-violet-600 group-hover:text-white group-hover:shadow-glow dark:bg-white/10">
+                      {source === 'links' ? <Link2 className="h-5 w-5" aria-hidden="true" /> : <Plus className="h-5 w-5" aria-hidden="true" />}
+                    </span>
+                    <span className="text-[13px] font-semibold text-slate-600 group-hover:text-indigo-700 dark:text-slate-300">{source === 'links' ? 'Paste links' : 'New search'}</span>
+                    <span className="text-[11px] text-slate-400">{source === 'links' ? 'A list of Page links' : 'Any keyword'}</span>
+                  </button>
+                </li>
+              )}
             </ul>
           ) : (
             <table className="w-full text-sm">
@@ -959,7 +1034,7 @@ export default function Explorer() {
                     <td className="px-3 py-2 text-slate-500">{item.type === 'sheet' ? 'Sheet' : item.type === 'project' ? (item.source === 'links' ? 'Pasted links' : 'Search') : 'Folder'}</td>
                     <td className="px-3 py-2 tabular-nums text-slate-500">
                       {subtitle(item)}
-                      <ProjectAdLine item={item} className="mt-0.5 justify-start" />
+                      {adCheck.allowed && <ProjectAdLine item={item} className="mt-0.5 justify-start" />}
                     </td>
                     <td className="hidden whitespace-nowrap px-3 py-2 sm:table-cell" title={fmtDate(item.createdAt)}>
                       <span className="block tabular-nums text-slate-600 dark:text-slate-300">{clockTime(item.createdAt)}</span>
@@ -987,6 +1062,7 @@ export default function Explorer() {
               project={detailProject}
               onCollect={() => collectMore(detailProject)}
               adKey={adKey}
+              tracker={adCheck.allowed}
               onDelete={() => setConfirm({ item: { ...detailProject, type: 'project' } })}
               onContinue={async () => {
                 try {
@@ -999,10 +1075,26 @@ export default function Explorer() {
               }}
             />
           ) : (
-            <div className="card sticky top-24 flex flex-col items-center p-6 text-center">
-              <FolderIcon size={72} />
-              <p className="mt-3 text-sm font-semibold">No project selected</p>
-              <p className="mt-1 text-xs text-slate-500">Click once to see details here, double-click to open.</p>
+            <div className="card sticky top-24 overflow-hidden p-0">
+              <div className="flex flex-col items-center bg-gradient-to-b from-indigo-50/80 to-transparent px-6 pb-4 pt-6 text-center dark:from-indigo-500/10">
+                <FolderIcon size={72} />
+                <p className="mt-3 text-[15px] font-bold text-slate-900 dark:text-white">Pick a project</p>
+                <p className="mt-1 text-xs text-slate-500">Its numbers, ad status and actions show up here.</p>
+              </div>
+              <ul className="space-y-2.5 px-5 pb-5 pt-1 text-[12.5px] text-slate-600 dark:text-slate-300">
+                {[
+                  [MousePointerClick, 'Click once', 'see the details'],
+                  [FolderOpen, 'Double-click', 'open its sheets'],
+                  [MoreHorizontal, 'Right-click', 'rename, delete and more'],
+                ].map(([I, a, b]) => (
+                  <li key={a} className="flex items-center gap-2.5">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500 dark:bg-white/10 dark:text-slate-300">
+                      <I className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                    <span><b className="font-semibold text-slate-800 dark:text-slate-100">{a}</b> — {b}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
         </aside>

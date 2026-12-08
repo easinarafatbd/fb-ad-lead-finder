@@ -70,7 +70,7 @@ export default function TodayCounter({ stats, onNavigate }) {
   const sumContacts = rows.reduce((a, k) => a + k.contacts, 0) + (data?.other?.contacts || 0);
 
   return (
-    <div className="m-3 rounded-2xl border border-slate-200 bg-slate-50 dark:border-white/10 dark:bg-white/5">
+    <div className="rounded-2xl border border-slate-200 bg-slate-50 dark:border-white/10 dark:bg-white/[0.04]">
       <button
         type="button"
         onClick={toggle}

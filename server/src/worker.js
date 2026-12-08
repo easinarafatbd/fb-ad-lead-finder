@@ -5,7 +5,7 @@ import express from 'express';
 import { activity, col, log, pageActivity } from './db.js';
 import { clampMaxAds, getSettings, updateSettings } from './settings.js';
 import { getPc } from './pcs.js';
-import { accountOf } from './billing.js';
+import { accountOf, pauseForCredits } from './billing.js';
 import { applyResult, ingestAds, syncLeads } from './leads.js';
 import { ensureProject, oid } from './projects.js';
 import { workerInfo } from './worker-state.js';
@@ -151,6 +151,14 @@ r.get('/next-collect', ah(async (req) => {
   // a computer the admin set to "doesn't run Dashboard searches" (Settings → Worker → Computers)
   const pc = req.pcId ? await getPc(req.pcId) : null;
   if (pc && pc.takeQueue === false) return { job: null, reason: 'this PC does not run Dashboard searches' };
+  // a customer without credits: their searches pause (and start again when credits are added)
+  if (req.workerWs) {
+    const acc = await accountOf(req.workerWs);
+    if (!acc.unlimited && acc.credits <= -acc.overdraft) {
+      await pauseForCredits(req.workerWs);
+      return { job: null, reason: 'no credits — searches are paused until credits are added' };
+    }
+  }
   const now = new Date();
   const scope = await searchScope(req);
   await closeStaleCollects(scope);

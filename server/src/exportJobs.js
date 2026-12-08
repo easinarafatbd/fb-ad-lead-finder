@@ -15,6 +15,7 @@ import path from 'node:path';
 import { once } from 'node:events';
 import ExcelJS from 'exceljs';
 import { col, log } from './db.js';
+import { paidLeadFilter } from './billing.js';
 import { AD_HEADERS, LEAD_HEADERS, adRow, buildFilter, countLeads, leadRow, leadsCursor } from './leads.js';
 
 const DIR = process.env.EXPORT_DIR || path.join(os.tmpdir(), 'fblf-exports');
@@ -44,7 +45,8 @@ async function put(out, s) {
 export async function writeLeadsCsv(out, ws, query, progress = () => {}) {
   await put(out, '﻿' + csvLine(LEAD_HEADERS));
   let n = 0;
-  for await (const l of leadsCursor(ws, query, { limit: NO_LIMIT })) {
+  // only the leads paid for (a locked lead is never exported)
+  for await (const l of leadsCursor(ws, query, { limit: NO_LIMIT, extra: await paidLeadFilter(ws) })) {
     await put(out, csvLine(leadRow(l)));
     if (++n % 2000 === 0) await progress({ leads: n });
   }
@@ -96,7 +98,8 @@ export async function writeLeadsXlsx(out, ws, query, progress = () => {}) {
   const pageIds = [];
   const pageKeywords = new Map();
   let n = 0;
-  for await (const l of leadsCursor(ws, query, { limit: NO_LIMIT })) {
+  // only the leads paid for (a locked lead is never exported)
+  for await (const l of leadsCursor(ws, query, { limit: NO_LIMIT, extra: await paidLeadFilter(ws) })) {
     leads.add(leadRow(l));
     pageIds.push(l.pageId);
     pageKeywords.set(l.pageId, new Set(l.keywords || []));

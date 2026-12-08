@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { AlertTriangle, CheckCircle2, ChevronDown, FileUp, FolderOpen, Info, Link2, Loader2, Play, Zap } from 'lucide-react';
+import { AlertTriangle, ArrowUp, CheckCircle2, ChevronDown, Coins, FileUp, FolderOpen, Info, Link2, Loader2, Play, Sparkles, Zap } from 'lucide-react';
 import { api } from '../lib/api';
 import { cn, formatNumber, timeAgo } from '../lib/utils';
-import { Button, PageHeader, Progress } from '../components/ui';
+import { Button, Progress } from '../components/ui';
 import { useStats } from '../components/Layout';
 import { UploadLinksModal, UploadsCard } from '../components/LinkUpload';
 
@@ -124,37 +124,110 @@ export default function PasteLinks() {
 
   return (
     <div className="pb-16">
-      <PageHeader icon={Link2} title="Paste links" subtitle="Facebook Page links → their phone, email and website" />
+      {/* ---------- hero: a headline and one big "AI style" box to paste into ---------- */}
+      <div className="relative mx-auto max-w-3xl pt-6 text-center sm:pt-10">
+        <span aria-hidden="true" className="pointer-events-none absolute -top-10 left-1/2 h-56 w-[38rem] max-w-[90vw] -translate-x-1/2 rounded-full bg-gradient-to-r from-indigo-400/25 via-violet-400/25 to-fuchsia-400/20 blur-3xl" />
+        <span className="relative inline-flex items-center gap-1.5 rounded-full bg-white/80 px-3 py-1 text-[12px] font-semibold text-indigo-700 shadow-sm ring-1 ring-indigo-100 backdrop-blur dark:bg-white/5 dark:text-indigo-300 dark:ring-white/10">
+          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> Facebook Pages → phone, email, website
+        </span>
+        <h1 className="relative mt-4 font-display text-[30px] font-extrabold leading-[1.1] tracking-tight text-slate-900 dark:text-white sm:text-[42px]">
+          Paste Page links.{' '}
+          <span className="bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-500 bg-clip-text text-transparent dark:from-indigo-300 dark:via-violet-300 dark:to-fuchsia-300">Get their contacts.</span>
+        </h1>
+        <p className="relative mx-auto mt-3 max-w-xl text-[15px] text-slate-500 dark:text-slate-400">
+          Drop in up to 500 Facebook Page links — one per line, any format. We read each Page and hand you its contacts in a project of its own.
+        </p>
+      </div>
 
-      <div className="mx-auto max-w-5xl">
+      <div className="mx-auto mt-8 max-w-4xl">
         <div className="space-y-6">
-          <section className="card p-5">
-            <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-              <label htmlFor="links" className="label mb-0">
-                Page links <span className="font-normal text-slate-400">· one per line, up to 500{uploads.allowed ? ' — or upload a file for more' : ''}</span>
-              </label>
-              {uploads.allowed && (
-                <Button size="sm" variant="soft" onClick={() => setUploadOpen(true)}>
-                  <FileUp className="h-3.5 w-3.5" /> Upload file (CSV / TXT)
-                </Button>
+          <section className="relative mx-auto max-w-3xl">
+            {/* the composer: a glowing gradient edge around a big text box, actions inside its bottom bar */}
+            <div
+              className={cn(
+                'rounded-[28px] bg-gradient-to-br p-[1.5px] transition-shadow duration-300',
+                text.trim() ? 'from-indigo-500 via-violet-500 to-fuchsia-500 shadow-[0_24px_60px_-28px_rgba(124,58,237,0.75)]' : 'from-slate-200 via-indigo-200 to-violet-200 shadow-[0_20px_50px_-30px_rgba(91,108,255,0.6)] dark:from-white/10 dark:via-indigo-500/30 dark:to-violet-500/30',
               )}
+            >
+              <div className="rounded-[26.5px] bg-white dark:bg-slate-900">
+                <label htmlFor="links" className="sr-only">Page links, one per line</label>
+                <textarea
+                  id="links"
+                  rows={9}
+                  spellCheck={false}
+                  autoFocus
+                  className="block w-full resize-y rounded-t-[26.5px] border-0 bg-transparent px-5 pb-2 pt-5 font-mono text-[13px] leading-relaxed text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-0 dark:text-slate-100 sm:px-6"
+                  placeholder={EXAMPLE}
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  onKeyDown={(e) => (e.ctrlKey || e.metaKey) && e.key === 'Enter' && canSubmit && submit()}
+                />
+                <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-3 py-3 dark:border-white/5 sm:px-4">
+                  {/* what the box holds right now */}
+                  <span
+                    className={cn(
+                      'inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-semibold',
+                      checking ? 'bg-slate-100 text-slate-500 dark:bg-white/10' : p?.valid ? 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/30' : 'bg-slate-50 text-slate-400 dark:bg-white/5',
+                    )}
+                    aria-live="polite"
+                  >
+                    {checking ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Link2 className="h-3.5 w-3.5" aria-hidden="true" />}
+                    {checking ? 'Checking…' : p ? `${formatNumber(p.valid)} Page${p.valid === 1 ? '' : 's'} found` : 'One link per line'}
+                  </span>
+                  <input
+                    id="lname"
+                    aria-label="Name of the list (optional)"
+                    className="h-9 min-w-[160px] flex-1 rounded-full border border-slate-200 bg-slate-50/60 px-3.5 text-[13px] text-slate-700 placeholder:text-slate-400 transition focus:border-indigo-400 focus:bg-white focus:outline-none focus:ring-4 focus:ring-indigo-500/15 dark:border-white/10 dark:bg-white/5 dark:text-slate-200"
+                    maxLength={120}
+                    placeholder="Name this list (optional)"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                  {uploads.allowed && (
+                    <button
+                      type="button"
+                      onClick={() => setUploadOpen(true)}
+                      title="Upload a CSV / TXT file for more than 500"
+                      aria-label="Upload a file"
+                      className="flex h-9 w-9 items-center justify-center rounded-full text-slate-500 ring-1 ring-inset ring-slate-200 transition hover:bg-indigo-50 hover:text-indigo-600 dark:ring-white/10 dark:hover:bg-white/10"
+                    >
+                      <FileUp className="h-4 w-4" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={submit}
+                    disabled={!canSubmit}
+                    title="Get contacts (Ctrl + Enter)"
+                    className="group ml-auto inline-flex h-10 cursor-pointer items-center gap-2 rounded-full bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 pl-4 pr-1.5 text-[13.5px] font-bold text-white shadow-[0_10px_24px_-10px_rgba(124,58,237,0.9)] transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:from-slate-300 disabled:via-slate-300 disabled:to-slate-300 disabled:shadow-none disabled:hover:translate-y-0 dark:disabled:from-white/10 dark:disabled:via-white/10 dark:disabled:to-white/10"
+                  >
+                    {p?.valid ? `Get contacts · ${formatNumber(p.valid)}` : 'Get contacts'}
+                    <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/20">
+                      {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <ArrowUp className="h-4 w-4 transition group-hover:-translate-y-0.5" aria-hidden="true" />}
+                    </span>
+                  </button>
+                </div>
+              </div>
             </div>
-            <textarea
-              id="links"
-              rows={12}
-              spellCheck={false}
-              className="input font-mono text-xs leading-relaxed"
-              placeholder={EXAMPLE}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-            />
-            {/* which links work, and how it works — on demand, not two side panels */}
-            <details className="group mt-2 text-xs">
-              <summary className="inline-flex cursor-pointer list-none items-center gap-1 font-semibold text-indigo-600 hover:text-indigo-700 dark:text-indigo-300">
+
+            {/* the rules, as small chips under the box; the full list on demand */}
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-[12px] text-slate-500 dark:text-slate-400">
+              {[
+                [CheckCircle2, 'Page, post or username links'],
+                [Zap, 'Read in the last 30 days = ready at once'],
+                [Coins, '1 credit = 1 Page'],
+              ].map(([I, t]) => (
+                <span key={t} className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 ring-1 ring-slate-200 dark:bg-white/5 dark:ring-white/10">
+                  <I className="h-3.5 w-3.5 text-indigo-500" aria-hidden="true" /> {t}
+                </span>
+              ))}
+            </div>
+            <details className="group mx-auto mt-3 max-w-2xl text-xs">
+              <summary className="mx-auto flex w-fit cursor-pointer list-none items-center gap-1 font-semibold text-indigo-600 hover:text-indigo-700 dark:text-indigo-300">
                 <Info className="h-3.5 w-3.5" aria-hidden="true" /> Which links work?
                 <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" aria-hidden="true" />
               </summary>
-              <div className="mt-2 grid gap-4 rounded-xl bg-slate-50 p-4 dark:bg-white/5 sm:grid-cols-2">
+              <div className="mt-3 grid gap-4 rounded-2xl bg-white p-4 text-left ring-1 ring-slate-200 dark:bg-white/5 dark:ring-white/10 sm:grid-cols-2">
                 <ul className="space-y-1.5">
                   {WORKS.map(([t, ok]) => (
                     <li key={t} className="flex items-start gap-2">
@@ -171,15 +244,6 @@ export default function PasteLinks() {
                 </ul>
               </div>
             </details>
-            <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
-              <div>
-                <label htmlFor="lname" className="label">Name of the list (optional)</label>
-                <input id="lname" className="input" maxLength={120} placeholder="e.g. Clients from the WhatsApp group" value={name} onChange={(e) => setName(e.target.value)} />
-              </div>
-              <Button variant="primary" onClick={submit} loading={busy} disabled={!canSubmit}>
-                {!busy && <Zap className="h-4 w-4" />} {p?.valid ? `Get contacts · ${formatNumber(p.valid)} Page${p.valid === 1 ? '' : 's'}` : 'Get contacts'}
-              </Button>
-            </div>
           </section>
 
           {(p || checking) && (

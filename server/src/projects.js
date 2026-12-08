@@ -7,6 +7,7 @@ import { adLink, fmtDate, pageAdsLink, pageLink } from './util.js';
 import { formatName, orderChannel } from './adFacts.js';
 import { priceRange } from './leads.js';
 import { statsChanged } from './projectStats.js';
+import { lockedCount, paidLeadFilter, unpaidPageIds } from './billing.js';
 
 export const oid = (id) => {
   try {
@@ -209,7 +210,8 @@ async function sourceRows(item) {
     const mine = new Set([...leadKws, ...jobKws].filter(Boolean));
     return ads.map((a) => ({ ...a, keywords: (a.keywords || [a.keyword]).filter((k) => k && mine.has(k)) }));
   }
-  return col('leads').find(leadFilter(item)).sort({ createdAt: 1 }).toArray();
+  // only the leads paid for become rows; a locked lead joins the sheet the moment credits unlock it
+  return col('leads').find({ ...leadFilter(item), ...(await paidLeadFilter(item.workspaceId)) }).sort({ createdAt: 1 }).toArray();
 }
 
 function blankSheet(item) {
@@ -365,15 +367,21 @@ export async function loadSheet(item) {
     // in case a change didn't move the fingerprint.
     const fp = await sourceFingerprint(item);
     const recent = doc.mergedAt && Date.now() - new Date(doc.mergedAt).getTime() < FULL_MERGE_MS;
-    if (doc.updatedAt && doc.fp === fp && recent) return { sheets: doc.sheets, version };
     const live = doc.sheets.find((s) => s.id === 'live') || doc.sheets[0];
+    // a lead not paid for has no row: rows saved before that rule are taken out (not as a deletion — the lead
+    // stays, and its row comes back the moment credits unlock it)
+    const pruned = item.kind === 'leads' ? dropRows(live, 'Page ID', new Set((await unpaidPageIds(item.workspaceId, leadFilter(item))).map(String))) : 0;
+    if (!pruned && doc.updatedAt && doc.fp === fp && recent) return { sheets: doc.sheets, version, locked: await sheetLocked(item), rows: filledRows(live).size };
     const added = mergeLive(live, item, await sourceRows(item), doc.removedKeys);
     const mark = { fp, mergedAt: new Date() };
-    if (added || !doc.updatedAt) version = await saveSheetDoc(item, doc.sheets, doc.removedKeys, mark);
+    if (added || pruned || !doc.updatedAt) version = await saveSheetDoc(item, doc.sheets, doc.removedKeys, mark);
     else await col('sheets').updateOne({ _id: item._id }, { $set: mark });
   }
-  return { sheets: doc.sheets, version };
+  const live = doc.sheets.find((s) => s.id === 'live') || doc.sheets[0];
+  return { sheets: doc.sheets, version, locked: await sheetLocked(item), rows: filledRows(live).size };
 }
+/** How many leads of a live sheet are still locked (not paid for) — shown under the sheet with an unlock button. */
+const sheetLocked = (item) => (item.kind === 'leads' ? lockedCount(item.workspaceId, leadFilter(item)) : 0);
 
 const FULL_MERGE_MS = 10 * 60e3;
 /**

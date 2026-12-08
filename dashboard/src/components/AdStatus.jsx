@@ -4,7 +4,7 @@ import { cn, fmtDate, formatNumber, timeAgo } from '../lib/utils';
 
 // Is the page running ads (server: adCheck.js). One look for each status, used everywhere.
 export const AD_STATUS = {
-  live: { label: 'Live ads', long: 'Running ads now', cls: 'bg-emerald-50 text-emerald-800 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-200 dark:ring-emerald-500/30', dot: 'bg-emerald-500' },
+  live: { label: 'Live ads', long: 'Running ads (when last seen)', cls: 'bg-emerald-50 text-emerald-800 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-200 dark:ring-emerald-500/30', dot: 'bg-emerald-500' },
   ran: { label: 'Ran before', long: 'Ran ads before — none now', cls: 'bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-200 dark:ring-amber-500/30', dot: 'bg-amber-500' },
   none: { label: 'No ads', long: 'No ads found', cls: 'bg-slate-100 text-slate-600 ring-slate-200 dark:bg-white/10 dark:text-slate-300 dark:ring-white/10', dot: 'bg-slate-400' },
   unchecked: { label: 'Not checked', long: 'Not checked yet', cls: 'bg-white text-slate-500 ring-slate-300 dark:bg-transparent dark:text-slate-400 dark:ring-white/20', dot: 'bg-slate-300 dark:bg-slate-600' },

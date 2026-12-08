@@ -74,9 +74,16 @@ function Account({ a }) {
           <p className="flex flex-wrap items-center gap-2 font-semibold">
             {a.name || a.email}
             {a.team && <span className="rounded bg-slate-100 px-1 text-[10px] font-bold text-slate-500 dark:bg-white/10">TEAM</span>}
-            <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-bold', busy ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-slate-100 text-slate-500 dark:bg-white/10')}>
-              {busy ? 'WORKING' : a.queued.length ? 'WAITING' : 'IDLE'}
-            </span>
+            {a.noCredits && !a.collecting.length ? (
+              // out of credits: searches paused until they buy credits (billing.js pauseForCredits)
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+                PAUSED · NO CREDITS{a.creditPaused ? ` · ${a.creditPaused}` : ''}
+              </span>
+            ) : (
+              <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-bold', busy ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-slate-100 text-slate-500 dark:bg-white/10')}>
+                {busy ? 'WORKING' : a.queued.length ? 'WAITING' : 'IDLE'}
+              </span>
+            )}
           </p>
           <p className="text-xs text-slate-500">
             {a.email} · {a.plan}{a.credits != null && ` · ${formatNumber(a.credits)} credits`}

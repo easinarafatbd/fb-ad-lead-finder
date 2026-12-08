@@ -102,6 +102,27 @@ export const PAGES = {
     changefreq: 'yearly',
     jsonLd: [org],
   },
+  '/contact': {
+    title: 'Contact — FB Lead Finder',
+    description: 'Get help with FB Lead Finder: support, billing and refunds. We read every message.',
+    priority: '0.4',
+    changefreq: 'yearly',
+    jsonLd: [org, crumbs('Contact', '/contact')],
+  },
+  '/terms': {
+    title: 'Terms of Service — FB Lead Finder',
+    description: 'The terms for using FB Lead Finder: accounts, credits (1 credit = 1 page read), plans, cancellation and fair use.',
+    priority: '0.3',
+    changefreq: 'yearly',
+    jsonLd: [org, crumbs('Terms of service', '/terms')],
+  },
+  '/refund': {
+    title: 'Refund Policy — FB Lead Finder',
+    description: 'Not happy with a paid plan? Ask within 14 days of the payment for a full refund. Cancel any time.',
+    priority: '0.3',
+    changefreq: 'yearly',
+    jsonLd: [org, crumbs('Refund policy', '/refund')],
+  },
   '/forgot': { title: 'Reset Your Password — FB Lead Finder', description: 'Get a link to choose a new password.', index: false },
 };
 

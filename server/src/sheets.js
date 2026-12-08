@@ -1,7 +1,7 @@
 // Google Sheet sync — each workspace has its own Sheet (Apps Script Web App).
 import { col, httpError, log } from './db.js';
 import { checkSheetUrl, getWsSettings } from './settings.js';
-import { accountOf } from './billing.js';
+import { accountOf, paidLeadFilter } from './billing.js';
 import { AD_HEADERS, LEAD_HEADERS, STATUSES, SX_STAGE, adRow, leadRow } from './leads.js';
 
 /** Columns the team edits in the Sheet: written for new rows only, never overwritten on existing rows. */
@@ -48,7 +48,8 @@ export async function syncSheet(ws, all = false) {
   if (syncing.has(key)) throw httpError(409, 'Sync already running');
   syncing.add(key);
   try {
-    const base = { workspaceId: ws };
+    // only the leads paid for go to the Google Sheet (a locked lead is never sent)
+    const base = { workspaceId: ws, ...(await paidLeadFilter(ws)) };
     const leadFilter = all ? base : { ...base, $or: [{ syncedAt: null }, { $expr: { $gt: ['$updatedAt', '$syncedAt'] } }] };
     const leads = await col('leads').find(leadFilter).sort({ createdAt: 1 }).toArray();
     let inserted = 0;

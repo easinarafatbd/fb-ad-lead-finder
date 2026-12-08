@@ -45,6 +45,7 @@ export default {
         shimmer: { '0%': { transform: 'translateX(-100%)' }, '60%, 100%': { transform: 'translateX(100%)' } },
         // the public site's first screen: plain CSS, so it plays before the JavaScript has loaded
         'fade-up': { '0%': { opacity: '0', transform: 'translateY(16px)' }, '100%': { opacity: '1', transform: 'none' } },
+        'hero-draw': { to: { strokeDashoffset: '0' } },
       },
       animation: {
         shimmer: 'shimmer 3.2s ease-in-out infinite',

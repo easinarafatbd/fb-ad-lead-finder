@@ -4,8 +4,9 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ArrowUpRight, Menu, Moon, Sun, X } from 'lucide-react';
+import { ArrowUpRight, Mail, Menu, Moon, Sun, X } from 'lucide-react';
 import { useAuth } from '../lib/auth';
+import { SUPPORT_EMAIL, liveSocials } from './contact';
 import { cn } from '../lib/utils';
 
 export function Logo({ size = 32 }) {
@@ -16,7 +17,7 @@ export function Logo({ size = 32 }) {
 export function Reveal({ children, delay = 0, y = 18, className, as = 'div' }) {
   const M = motion[as] || motion.div;
   return (
-    <M initial={{ opacity: 0, y }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-80px' }} transition={{ duration: 0.6, delay, ease: [0.22, 1, 0.36, 1] }} className={className}>
+    <M initial={{ opacity: 0, y }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '0px 0px -60px 0px' }} transition={{ duration: 0.6, delay, ease: [0.22, 1, 0.36, 1] }} className={className}>
       {children}
     </M>
   );
@@ -189,7 +190,7 @@ export function SiteNav() {
 const FOOT = [
   ['Product', [['/#story', 'How it works'], ['/#features', 'Features'], ['/pricing', 'Pricing'], ['/#faq', 'FAQ'], ['/#map', 'BD Live Ad Map'], ['https://map.specter.monster/app', 'Android app']]],
   ['Use cases', [['/#use-cases', 'Marketing agencies'], ['/#use-cases', 'Web designers'], ['/#use-cases', 'Freelancers'], ['/#use-cases', 'Sales teams']]],
-  ['Account', [['/signup', 'Create a free account'], ['/login', 'Log in'], ['/privacy.html', 'Privacy policy']]],
+  ['Company', [['/contact', 'Contact'], ['/terms', 'Terms of service'], ['/refund', 'Refund policy'], ['/privacy.html', 'Privacy policy'], ['/signup', 'Create a free account'], ['/login', 'Log in']]],
 ];
 
 export function SiteFooter() {
@@ -203,6 +204,19 @@ export function SiteFooter() {
               <span className="font-display text-base font-extrabold text-slate-900 dark:text-white">FB Lead Finder</span>
             </Link>
             <p className="mt-4 max-w-xs text-sm leading-relaxed text-slate-600 dark:text-slate-400">Your next clients are already advertising. Find them in the Meta Ad Library — with the contacts they publish.</p>
+            <p className="mt-4 flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
+              <Mail className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-300" aria-hidden="true" />
+              {SUPPORT_EMAIL ? <a href={`mailto:${SUPPORT_EMAIL}`} className="font-semibold text-slate-800 hover:text-indigo-600 dark:text-slate-200 dark:hover:text-white">{SUPPORT_EMAIL}</a> : <Link to="/contact" className="hover:text-indigo-600 dark:hover:text-white">Support email coming soon — contact us</Link>}
+            </p>
+            {liveSocials().length > 0 && (
+              <ul className="mt-3 flex flex-wrap gap-2">
+                {liveSocials().map(([name, url]) => (
+                  <li key={name}>
+                    <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex h-8 items-center rounded-full border border-slate-200 px-3 text-xs font-semibold text-slate-600 transition hover:border-indigo-200 hover:text-indigo-600 dark:border-white/10 dark:text-slate-300 dark:hover:text-white">{name}</a>
+                  </li>
+                ))}
+              </ul>
+            )}
             <div className="mt-6 flex max-w-xs items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-3 dark:border-white/10 dark:bg-white/[0.04]">
               <img src="/app-qr.svg" alt="QR code: map.specter.monster/app" width="72" height="72" className="h-[72px] w-[72px] shrink-0 rounded-lg bg-white p-1" loading="lazy" />
               <div className="min-w-0">

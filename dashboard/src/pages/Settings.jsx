@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
 import {
   ArrowDownToLine, BellRing, ChevronDown, Lock, CloudUpload, Copy, FileSpreadsheet, Gauge, Network, PlugZap, RotateCcw, Save, Server, Settings as SettingsIcon,
-  ShieldCheck, Timer, Eye, EyeOff, Radar,
+  ShieldCheck, Timer, Eye, EyeOff, Radar, UserRound,
 } from 'lucide-react';
 import AdCheckSettings from '../components/AdCheckSettings';
 import { api } from '../lib/api';
@@ -12,17 +12,20 @@ import { cn } from '../lib/utils';
 import { Button, PageHeader, Skeleton } from '../components/ui';
 import { useStats } from '../components/Layout';
 import NotifyPanel from '../components/NotifyPanel';
+import ProfilePanel from '../components/ProfilePanel';
 import PcsCard from '../components/PcsCard';
 import ExtensionPanel from '../components/ExtensionPanel';
 import FbAccountCard from '../components/FbAccountCard';
 import { LockedFeature, usePerk } from '../components/PlanGate';
+import { Icon3D } from '../components/BrandIcons';
 
 // ---------------- building blocks ----------------
-function Card({ icon: Icon, title, text, children, right, className }) {
+function Card({ icon: Icon, icon3d, title, text, children, right, className }) {
   return (
     <section className={cn('card p-6', className)}>
       <div className="mb-5 flex items-start justify-between gap-3">
         <div className="flex items-center gap-3">
+          {icon3d && <Icon3D icon={icon3d} tone="emerald" size="sm" />}
           {Icon && (
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300">
               <Icon className="h-5 w-5" aria-hidden="true" />
@@ -369,12 +372,13 @@ function GroupCompare({ groups }) {
 
 // ---------------- the page ----------------
 const TABS = [
-  { id: 'proxy', label: 'Proxy & reading', icon: ShieldCheck, text: 'IPs that read the Facebook pages', admin: true },
-  { id: 'worker', label: 'Worker', icon: Gauge, text: 'Speed, limits, the Chrome extension', admin: true },
-  { id: 'adcheck', label: 'Ad check', icon: Radar, text: 'Who is running ads now — automatic', admin: true },
-  { id: 'sheet', label: 'Google Sheet', icon: FileSpreadsheet, text: 'Sync your leads to a Sheet' },
-  { id: 'notify', label: 'Notifications', icon: BellRing, text: 'Email & phone when a search is done' },
-  { id: 'extension', label: 'Extension', icon: PlugZap, text: 'Your Chrome and computers' },
+  { id: 'profile', label: 'Profile', icon: UserRound, tone: 'brand', text: 'Name, phone, password' },
+  { id: 'proxy', label: 'Proxy & reading', icon: ShieldCheck, tone: 'brand', text: 'IPs that read the pages', admin: true },
+  { id: 'worker', label: 'Worker', icon: Gauge, tone: 'brand', text: 'Speed and limits', admin: true },
+  { id: 'adcheck', label: 'Ad check', icon: Radar, tone: 'brand', text: 'Who runs ads now', admin: true },
+  { id: 'sheet', label: 'Google Sheet', icon: FileSpreadsheet, tone: 'emerald', text: 'Sync leads to a Sheet' },
+  { id: 'notify', label: 'Notifications', icon: BellRing, tone: 'amber', text: 'Alerts when a search ends' },
+  { id: 'extension', label: 'Extension', icon: PlugZap, tone: 'sky', text: 'Chrome & computers' },
 ];
 
 export default function Settings() {
@@ -495,11 +499,11 @@ export default function Settings() {
       <PageHeader
         icon={SettingsIcon}
         title="Settings"
-        subtitle={admin ? 'Proxy, worker and Google Sheet — changes apply after Save' : 'Google Sheet, notifications and your Chrome extension'}
-        actions={<Button variant="primary" onClick={save} loading={busy === 'save'} disabled={!dirty}><Save className="h-4 w-4" /> Save</Button>}
+        subtitle={admin ? 'Proxy, worker and Google Sheet — changes apply after Save' : 'Profile, Sheet, alerts and your Chrome'}
+        actions={((admin && tab !== 'profile') || (tab === 'sheet' && canSheet)) && <Button variant="primary" onClick={save} loading={busy === 'save'} disabled={!dirty}><Save className="h-4 w-4" /> Save</Button>}
       />
 
-      <div className="grid gap-6 lg:grid-cols-[230px_1fr]">
+      <div className="grid gap-6 lg:grid-cols-[250px_1fr]">
         {/* ---------- menu ---------- */}
         <nav aria-label="Settings sections" className="lg:sticky lg:top-6 lg:self-start">
           <ul className="flex gap-2 overflow-x-auto lg:flex-col">
@@ -510,16 +514,15 @@ export default function Settings() {
                   onClick={() => setTab(t.id)}
                   aria-current={tab === t.id ? 'page' : undefined}
                   className={cn(
-                    'flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition',
-                    tab === t.id ? 'bg-white shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-white/10' : 'hover:bg-white/60 dark:hover:bg-white/5',
+                    'relative flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left transition',
+                    tab === t.id ? 'bg-white shadow-[0_10px_30px_-12px_rgba(24,22,42,0.25)] ring-1 ring-slate-200/80 dark:bg-slate-900 dark:ring-white/10' : 'hover:bg-white/70 dark:hover:bg-white/5',
                   )}
                 >
-                  <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-lg', tab === t.id ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-500 dark:bg-white/10')}>
-                    <t.icon className="h-4 w-4" aria-hidden="true" />
-                  </span>
+                  {tab === t.id && <span aria-hidden="true" className="absolute inset-y-3 left-0 w-1 rounded-r-full bg-gradient-to-b from-indigo-500 to-violet-500" />}
+                  <Icon3D icon={t.icon} tone={tab === t.id ? t.tone : 'slate'} size="sm" className={cn('transition', tab !== t.id && 'opacity-80')} />
                   <span className="min-w-0">
                     <span className={cn('block text-sm font-semibold', tab === t.id ? 'text-slate-900 dark:text-white' : 'text-slate-600 dark:text-slate-300')}>{t.label}</span>
-                    <span className="hidden text-[11px] text-slate-500 lg:block">{t.text}</span>
+                    <span className="hidden text-xs text-slate-500 lg:block">{t.text}</span>
                   </span>
                   {((t.id === 'sheet' && !canSheet) || (t.id === 'notify' && !canNotify)) && <Lock className="ml-auto h-3.5 w-3.5 text-slate-400" aria-label="Not in your plan" />}
                   {t.id === 'proxy' && proxyStatus.some((p) => p.bad) && (
@@ -723,15 +726,16 @@ export default function Settings() {
 
           {tab === 'notify' && (canNotify ? <NotifyPanel /> : <LockedFeature perk="notifications" />)}
           {tab === 'sheet' && !canSheet && <LockedFeature perk="sheetSync" />}
+          {tab === 'profile' && <ProfilePanel />}
           {tab === 'extension' && <ExtensionPanel />}
           {tab === 'adcheck' && admin && <AdCheckSettings />}
 
           {tab === 'sheet' && canSheet && (
             <>
               <Card
-                icon={FileSpreadsheet}
+                icon3d={FileSpreadsheet}
                 title="Google Sheet"
-                text="Your own Sheet, synced through an Apps Script Web App"
+                text="Your leads, kept in your own Sheet"
                 right={ws.sheetUrl ? <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">Connected</span> : <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-500 dark:bg-white/10">Not set up</span>}
               >
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -745,7 +749,7 @@ export default function Settings() {
                   </div>
                 </div>
                 <div className="mt-2 border-t border-slate-100 dark:border-white/10">
-                  <Toggle id="as" checked={ws.autoSync} onChange={setW('autoSync')} label="Auto-sync every 5 minutes" help="Status and Notes your team types in the Sheet are never overwritten" />
+                  <Toggle id="as" checked={ws.autoSync} onChange={setW('autoSync')} label="Auto-sync every 5 minutes" help="Your team's Status & Notes are kept" />
                 </div>
                 <div className="mt-2 flex flex-wrap gap-2">
                   <Button size="sm" loading={busy === '/sheet/test'} onClick={sheet('/sheet/test', {}, (r) => `Connected ✓ ${r.sheet}`)}><PlugZap className="h-3.5 w-3.5" /> Test</Button>
@@ -754,7 +758,7 @@ export default function Settings() {
                 </div>
               </Card>
 
-              <Disclosure title="How to set up the Google Sheet (one time)" defaultOpen={!ws.sheetUrl}>
+              <Disclosure title="Set up in 4 steps (one time)" defaultOpen={!ws.sheetUrl}>
                 <ol className="list-decimal space-y-1.5 pl-5 text-sm text-slate-600 dark:text-slate-300">
                   <li>Open a new Google Sheet → <b>Extensions → Apps Script</b></li>
                   <li>Paste all of the code below, change <code className="rounded bg-indigo-50 px-1 text-indigo-700">SECRET</code> to your own long random text → Save</li>

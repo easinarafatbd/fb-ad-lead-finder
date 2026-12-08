@@ -26,7 +26,7 @@ export const useOnboarding = () => {
 const EXAMPLES = ['skin care', 'dental clinic', 'real estate', 'gym', 'online store', 'restaurant'];
 
 function Art({ children, className }) {
-  return <div className={cn('relative flex h-full min-h-[220px] items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-[#0d1330] to-[#0a0f25] p-5', className)}>{children}</div>;
+  return <div className={cn('relative flex h-full min-h-[220px] items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-[#0d1330] to-[#0a0f25] p-5 shadow-[0_30px_60px_-30px_rgba(76,52,200,0.55)] ring-1 ring-white/10', className)}>{children}</div>;
 }
 
 function ArtWelcome() {
@@ -138,6 +138,10 @@ function ArtLeads() {
   );
 }
 
+/**
+ * The welcome tour: a full screen, not a box. First one short promise (what this is), then three short steps
+ * (connect the extension → first search → the leads) — one line of text each, the picture does the rest.
+ */
 export function WelcomeTour({ open, onboarding, credits, firstName, onClose, onStep, onDone }) {
   const [i, setI] = useState(0);
   const navigate = useNavigate();
@@ -153,47 +157,38 @@ export function WelcomeTour({ open, onboarding, credits, firstName, onClose, onS
     if (!open) return undefined;
     const onKey = (e) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const was = document.body.style.overflow;
+    document.body.style.overflow = 'hidden'; // the page behind stays still
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = was;
+    };
   }, [open, onClose]);
 
   const steps = [
     {
-      tag: 'Welcome',
-      icon: Sparkles,
-      title: `Welcome${firstName ? `, ${firstName}` : ''}! Let's find your next clients.`,
-      text: 'FB Lead Finder shows you businesses that are running Facebook & Instagram ads right now — and the phone, WhatsApp, email and website they publish. A business that advertises has a budget and wants customers: the best lead there is.',
-      points: ['Only active advertisers', 'Their own public contacts', 'Ready to call or export'],
-      art: <ArtWelcome />,
-    },
-    {
-      tag: 'Step 1',
-      icon: Chrome,
-      title: ext?.done ? 'Your Chrome extension is connected' : 'Connect the Chrome extension',
-      text: 'The extension collects the advertisers from the Meta Ad Library in your own Chrome, quietly in the background — you keep working in other tabs. Reading their Facebook Pages for contacts happens on our servers.',
-      points: ['Takes about a minute', 'Works in the background', 'Needed once per computer'],
+      title: ext?.done ? 'Your extension is connected' : 'Connect the Chrome extension',
+      text: 'It collects advertisers from the Meta Ad Library in your Chrome, quietly in the background.',
+      chips: ['1 minute', 'Once per computer'],
       art: <ArtExtension connected={!!ext?.done} />,
-      action: ext && !ext.done ? { label: 'Connect the extension', to: '/connect-extension' } : null,
+      action: ext && !ext.done ? { label: 'Connect the extension', to: '/connect-extension', icon: Chrome } : null,
     },
     {
-      tag: 'Step 2',
-      icon: Search,
       title: 'Start your first search',
-      text: 'Type what your clients sell — a product, a service or a type of business — and pick a country. Add up to 500 keywords at once; each one becomes its own project.',
+      text: 'Type what your clients sell and pick a country. That’s it.',
       examples: true,
       art: <ArtSearch />,
-      action: { label: 'Start my first search', to: '/search?new=1' },
     },
     {
-      tag: 'Step 3',
-      icon: Users,
       title: 'Your leads, ready to use',
-      text: `New leads appear in Projects and All Leads as each page is read — you get a notification when a search is done. Filter by phone, WhatsApp or email and export to Excel, CSV or Google Sheets.${credits != null ? ` You have ${formatNumber(credits)} credits to start.` : ''}`,
-      points: ['Filter in seconds', 'Export anywhere', 'Pay only for pages read'],
+      text: 'Leads arrive as each page is read. Filter them and export to Excel, CSV or Google Sheets.',
+      chips: credits != null ? [`${formatNumber(credits)} free credits`, '1 credit = 1 page'] : ['1 credit = 1 page'],
       art: <ArtLeads />,
     },
   ];
-  const s = steps[i];
-  const last = i === steps.length - 1;
+  const total = steps.length + 1; // the welcome + the steps
+  const s = i > 0 ? steps[i - 1] : null;
+  const last = i === total - 1;
   const go = (n) => {
     setI(n);
     onStep(n + 1);
@@ -202,111 +197,157 @@ export function WelcomeTour({ open, onboarding, credits, firstName, onClose, onS
     onDone();
     navigate(to);
   };
+  const finish = () => leave(onboarding?.steps.find((x) => x.key === 'search')?.done ? '/leads' : '/search?new=1');
 
   if (typeof document === 'undefined') return null;
   return createPortal(
     <AnimatePresence>
       {open && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-6">
-          <motion.div className="absolute inset-0 bg-slate-950/70 backdrop-blur-md" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} />
-          <motion.div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="tour-h"
-            initial={{ opacity: 0, y: 20, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 10, scale: 0.98 }}
-            transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-            className="relative max-h-[94dvh] w-full max-w-3xl overflow-y-auto rounded-3xl border border-slate-200 bg-white shadow-2xl dark:border-white/10 dark:bg-slate-900"
-          >
-            {/* progress */}
-            <div className="flex items-center gap-3 border-b border-slate-100 px-5 py-4 dark:border-white/10 sm:px-7">
-              <ol className="flex flex-1 gap-1.5" aria-label="Tour progress">
-                {steps.map((x, k) => (
-                  <li key={x.tag} className="flex-1">
-                    <button type="button" onClick={() => go(k)} className="group w-full text-left" aria-current={k === i ? 'step' : undefined}>
-                      <span className="block h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-white/10">
-                        <span className={cn('block h-full rounded-full bg-gradient-to-r from-indigo-500 to-violet-400 transition-all duration-500', k <= i ? 'w-full' : 'w-0')} />
-                      </span>
-                      <span className={cn('mt-1.5 hidden text-[11px] font-semibold sm:block', k === i ? 'text-indigo-600 dark:text-indigo-300' : 'text-slate-400 group-hover:text-slate-600')}>{x.tag}</span>
-                    </button>
-                  </li>
-                ))}
-              </ol>
-              <button type="button" onClick={onClose} aria-label="Close the tour" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white">
-                <X className="h-5 w-5" />
-              </button>
-            </div>
+        <motion.div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="tour-h"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.3 }}
+          className="fixed inset-0 z-[70] flex flex-col overflow-y-auto bg-white text-slate-900 dark:bg-[#0E0C1C] dark:text-white"
+        >
+          {/* soft brand light in the corners */}
+          <span aria-hidden="true" className="pointer-events-none fixed -left-40 -top-40 h-[520px] w-[520px] rounded-full bg-[#5B6CFF]/15 blur-3xl dark:bg-[#5B6CFF]/20" />
+          <span aria-hidden="true" className="pointer-events-none fixed -bottom-48 -right-40 h-[560px] w-[560px] rounded-full bg-violet-400/20 blur-3xl dark:bg-violet-500/15" />
 
+          {/* top: brand · progress · skip */}
+          <header className="relative flex shrink-0 items-center gap-4 px-5 py-4 sm:px-10 sm:py-6">
+            <div className="flex items-center gap-2.5">
+              <img src="/favicon.png" alt="" width={32} height={32} className="h-8 w-8 rounded-[22%] shadow-md shadow-indigo-500/25" />
+              <span className="hidden font-display text-[15px] font-extrabold tracking-tight sm:inline">FB Lead Finder</span>
+            </div>
+            <ol className="mx-auto flex w-full max-w-[220px] gap-1.5" aria-label="Tour progress">
+              {Array.from({ length: total }).map((_, k) => (
+                <li key={k} className="flex-1">
+                  <button type="button" onClick={() => go(k)} aria-label={k === 0 ? 'Welcome' : `Step ${k}`} aria-current={k === i ? 'step' : undefined} className="block w-full py-2">
+                    <span className="block h-1.5 overflow-hidden rounded-full bg-slate-200/80 dark:bg-white/10">
+                      <span className={cn('block h-full rounded-full bg-gradient-to-r from-[#5B6CFF] to-violet-500 transition-all duration-500', k <= i ? 'w-full' : 'w-0')} />
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+            <button type="button" onClick={onClose} className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white">
+              Skip <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </header>
+
+          <main className="relative flex flex-1 items-center justify-center px-5 py-6 sm:px-10">
             <AnimatePresence mode="wait">
-              <motion.div
-                key={i}
-                initial={{ opacity: 0, x: 24 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -24 }}
-                transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-                className="grid gap-6 p-5 sm:p-7 md:grid-cols-[1fr_1.05fr] md:items-center"
-              >
-                <div className="order-2 md:order-1">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-200">
-                    <s.icon className="h-3.5 w-3.5" aria-hidden="true" /> {s.tag}
+              {i === 0 ? (
+                // ---- welcome: one promise, one sentence ----
+                <motion.section
+                  key="welcome"
+                  initial={{ opacity: 0, y: 18 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -12 }}
+                  transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+                  className="flex w-full max-w-2xl flex-col items-center text-center"
+                >
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-xs font-bold text-indigo-700 ring-1 ring-inset ring-indigo-100 dark:bg-indigo-500/15 dark:text-indigo-200 dark:ring-indigo-400/20">
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> Welcome{firstName ? `, ${firstName}` : ''}
                   </span>
-                  <h2 id="tour-h" className="mt-3 font-display text-2xl font-extrabold leading-tight tracking-tight">{s.title}</h2>
-                  <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300">{s.text}</p>
-                  {s.points && (
-                    <ul className="mt-4 space-y-1.5 text-sm">
-                      {s.points.map((p) => (
-                        <li key={p} className="flex items-center gap-2 text-slate-700 dark:text-slate-200">
-                          <Check className="h-4 w-4 shrink-0 text-emerald-500" aria-hidden="true" /> {p}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {s.examples && (
-                    <div className="mt-4">
-                      <p className="text-xs font-semibold text-slate-500">Try one — click to start with it:</p>
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        {EXAMPLES.map((k) => (
-                          <button
-                            key={k}
-                            type="button"
-                            onClick={() => leave(`/search?kw=${encodeURIComponent(k)}`)}
-                            className="rounded-full border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 dark:border-white/10 dark:text-slate-300 dark:hover:bg-indigo-500/10"
-                          >
-                            + {k}
-                          </button>
+                  <h1 id="tour-h" className="mt-5 font-display text-[34px] font-extrabold leading-[1.08] tracking-tight sm:text-5xl md:text-[56px]">
+                    Find clients who are{' '}
+                    <span className="bg-gradient-to-r from-[#5B6CFF] to-violet-500 bg-clip-text text-transparent">already paying for ads</span>
+                  </h1>
+                  <p className="mt-4 max-w-lg text-base leading-relaxed text-slate-500 dark:text-slate-400 sm:text-lg">
+                    We show businesses running Facebook &amp; Instagram ads right now — with their phone, WhatsApp and email.
+                  </p>
+                  <div className="mt-8 w-full max-w-md">
+                    <ArtWelcome />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => go(1)}
+                    className="mt-8 inline-flex h-12 items-center gap-2 rounded-full bg-gradient-to-r from-[#5B6CFF] to-violet-500 px-7 text-[15px] font-bold text-white shadow-glow transition hover:-translate-y-0.5 hover:shadow-glow-lg active:scale-[0.98]"
+                  >
+                    Show me how <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                  <p className="mt-3 text-xs text-slate-400">3 quick steps · under a minute</p>
+                </motion.section>
+              ) : (
+                // ---- a step: number, title, one line, the picture ----
+                <motion.section
+                  key={i}
+                  initial={{ opacity: 0, x: 28 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -28 }}
+                  transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+                  className="grid w-full max-w-5xl items-center gap-8 md:grid-cols-2 md:gap-14"
+                >
+                  <div className="order-2 md:order-1">
+                    <div className="flex items-center gap-3">
+                      <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-[#5B6CFF] to-violet-500 font-display text-lg font-extrabold text-white shadow-glow">{i}</span>
+                      <span className="text-xs font-bold uppercase tracking-[0.14em] text-slate-400">Step {i} of {steps.length}</span>
+                    </div>
+                    <h2 id="tour-h" className="mt-5 font-display text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl">{s.title}</h2>
+                    <p className="mt-3 max-w-md text-base leading-relaxed text-slate-500 dark:text-slate-400 sm:text-lg">{s.text}</p>
+                    {s.chips && (
+                      <div className="mt-5 flex flex-wrap gap-2">
+                        {s.chips.map((c) => (
+                          <span key={c} className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-400/20">
+                            <Check className="h-3.5 w-3.5" aria-hidden="true" /> {c}
+                          </span>
                         ))}
                       </div>
-                    </div>
-                  )}
-                  {s.action && (
-                    <button type="button" onClick={() => leave(s.action.to)} className="mt-5 inline-flex items-center gap-1.5 text-sm font-bold text-indigo-600 hover:underline dark:text-indigo-300">
-                      {s.action.label} <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-                <div className="order-1 md:order-2">{s.art}</div>
-              </motion.div>
-            </AnimatePresence>
-
-            <div className="flex items-center gap-2 border-t border-slate-100 px-5 py-4 dark:border-white/10 sm:px-7">
-              <button type="button" onClick={onClose} className="text-sm font-semibold text-slate-400 hover:text-slate-700 dark:hover:text-slate-200">
-                Skip the tour
-              </button>
-              <span className="ml-auto text-xs tabular-nums text-slate-400">{i + 1} / {steps.length}</span>
-              {i > 0 && (
-                <button type="button" onClick={() => go(i - 1)} className="inline-flex h-10 items-center gap-1 rounded-xl border border-slate-200 px-3 text-sm font-semibold hover:bg-slate-50 dark:border-white/10 dark:hover:bg-white/5">
-                  <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back
-                </button>
+                    )}
+                    {s.examples && (
+                      <div className="mt-5">
+                        <p className="text-xs font-semibold text-slate-400">Try one:</p>
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {EXAMPLES.map((k) => (
+                            <button
+                              key={k}
+                              type="button"
+                              onClick={() => leave(`/search?kw=${encodeURIComponent(k)}`)}
+                              className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-300 dark:hover:bg-indigo-500/10"
+                            >
+                              + {k}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {s.action && (
+                      <button
+                        type="button"
+                        onClick={() => leave(s.action.to)}
+                        className="mt-6 inline-flex h-11 items-center gap-2 rounded-full bg-slate-900 px-5 text-sm font-bold text-white transition hover:-translate-y-0.5 hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-indigo-50"
+                      >
+                        <s.action.icon className="h-4 w-4" aria-hidden="true" /> {s.action.label}
+                      </button>
+                    )}
+                  </div>
+                  <div className="order-1 md:order-2">
+                    <div className="mx-auto max-w-md [&>div]:min-h-[260px] md:[&>div]:min-h-[340px]">{s.art}</div>
+                  </div>
+                </motion.section>
               )}
+            </AnimatePresence>
+          </main>
+
+          {/* bottom: back · next (the welcome has its own button) */}
+          {i > 0 && (
+            <footer className="relative flex shrink-0 items-center gap-3 px-5 py-4 sm:px-10 sm:py-6">
+              <button type="button" onClick={() => go(i - 1)} className="inline-flex h-11 items-center gap-1.5 rounded-full px-4 text-sm font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white">
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back
+              </button>
               <button
                 type="button"
-                onClick={() => (last ? leave(onboarding?.steps.find((x) => x.key === 'search')?.done ? '/leads' : '/search?new=1') : go(i + 1))}
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-600 px-4 text-sm font-bold text-white shadow-md shadow-indigo-600/25 transition hover:-translate-y-0.5"
+                onClick={() => (last ? finish() : go(i + 1))}
+                className="ml-auto inline-flex h-11 items-center gap-2 rounded-full bg-gradient-to-r from-[#5B6CFF] to-violet-500 px-6 text-sm font-bold text-white shadow-glow transition hover:-translate-y-0.5 hover:shadow-glow-lg active:scale-[0.98]"
               >
                 {last ? (
                   <>
-                    <Rocket className="h-4 w-4" aria-hidden="true" /> Let's go
+                    <Rocket className="h-4 w-4" aria-hidden="true" /> Start my first search
                   </>
                 ) : (
                   <>
@@ -314,9 +355,9 @@ export function WelcomeTour({ open, onboarding, credits, firstName, onClose, onS
                   </>
                 )}
               </button>
-            </div>
-          </motion.div>
-        </div>
+            </footer>
+          )}
+        </motion.div>
       )}
     </AnimatePresence>,
     document.body,

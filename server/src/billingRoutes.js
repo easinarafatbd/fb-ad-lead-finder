@@ -40,14 +40,28 @@ publicRoutes.get('/plans', ah(async (req) => {
 // Counting is not free on a big collection, so the numbers are kept for 30 minutes.
 let publicStats = { at: 0, data: null };
 publicRoutes.get('/stats', ah(async () => {
-  if (publicStats.data && Date.now() - publicStats.at < 30 * 60e3) return publicStats.data;
-  const [businesses, withContact] = await Promise.all([
+  if (publicStats.data && Date.now() - publicStats.at < 30 * 60e3) return { ...publicStats.data, today: await readToday() };
+  const [businesses, withContact, users, countries, byCountry] = await Promise.all([
     col('pages').estimatedDocumentCount(),
     col('pages').countDocuments({ $or: [{ 'phones.0': { $exists: true } }, { 'emails.0': { $exists: true } }, { 'whatsapp.0': { $exists: true } }] }),
+    col('users').estimatedDocumentCount(),
+    col('jobs').distinct('country').then((l) => l.filter(Boolean).length),
+    // businesses found per country — the home page's world map lights these up
+    col('pages').aggregate([{ $match: { country: { $type: 'string', $ne: '' } } }, { $group: { _id: '$country', n: { $sum: 1 } } }, { $sort: { n: -1 } }, { $limit: 40 }])
+      .toArray().then((l) => l.filter((x) => /^[A-Z]{2}$/.test(x._id)).map((x) => ({ c: x._id, n: x.n }))),
   ]);
-  publicStats = { at: Date.now(), data: { businesses, withContact } };
-  return publicStats.data;
+  publicStats = { at: Date.now(), data: { businesses, withContact, users, countries, byCountry } };
+  return { ...publicStats.data, today: await readToday() };
 }));
+// businesses whose Page was read today (UTC) — the hero's "detected today" counter. Uses the scrapedAt index, kept 5 minutes.
+let todayStats = { at: 0, n: null };
+async function readToday() {
+  if (todayStats.n != null && Date.now() - todayStats.at < 5 * 60e3) return todayStats.n;
+  const d = new Date();
+  d.setUTCHours(0, 0, 0, 0);
+  todayStats = { at: Date.now(), n: await col('pages').countDocuments({ scrapedAt: { $gte: d } }) };
+  return todayStats.n;
+}
 
 publicRoutes.get('/extension', ah(async () => ({ version: latestExtension(), url: `/downloads/fb-lead-finder-extension.zip?v=${latestExtension()}`, storeUrl: process.env.EXTENSION_STORE_URL || EXTENSION_STORE })));
 

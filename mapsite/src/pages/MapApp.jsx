@@ -7,10 +7,10 @@ import {
   ArrowRight, BadgeCheck, BadgePercent, Box, Briefcase, Building2, Calendar, CalendarCheck, Check, ChevronDown, ChevronUp, Coins, Copy, ExternalLink, Gift, Globe,
   GraduationCap, House as Home, Image as ImageIcon, LayoutTemplate, Loader2, LocateFixed, Lock, LockOpen, LogOut, Mail, Map as MapIcon, MapPin, Maximize, Megaphone,
   MessageCircle, MessagesSquare, Minus, Moon, Phone, Plus, Search, Share2, ShoppingBag, Shirt, SlidersHorizontal, Smartphone, Sofa, Sparkle, Sparkles, Stethoscope,
-  Store, Sun, User, Utensils, X,
+  Store, Sun, User, Utensils, X, Clock, PanelLeftClose, PanelLeftOpen, Maximize2, Minimize2, ChevronsRight, ChevronsLeft,
 } from 'lucide-react';
 import { mapStyle } from '../lib/mapStyle';
-import { FAMILIES, OTHER_FAMILY, api, categoryColors, cn, compact, familyOf, logEvent, num, track } from '../lib/util';
+import { FAMILIES, OTHER_FAMILY, about, api, categoryColors, cn, compact, familyOf, logEvent, num, track } from '../lib/util';
 import EarnCredits from '../components/EarnCredits';
 
 const BD = { center: [90.35, 23.7], zoom: 6.4 };
@@ -29,8 +29,23 @@ const SIGNALS = [
   [32768, 'New this week', Sparkle, 'Just started advertising — reach them early'],
   [4096, 'Runs discounts', BadgePercent, 'Price-led seller — pitch offers and promos'],
 ];
+// the home page links to the map with a signal on: its name (geo/publicMap.js SIG) → its bit
+const SIGNAL_KEYS = { noWebsite: 32, messenger: 64, whatsappOrders: 128, wordpress: 256, shopify: 512, imageOnly: 2048, discount: 4096, longRunning: 16384, newThisWeek: 32768 };
 // the list (left) and the business card (right) cover parts of the map: aim the camera at the part still visible
-const pad = (card) => (window.innerWidth >= 1024 ? { left: 410, right: card ? 420 : 70, top: 30, bottom: 30 } : { left: 0, right: 0, top: 80, bottom: card ? 360 : 150 });
+// the sidebar can be folded away (desktop): the camera then uses the whole width
+let sideOpen = (() => {
+  try {
+    return localStorage.getItem('bdmap:side') !== 'closed';
+  } catch {
+    return true;
+  }
+})();
+// the business card (desktop): normal or wide, or folded to a slim tab — the camera keeps the business in the clear part
+let cardRight = 420;
+const pad = (card) => (window.innerWidth >= 1024 ? { left: sideOpen ? 410 : 96, right: card ? cardRight : 70, top: 30, bottom: 30 } : { left: 0, right: 0, top: 80, bottom: card ? 360 : 150 });
+// short names for the signal tiles in the sidebar
+const SIG_SHORT = { 32: 'No website', 64: 'Messenger', 128: 'WhatsApp', 2048: 'Image only', 256: 'WordPress', 512: 'Shopify', 16384: '6+ months', 32768: 'New', 4096: 'Discounts' };
+const SORTS = [['ads', 'Most ads'], ['newest', 'Newest'], ['longest', 'Longest'], ['near', 'Nearest']];
 
 export default function MapApp({ me, onHome, onLogout, go }) {
   const box = useRef(null);
@@ -42,7 +57,11 @@ export default function MapApp({ me, onHome, onLogout, go }) {
   const [q, setQ] = useState('');
   const [sel, setSel] = useState(null); // point index
   const [card, setCard] = useState(null);
-  const [inView, setInView] = useState({ n: 0, top: [] });
+  const [inView, setInView] = useState({ n: 0, top: [], live: 0, reach: 0 });
+  const [side, setSide] = useState(sideOpen); // desktop sidebar open or folded
+  const [cardW, setCardW] = useState(420); // the business card's room on the right (desktop)
+  const [sigOpen, setSigOpen] = useState(false); // the signal tiles start folded: a click opens them
+  const searchRef = useRef(null);
   const [sheet, setSheet] = useState(false);
   const [filters, setFilters] = useState(false);
   const [here, setHere] = useState(null); // the visitor's own spot, after "Near me"
@@ -51,7 +70,12 @@ export default function MapApp({ me, onHome, onLogout, go }) {
   const [locating, setLocating] = useState(false);
   const [locMsg, setLocMsg] = useState('');
   const [ready, setReady] = useState(false);
-  const [sig, setSig] = useState(0); // chosen signals as bits — a business must have every one of them
+  // chosen signals as bits — a business must have every one of them. The home page's signal cards open the map with
+  // one already on (/map?signal=noWebsite)
+  const [sig, setSig] = useState(() => SIGNAL_KEYS[new URLSearchParams(window.location.search).get('signal')] || 0);
+  useEffect(() => {
+    if (data?.locked && sig) setSig(0); // free accounts: signals are a plan feature
+  }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
   const [sort, setSort] = useState('ads');
   const sortRef = useRef('ads');
   sortRef.current = sort;
@@ -111,7 +135,7 @@ export default function MapApp({ me, onHome, onLogout, go }) {
   // each category's family (legend); families switched off in the legend are hidden on the map and in the list
   const famOfCat = useMemo(() => (data ? data.categories.map(familyOf) : []), [data]);
   const [hiddenFam, setHiddenFam] = useState(() => new Set());
-  const [legendOpen, setLegendOpen] = useState(() => window.innerWidth >= 1280);
+  const [legendOpen, setLegendOpen] = useState(false); // the categories strip starts folded: one click opens it
   const famRef = useRef({ famOfCat: [], hiddenFam: new Set() });
   famRef.current = { famOfCat, hiddenFam };
   const geojson = useMemo(() => {
@@ -155,49 +179,95 @@ export default function MapApp({ me, onHome, onLogout, go }) {
         const colorExpr = ['match', ['get', 'c'], ...colors.flatMap((c, i) => [i, c]), '#C9CED8'];
         // clusters until street level (zoom 14), single dots only from 15 — a city never turns into a blob of dots
         map.addSource('biz', { type: 'geojson', data: geojson, cluster: true, clusterRadius: 42, clusterMaxZoom: 14, clusterProperties: { ads: ['+', ['get', 'a']] } });
+        addDivisions(map, theme);
+        // where the businesses are: a faint violet wash under the pins (only when zoomed out)
+        const night = theme === 'night';
         map.addLayer({
           id: 'heat',
           type: 'heatmap',
           source: 'biz',
-          maxzoom: 9,
+          maxzoom: 11,
           paint: {
-            'heatmap-weight': ['case', ['has', 'point_count'], ['min', 1, ['/', ['get', 'point_count'], 40]], 0.3],
-            'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 5, 0.9, 9, 2],
-            'heatmap-radius': ['interpolate', ['linear'], ['zoom'], 5, 18, 9, 40],
-            'heatmap-color': ['interpolate', ['linear'], ['heatmap-density'], 0, 'rgba(0,0,0,0)', 0.2, 'rgba(90,144,255,0.45)', 0.45, '#3B6EF5', 0.7, '#2F58D6', 1, '#2448B8'],
-            'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 6.5, theme === 'night' ? 0.75 : 0.45, 9, 0],
+            'heatmap-weight': ['interpolate', ['linear'], ['coalesce', ['get', 'point_count'], 1], 1, 0.1, 100, 0.5, 2000, 1.2, 20000, 2],
+            'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 5, 0.7, 10, 1.3],
+            'heatmap-radius': ['interpolate', ['linear'], ['zoom'], 5, 30, 10, 60],
+            'heatmap-color': ['interpolate', ['linear'], ['heatmap-density'], 0, 'rgba(109,92,246,0)', 0.3, 'rgba(124,92,255,0.18)', 0.7, 'rgba(91,75,232,0.32)', 1, 'rgba(59,110,245,0.42)'],
+            'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 5, night ? 0.9 : 0.7, 11, 0],
           },
         });
-        // bubbles: one colour (royal blue), darker with more businesses: under 100 light, under 1,000 medium, then dark
-        const bubble = ['step', ['get', 'point_count'], '#7FA2F8', 100, '#3B6EF5', 1000, '#2448B8'];
-        const size = ['step', ['get', 'point_count'], 16, 50, 20, 100, 23, 300, 27, 1000, 32, 3000, 37];
+        // groups: a map pin with the count in its head, bigger and deeper in colour with more businesses.
+        // Pins are drawn once on a canvas here (no image files). [from count, head radius, text size, top, bottom,
+        // edge, outer glow, text colour]
+        const PIN = [
+          [0, 13, 10.5, night ? '#2A2550' : '#FFFFFF', night ? '#1B1830' : '#F1EEFF', '#8B7BFF', null, night ? '#E9E3FF' : '#4C3FD1'],
+          [100, 16, 11.5, '#9A8CFF', '#6D5CF6', '#FFFFFF', null, '#FFFFFF'],
+          [1000, 19, 12.5, '#7C6BFF', '#3B6EF5', '#FFFFFF', 'rgba(109,92,246,0.22)', '#FFFFFF'],
+          [10000, 24, 14.5, '#8B5CF6', '#2563EB', '#FFFFFF', 'rgba(99,102,241,0.28)', '#FFFFFF'],
+        ];
+        const drawPin = ([, R, , top, bot, edge, glow]) => {
+          const s = 2, T = Math.round(R * 0.95), pad = glow ? 7 : 3, W = 2 * R + 2 * pad + 4, H = pad + 2 * R + T + 5;
+          const c = document.createElement('canvas');
+          c.width = W * s; c.height = H * s;
+          const g = c.getContext('2d');
+          g.scale(s, s);
+          const cx = W / 2, cy = pad + R, tip = pad + 2 * R + T, b = Math.acos(R / (tip - cy));
+          g.fillStyle = 'rgba(15,23,42,0.28)'; // its shadow on the ground
+          g.beginPath(); g.ellipse(cx, tip + 1.5, R * 0.5, 2.4, 0, 0, Math.PI * 2); g.fill();
+          if (glow) { g.fillStyle = glow; g.beginPath(); g.arc(cx, cy, R + 6, 0, Math.PI * 2); g.fill(); }
+          g.beginPath(); // the drop: a circle and two lines to the tip
+          g.arc(cx, cy, R, Math.PI / 2 + b, Math.PI / 2 - b + Math.PI * 2);
+          g.lineTo(cx, tip); g.closePath();
+          const grad = g.createLinearGradient(0, cy - R, 0, tip);
+          grad.addColorStop(0, top); grad.addColorStop(1, bot);
+          g.shadowColor = 'rgba(30,27,75,0.35)'; g.shadowBlur = 6; g.shadowOffsetY = 2;
+          g.fillStyle = grad; g.fill();
+          g.shadowColor = 'transparent';
+          g.lineWidth = 2; g.strokeStyle = edge; g.stroke();
+          g.fillStyle = 'rgba(255,255,255,0.22)'; // a glossy highlight on the head
+          g.beginPath(); g.ellipse(cx - R * 0.3, cy - R * 0.45, R * 0.42, R * 0.24, -0.5, 0, Math.PI * 2); g.fill();
+          return { img: { width: W * s, height: H * s, data: g.getImageData(0, 0, W * s, H * s).data }, headUp: H - cy };
+        };
+        const step = (pick) => ['step', ['get', 'point_count'], pick(PIN[0], 0), ...PIN.slice(1).flatMap((p, i) => [p[0], pick(p, i + 1)])];
+        const heads = PIN.map((p, i) => {
+          const { img, headUp } = drawPin(p);
+          if (!map.hasImage(`pin${i}`)) map.addImage(`pin${i}`, img, { pixelRatio: 2 });
+          return headUp;
+        });
+        // a ring on the ground under the bigger groups (lies flat on the map when it is tilted)
         map.addLayer({
-          id: 'clusters-glow',
+          id: 'clusters-ground',
           type: 'circle',
           source: 'biz',
-          filter: ['has', 'point_count'],
-          paint: { 'circle-color': bubble, 'circle-radius': ['+', size, 9], 'circle-opacity': 0.18, 'circle-blur': 0.4 },
+          filter: ['>=', ['get', 'point_count'], 100],
+          paint: {
+            'circle-radius': ['step', ['get', 'point_count'], 7, 1000, 11, 10000, 16],
+            'circle-color': '#6D5CF6',
+            'circle-opacity': 0.14,
+            'circle-stroke-width': 1.2,
+            'circle-stroke-color': '#6D5CF6',
+            'circle-stroke-opacity': 0.45,
+            'circle-pitch-alignment': 'map',
+          },
         });
         map.addLayer({
           id: 'clusters',
-          type: 'circle',
-          source: 'biz',
-          filter: ['has', 'point_count'],
-          paint: {
-            'circle-color': bubble,
-            'circle-radius': size,
-            'circle-stroke-width': 3,
-            'circle-stroke-color': theme === 'night' ? 'rgba(255,255,255,0.35)' : '#ffffff',
-            'circle-opacity': ['interpolate', ['linear'], ['zoom'], 5, 0.85, 8, 1],
-          },
-        });
-        map.addLayer({
-          id: 'cluster-count',
           type: 'symbol',
           source: 'biz',
           filter: ['has', 'point_count'],
-          layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-font': ['Noto Sans Bold'], 'text-size': ['step', ['get', 'point_count'], 12, 300, 13, 1500, 15], 'text-allow-overlap': true },
-          paint: { 'text-color': '#ffffff' },
+          layout: {
+            'icon-image': step((p, i) => `pin${i}`),
+            'icon-anchor': 'bottom',
+            'icon-allow-overlap': true,
+            'text-field': ['get', 'point_count_abbreviated'],
+            'text-font': ['Noto Sans Bold'],
+            'text-size': step((p) => p[2]),
+            'text-anchor': 'center',
+            'text-offset': step((p, i) => ['literal', [0, -heads[i] / p[2]]]),
+            'text-allow-overlap': true,
+            'symbol-sort-key': ['-', 0, ['get', 'point_count']],
+            'symbol-z-order': 'source',
+          },
+          paint: { 'text-color': step((p) => p[7]) },
         });
         // one business: a dot in its category's colour with a white edge and a soft shadow (bigger = more ads)
         // (MapLibre wants the zoom curve outermost: extra size goes inside each stop)
@@ -334,6 +404,13 @@ export default function MapApp({ me, onHome, onLogout, go }) {
     };
     if (!reduce) pulse = requestAnimationFrame(beat);
     const p = data.points;
+    // a 3D map pin stands on the chosen business, so it is easy to find among the other dots
+    const fam = FAMILIES[famOfCat[p.cat[sel]]] || FAMILIES[OTHER_FAMILY];
+    const el = document.createElement('div');
+    el.className = 'sel-pin';
+    el.setAttribute('aria-hidden', 'true');
+    el.innerHTML = `<div class="sel-pin-body" style="--pin:${fam.color}"><svg viewBox="0 0 48 62" width="56" height="72"><defs><linearGradient id="pg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5A90FF"/><stop offset=".55" stop-color="#1A56F0"/><stop offset="1" stop-color="#16399E"/></linearGradient><radialGradient id="ps" cx=".35" cy=".3" r=".6"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><path d="M24 60C24 60 4 37 4 22a20 20 0 1 1 40 0c0 15-20 38-20 38z" fill="url(#pg)" stroke="#fff" stroke-width="2.5"/><path d="M24 58C24 58 6 37 6 22a18 18 0 0 1 18-18" fill="url(#ps)"/><circle cx="24" cy="22" r="9" fill="#fff"/><circle cx="24" cy="22" r="5.5" fill="var(--pin)"/></svg></div><div class="sel-pin-shadow"></div>`;
+    const pin = new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, 4] }).setLngLat([p.lng[sel], p.lat[sel]]).addTo(map);
     map.flyTo({ center: [p.lng[sel], p.lat[sel]], zoom: Math.max(15.2, map.getZoom()), pitch: 0, padding: pad(true), duration: 1400, essential: true });
     let gone = false;
     logEvent('view-business', { category: data.categories[p.cat[sel]] || '', district: data.districts[p.dist[sel]]?.en || '' });
@@ -343,6 +420,7 @@ export default function MapApp({ me, onHome, onLogout, go }) {
     return () => {
       gone = true;
       cancelAnimationFrame(pulse);
+      pin.remove();
     };
   }, [sel, ready]);
 
@@ -355,6 +433,8 @@ export default function MapApp({ me, onHome, onLogout, go }) {
     const { famOfCat: fam, hiddenFam: off } = famRef.current;
     const mode = sortRef.current;
     let n = 0;
+    let live = 0;
+    let reach = 0;
     let top = [];
     for (let i = 0; i < p.lng.length; i++) {
       if (cat.size && !cat.has(p.cat[i])) continue;
@@ -362,6 +442,8 @@ export default function MapApp({ me, onHome, onLogout, go }) {
       if (off.size && off.has(fam[p.cat[i]])) continue;
       if (p.lng[i] < b._sw.lng || p.lng[i] > b._ne.lng || p.lat[i] < b._sw.lat || p.lat[i] > b._ne.lat) continue;
       n++;
+      if (p.flags[i] & 16) live++;
+      if (p.flags[i] & 7) reach++;
       // points come biggest advertisers first, so for "Most ads" the first 40 in view are the top 40
       if (mode !== 'ads' || top.length < 40) top.push(i);
     }
@@ -375,7 +457,7 @@ export default function MapApp({ me, onHome, onLogout, go }) {
       }[mode];
       top = top.map((i) => [key(i), i]).sort((x, y) => x[0] - y[0]).slice(0, 40).map((x) => x[1]);
     }
-    setInView({ n, top });
+    setInView({ n, top, live, reach });
   }
   useEffect(() => {
     if (mapRef.current && ready) countInView(mapRef.current);
@@ -461,11 +543,89 @@ export default function MapApp({ me, onHome, onLogout, go }) {
         let n = 0;
         for (let i = 0; i < p.lng.length; i++) if (Math.abs(p.lat[i] - pl.lat) < dLat && Math.abs(p.lng[i] - pl.lng) < dLng) n++;
         const k = String(pl.kind || '').toLowerCase();
-        const Icon = k.includes('district') ? MapIcon : k.includes('upazila') || k === 'city' || k === 'town' ? Building2 : k.includes('village') ? Home : MapPin;
+        const Icon = k.includes('district') || k.includes('division') ? MapIcon : k.includes('upazila') || k === 'city' || k === 'town' ? Building2 : k.includes('village') ? Home : MapPin;
         return { pl, n, Icon };
-      })
-      .sort((a, b) => b.n - a.n);
+      });
   }, [places, data]);
+
+  // the search list: districts straight away (from the first letter, on this page), then the server's areas and
+  // markets grouped under their district; with nothing typed, the busiest districts and the last places picked
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [hi, setHi] = useState(-1);
+  const distCounts = useMemo(() => {
+    if (!data) return [];
+    const n = new Array(data.districts.length).fill(0);
+    for (const d of data.points.dist) n[d]++;
+    return n;
+  }, [data]);
+  const [recent, setRecent] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('bdmap:recent') || '[]').slice(0, 5);
+    } catch {
+      return [];
+    }
+  });
+  // each district's busiest spot (where its businesses are, not the middle of its land) — from the server
+  const [anchors, setAnchors] = useState({});
+  useEffect(() => {
+    api('/map/district-anchors').then((r) => setAnchors(r.districts || {})).catch(() => {});
+  }, []);
+  const distPlace = (k) => {
+    const at = anchors[k];
+    return { name: data.districts[k].en, kind: 'District', sub: `${num(distCounts[k] || 0)} businesses`, lat: at ? at[1] : data.districts[k].lat, lng: at ? at[0] : data.districts[k].lng, zoom: 11.2 };
+  };
+  const searchItems = useMemo(() => {
+    if (!data) return [];
+    const s = q.trim().toLowerCase();
+    const out = [];
+    if (!s) {
+      recent.forEach((pl) => out.push({ group: 'Recent', pl, Icon: Clock }));
+      distCounts
+        .map((n, k) => [n, k])
+        .sort((a, b) => b[0] - a[0])
+        .slice(0, 6)
+        .forEach(([n, k]) => out.push({ group: 'Busiest districts', pl: distPlace(k), n, Icon: MapIcon }));
+      return out;
+    }
+    const flat = (x) => String(x || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+    const fs = flat(s);
+    data.districts
+      .map((d, k) => ({ k, score: [d.en, d.bn].some((x) => flat(x).startsWith(fs)) ? 0 : fs.length >= 2 && [d.en, d.bn].some((x) => flat(x).includes(fs)) ? 1 : 9 }))
+      .filter((x) => x.score < 9)
+      .sort((a, b) => a.score - b.score || (distCounts[b.k] || 0) - (distCounts[a.k] || 0))
+      .slice(0, 4)
+      .forEach(({ k }) => out.push({ group: 'Districts', pl: distPlace(k), n: distCounts[k], Icon: MapIcon }));
+    const seen = new Set(out.map((x) => x.pl.name.toLowerCase()));
+    placeRows
+      .filter(({ pl }) => !(pl.kind === 'District' && seen.has(pl.name.toLowerCase())))
+      .forEach((r) => out.push({ group: r.pl.kind === 'District' ? 'Districts' : r.pl.kind === 'Division' ? 'Divisions' : `In ${r.pl.sub}`, ...r }));
+    results.forEach((i) => out.push({ group: 'Businesses', biz: i }));
+    // keep each group together, in the order the groups first appear
+    const order = [...new Set(out.map((x) => x.group))];
+    return order.flatMap((g) => out.filter((x) => x.group === g));
+  }, [q, data, recent, distCounts, placeRows, results, anchors]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setHi(-1), [q]);
+  const pickItem = (it) => {
+    if (!it) return;
+    if (it.biz != null) {
+      setSel(it.biz);
+      setQ('');
+    } else {
+      const pl = it.pl;
+      setRecent((r) => {
+        const next = [pl, ...r.filter((x) => x.name !== pl.name || x.sub !== pl.sub)].slice(0, 5);
+        try {
+          localStorage.setItem('bdmap:recent', JSON.stringify(next));
+        } catch {
+          /* fine */
+        }
+        return next;
+      });
+      goPlace(pl);
+    }
+    setSearchOpen(false);
+    searchRef.current?.blur();
+  };
   const goPlace = (pl) => {
     setQ('');
     setPlaces([]);
@@ -554,11 +714,17 @@ export default function MapApp({ me, onHome, onLogout, go }) {
     if (!data) return {};
     const out = {};
     for (const [bit] of SIGNALS) out[bit] = 0;
+    if (data.sigTotals) return { ...out, ...data.sigTotals }; // free accounts: the totals only (signals are a plan feature)
     for (const f of data.points.flags) for (const [bit] of SIGNALS) if (f & bit) out[bit]++;
     return out;
   }, [data]);
 
   const dark = theme === 'night';
+  // how much a count says: free accounts see the picture (rounded, "38K+"), plans the exact number — the same rule
+  // in the signals, the categories, the legend and the filters
+  const free = !!data?.locked;
+  const cnt = (n) => (free ? about(n) : num(n));
+  const cntShort = (n) => (free ? about(n) : compact(n));
   const panel = dark ? 'bg-night-800/90 text-white ring-white/10' : 'bg-white/90 text-slate-900 ring-black/5';
   const p = data?.points;
 
@@ -580,65 +746,80 @@ export default function MapApp({ me, onHome, onLogout, go }) {
 
   // ---- pieces shared by the desktop sidebar and the phone sheets
   const searchBox = (
-    <div className="relative">
-      <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
+    <div className="relative" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setSearchOpen(false)}>
+      <Search className={cn('pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 transition', searchOpen ? 'text-brand-600' : 'text-ink-400')} />
       <input
+        // the box is drawn twice (desktop sidebar, phone top bar): keep the one that is showing
+        ref={(el) => { if (el && el.offsetParent !== null) searchRef.current = el; }}
         value={q}
         type="search"
         enterKeyHint="search"
-        onChange={(e) => setQ(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && placeRows[0]) goPlace(placeRows[0].pl);
-          else if (e.key === 'Enter' && results[0] != null) { setSel(results[0]); setQ(''); }
-          else if (e.key === 'Escape') setQ('');
+        onFocus={() => setSearchOpen(true)}
+        onChange={(e) => {
+          setQ(e.target.value);
+          setSearchOpen(true);
         }}
-        placeholder={data?.locked ? 'Search an area or market' : 'Search a place or a business'}
-        aria-label={data?.locked ? 'Search an area or market' : 'Search places and businesses'}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setHi((h) => Math.min(searchItems.length - 1, h + 1));
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setHi((h) => Math.max(-1, h - 1));
+          } else if (e.key === 'Enter') pickItem(searchItems[hi >= 0 ? hi : 0]);
+          else if (e.key === 'Escape') {
+            if (q) setQ('');
+            else {
+              setSearchOpen(false);
+              e.currentTarget.blur();
+            }
+          }
+        }}
+        placeholder={data?.locked ? 'Search a district, area or market' : 'Search a place or a business'}
+        aria-label={data?.locked ? 'Search a district, area or market' : 'Search places and businesses'}
+        role="combobox"
+        aria-expanded={searchOpen && searchItems.length > 0}
+        aria-autocomplete="list"
+        aria-activedescendant={hi >= 0 ? `srch-${hi}` : undefined}
         autoComplete="off"
-        className={cn('h-11 w-full rounded-2xl pl-11 pr-10 text-[15px] ring-1 focus:outline-none focus:ring-2 focus:ring-brand-400 [&::-webkit-search-cancel-button]:hidden', dark ? 'bg-white/5 text-white ring-white/10 placeholder-white/40' : 'bg-ink-50 ring-ink-200 placeholder-ink-400')}
+        className={cn('h-12 w-full rounded-2xl pl-11 pr-10 text-[15px] ring-1 transition focus:outline-none focus:ring-2 focus:ring-brand-400 [&::-webkit-search-cancel-button]:hidden', dark ? 'bg-white/5 text-white ring-white/10 placeholder-white/40' : 'bg-ink-50 ring-ink-200 placeholder-ink-400 focus:bg-white')}
       />
       {(q || pin) && (
         <button onClick={() => { setQ(''); setPin(null); }} aria-label={q ? 'Clear the search' : 'Remove the pin'} className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 opacity-60 hover:opacity-100"><X className="h-4 w-4" /></button>
       )}
-      {(placeRows.length > 0 || results.length > 0) && (
-        <ul className={cn('absolute inset-x-0 top-12 z-30 max-h-[60vh] overflow-y-auto rounded-xl py-1 shadow-2xl ring-1', dark ? 'bg-night-800 text-white ring-white/10' : 'bg-white text-slate-900 ring-ink-200')}>
-          {placeRows.map(({ pl, n, Icon }) => (
-            <li key={`${pl.name}|${pl.lat}`}>
-              <button onClick={() => goPlace(pl)} className={cn('flex w-full items-center gap-3 px-4 py-2.5 text-left', dark ? 'hover:bg-white/[0.06]' : 'hover:bg-brand-50')}>
-                <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-full', dark ? 'bg-white/10' : 'bg-ink-100')}><Icon className="h-4 w-4 text-brand-600" /></span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-semibold"><Highlight text={pl.name} q={q} /></span>
-                  <span className="block truncate text-xs opacity-60">{pl.kind} · {pl.sub}</span>
-                </span>
-                {n > 0 && <span className="shrink-0 text-right text-xs tabular-nums opacity-60">{num(n)}<span className="block text-[10px]">businesses</span></span>}
-              </button>
-            </li>
-          ))}
-          {results.length > 0 && placeRows.length > 0 && <li aria-hidden="true" className={cn('mx-4 my-1 border-t', dark ? 'border-white/10' : 'border-ink-100')} />}
-          {results.map((i) => (
-            <li key={i}>
-              <button onClick={() => { setSel(i); setQ(''); }} className={cn('flex w-full items-center gap-3 px-4 py-3 text-left', dark ? 'hover:bg-white/[0.06]' : 'hover:bg-brand-50')}>
-                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: colors[p.cat[i]] }} />
-                <span className="min-w-0">
-                  <span className="block truncate font-semibold">{p.name[i]}</span>
-                  <span className="block truncate text-xs opacity-60">{data.categories[p.cat[i]]} · {placeOf(data, i)}</span>
-                </span>
-              </button>
-            </li>
-          ))}
+      {searchOpen && searchItems.length > 0 && (
+        <ul role="listbox" className={cn('absolute inset-x-0 top-[52px] z-30 max-h-[64vh] overflow-y-auto overscroll-contain rounded-2xl py-1.5 shadow-2xl ring-1', dark ? 'bg-night-800 text-white ring-white/10' : 'bg-white text-slate-900 ring-ink-200')}>
+          {searchItems.map((it, k) => {
+            const head = k === 0 || searchItems[k - 1].group !== it.group;
+            const on = hi === k;
+            const rowCls = cn('flex w-full items-center gap-3 px-3.5 py-2 text-left transition', on ? (dark ? 'bg-white/10' : 'bg-brand-50') : dark ? 'hover:bg-white/[0.06]' : 'hover:bg-ink-50');
+            return (
+              <li key={`${it.group}|${it.biz ?? `${it.pl.name}|${it.pl.lat}`}`} id={`srch-${k}`} role="option" aria-selected={on}>
+                {head && <p className="flex items-center gap-1.5 px-3.5 pb-1 pt-2 text-[10px] font-bold uppercase tracking-[0.12em] opacity-45">{it.group}</p>}
+                {it.biz != null ? (
+                  <button type="button" onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setHi(k)} onClick={() => pickItem(it)} className={rowCls}>
+                    <CatAvatar fam={famOfCat[p.cat[it.biz]]} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold"><Highlight text={p.name[it.biz]} q={q} /></span>
+                      <span className="block truncate text-xs opacity-60">{data.categories[p.cat[it.biz]]} · {placeOf(data, it.biz)}</span>
+                    </span>
+                  </button>
+                ) : (
+                  <button type="button" onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setHi(k)} onClick={() => pickItem(it)} className={rowCls}>
+                    <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-xl', it.group === 'Districts' || it.group === 'Busiest districts' ? 'bg-brand-600 text-white' : dark ? 'bg-white/10' : 'bg-brand-50 text-brand-600')}><it.Icon className="h-4 w-4" /></span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold"><Highlight text={it.pl.name} q={q} /></span>
+                      <span className="block truncate text-xs opacity-55">{it.pl.kind}{it.group.startsWith('In ') || it.group === 'Recent' ? ` · ${it.pl.sub}` : it.pl.kind === 'District' ? '' : ` · ${it.pl.sub}`}</span>
+                    </span>
+                    {it.n > 0 && <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums', dark ? 'bg-white/10' : 'bg-ink-100 text-ink-600')}>{cntShort(it.n)}</span>}
+                  </button>
+                )}
+              </li>
+            );
+          })}
+          <li aria-hidden="true" className="flex items-center gap-3 px-3.5 pb-1 pt-2 text-[10px] opacity-40"><span>↑↓ to move</span><span>Enter to go</span><span>Esc to close</span></li>
         </ul>
       )}
-    </div>
-  );
-
-  const filterSelects = (
-    <div className="space-y-2">
-      <CategoryPicker list={catList} chosen={cats} onToggle={toggleCat} onClear={() => setCats(new Set())} colors={colors} dark={dark} />
-      <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]" role="group" aria-label="Signals">
-        {SIGNALS.map(([bit, label, Icon]) => (
-          <SigChip key={bit} on={!!(sig & bit)} dark={dark} onClick={() => setSig(sig ^ bit)} icon={Icon} label={label} n={sigCount[bit] || 0} />
-        ))}
-      </div>
     </div>
   );
 
@@ -674,46 +855,149 @@ export default function MapApp({ me, onHome, onLogout, go }) {
 
   const list = (
     <ul className="space-y-1">
-      {inView.top.map((i, k) => (
-        <li key={i} className="animate-row-in" style={{ animationDelay: `${Math.min(k, 9) * 30}ms` }}>
-          <button onClick={() => setSel(i)} className={cn('flex w-full items-center gap-3 rounded-2xl px-2.5 py-2.5 text-left transition', sel === i ? (dark ? 'bg-white/10 ring-1 ring-inset ring-white/20' : 'bg-brand-50 ring-1 ring-inset ring-brand-200') : dark ? 'hover:bg-white/[0.06]' : 'hover:bg-ink-50')}>
-            <CatAvatar fam={famOfCat[p.cat[i]]} />
-            <span className="min-w-0 flex-1">
-              <span className="flex items-center gap-1.5 truncate text-[14px] font-semibold">
-                {data.locked && !opened.has(i) ? <MaskedName masked={nameOf(i)} /> : <span className="truncate">{nameOf(i)}</span>}
-                {data.locked && opened.has(i) && <LockOpen className="h-3.5 w-3.5 shrink-0 text-emerald-500" aria-label="Unlocked with a credit" />}
+      {inView.top.map((i, k) => {
+        const on = sel === i;
+        const live = p.flags[i] & 16;
+        return (
+          <li key={i} className="animate-row-in" style={{ animationDelay: `${Math.min(k, 9) * 30}ms` }}>
+            <button onClick={() => setSel(i)} className={cn('group relative flex w-full items-center gap-3 rounded-2xl py-2.5 pl-2 pr-3 text-left transition', on ? (dark ? 'bg-white/10 ring-1 ring-inset ring-white/20' : 'bg-brand-50 ring-1 ring-inset ring-brand-200') : dark ? 'hover:bg-white/[0.06]' : 'hover:bg-ink-50')}>
+              {on && <span className="absolute inset-y-3 left-0 w-1 rounded-full bg-brand-600" aria-hidden="true" />}
+              <span className="w-5 shrink-0 text-right text-[11px] font-bold tabular-nums opacity-35">{k + 1}</span>
+              <span className="relative">
+                <CatAvatar fam={famOfCat[p.cat[i]]} />
+                {live ? <span className={cn('absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full bg-emerald-500 ring-2', dark ? 'ring-night-800' : 'ring-white')} title="Running ads now" /> : null}
               </span>
-              <span className="block truncate text-xs opacity-55">{data.categories[p.cat[i]]} · {placeOf(data, i)}</span>
-              <RowChips flags={p.flags[i]} dark={dark} />
-            </span>
-            <span className="shrink-0 text-right">
-              <span className="block font-display text-sm font-bold tabular-nums">{num(p.ads[i])}</span>
-              <span className="block text-[10px] opacity-50">ads</span>
-            </span>
-          </button>
-        </li>
-      ))}
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1.5 truncate text-[14px] font-semibold">
+                  {data.locked && !opened.has(i) ? <MaskedName masked={nameOf(i)} /> : <span className="truncate">{nameOf(i)}</span>}
+                  {data.locked && opened.has(i) && <LockOpen className="h-3.5 w-3.5 shrink-0 text-emerald-500" aria-label="Unlocked with a credit" />}
+                </span>
+                <span className="block truncate text-xs opacity-55">{data.categories[p.cat[i]]} · {placeOf(data, i)}</span>
+                <RowChips flags={p.flags[i]} dark={dark} />
+              </span>
+              <span className={cn('shrink-0 rounded-xl px-2 py-1 text-right', dark ? 'bg-white/5' : 'bg-ink-50 group-hover:bg-white')}>
+                <span className="block font-display text-sm font-extrabold tabular-nums">{num(p.ads[i])}</span>
+                <span className="block text-[10px] leading-none opacity-50">ads</span>
+              </span>
+            </button>
+          </li>
+        );
+      })}
       {!inView.top.length && <li className="px-3 py-8 text-center text-sm opacity-60">No businesses here — move the map or clear the filters</li>}
     </ul>
   );
 
+  const sortSelect = (
+    <label className="flex items-center gap-1 pb-1 text-xs">
+      <span className="opacity-50">Sort:</span>
+      <select value={sort} onChange={(e) => setSort(e.target.value)} className="cursor-pointer bg-transparent font-semibold focus:outline-none" aria-label="Sort the list">
+        {SORTS.map(([k, l]) => <option key={k} value={k} className="text-ink-900">{l === 'Nearest' ? 'Nearest to map center' : l === 'Longest' ? 'Longest running' : l}</option>)}
+      </select>
+    </label>
+  );
   const countLine = (
     <div className="flex items-end justify-between gap-2">
       <div>
         <p className="font-display text-2xl font-extrabold leading-tight tabular-nums">{num(inView.n)}</p>
         <p className="text-xs font-semibold opacity-55">businesses in view</p>
       </div>
-      <label className="flex items-center gap-1 pb-1 text-xs">
-        <span className="opacity-50">Sort:</span>
-        <select value={sort} onChange={(e) => setSort(e.target.value)} className="cursor-pointer bg-transparent font-semibold focus:outline-none" aria-label="Sort the list">
-          <option value="ads" className="text-ink-900">Most ads</option>
-          <option value="newest" className="text-ink-900">Newest</option>
-          <option value="longest" className="text-ink-900">Longest running</option>
-          <option value="near" className="text-ink-900">Nearest to map center</option>
-        </select>
-      </label>
+      {sortSelect}
     </div>
   );
+
+  // desktop: what is in view right now — the count, and two quick meters
+  const share = (a) => {
+    const v = inView.n ? Math.round((a / inView.n) * 100) : 0;
+    return free ? Math.round(v / 5) * 5 : v;
+  };
+  const viewStats = (
+    <div className={cn('rounded-2xl p-3.5', dark ? 'bg-white/[0.04] ring-1 ring-white/10' : 'bg-gradient-to-br from-brand-50 to-white ring-1 ring-brand-100')}>
+      <div className="flex items-end justify-between gap-3">
+        <div>
+          <p className="font-display text-[26px] font-extrabold leading-none tracking-tight tabular-nums">{cnt(inView.n)}</p>
+          <p className="mt-1 text-xs font-semibold opacity-55">businesses in view</p>
+        </div>
+        <div className="flex gap-3 text-right">
+          {[['Ads now', share(inView.live), '#10B981'], ['Reachable', share(inView.reach), '#1A56F0']].map(([l, v, c]) => (
+            <div key={l} className="w-[62px]">
+              <p className="font-display text-sm font-extrabold tabular-nums">{free ? '~' : ''}{v}%</p>
+              <div className={cn('mt-1 h-1.5 overflow-hidden rounded-full', dark ? 'bg-white/10' : 'bg-ink-200/70')}><div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${v}%`, background: c }} /></div>
+              <p className="mt-1 text-[10px] font-semibold opacity-50">{l}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className={cn('mt-3 grid grid-cols-4 gap-1 rounded-xl p-1', dark ? 'bg-black/20' : 'bg-white ring-1 ring-ink-200/70')} role="radiogroup" aria-label="Sort the list">
+        {SORTS.map(([k, l]) => (
+          <button key={k} role="radio" aria-checked={sort === k} onClick={() => setSort(k)} className={cn('rounded-lg py-1.5 text-[11px] font-bold transition', sort === k ? 'bg-brand-600 text-white shadow-sm' : dark ? 'text-white/70 hover:bg-white/10' : 'text-ink-600 hover:bg-ink-50')}>{l}</button>
+        ))}
+      </div>
+      {free && (
+        <a href={`${APP}/pricing`} target="_blank" rel="noreferrer" className={cn('mt-2.5 flex items-center gap-2 rounded-xl px-2.5 py-2 text-[11px] font-semibold transition', dark ? 'bg-white/5 text-white/75 hover:bg-white/10' : 'bg-amber-50 text-amber-900 ring-1 ring-amber-200/70 hover:bg-amber-100')}>
+          <Lock className="h-3.5 w-3.5 shrink-0 text-amber-500" /> Rounded numbers on the free plan. Every name and exact number with a plan
+          <ArrowRight className="ml-auto h-3.5 w-3.5 shrink-0" />
+        </a>
+      )}
+    </div>
+  );
+
+  // desktop: the signals as a grid of tiles (all visible at once, no sideways scrolling)
+  const sigOnCount = sigBits.length;
+  const signalTiles = (
+    <div>
+      <button onClick={() => setSigOpen((o) => !o)} aria-expanded={sigOpen} className="flex w-full items-center gap-2 px-0.5 text-[11px] font-bold uppercase tracking-[0.12em] opacity-60 hover:opacity-90">
+        Opportunity signals
+        {free && <span className="flex items-center gap-1 rounded-full bg-amber-100 px-1.5 py-px text-[10px] tracking-normal text-amber-800"><Lock className="h-2.5 w-2.5" /> Plan</span>}
+        {sigOnCount > 0 && <span className="rounded-full bg-brand-600 px-1.5 py-px text-[10px] tracking-normal text-white">{sigOnCount} on</span>}
+        <ChevronDown className={cn('ml-auto h-3.5 w-3.5 transition', !sigOpen && '-rotate-90')} />
+      </button>
+      {sigOpen && free && (
+        <p className={cn('mt-2 rounded-xl px-3 py-2 text-[11.5px] leading-snug', dark ? 'bg-white/5 text-white/75' : 'bg-amber-50 text-amber-900 ring-1 ring-amber-200/70')}>
+          Find businesses by what they need: no website, WhatsApp orders and more.{' '}
+          <a href={`${APP}/pricing`} target="_blank" rel="noreferrer" className="font-bold underline underline-offset-2">Filter with a plan</a>
+        </p>
+      )}
+      {sigOpen && (
+        <div className="mt-2 grid grid-cols-3 gap-1.5" role="group" aria-label="Signals">
+          {SIGNALS.map(([bit, label, Icon]) => {
+            const on = !!(sig & bit);
+            if (free) {
+              // free accounts: what exists and roughly how many — filtering by it comes with a plan
+              return (
+                <a key={bit} href={`${APP}/pricing`} target="_blank" rel="noreferrer" title={`${label}: filter by it with a plan`} className={cn('relative flex flex-col items-start gap-1 rounded-xl px-2.5 py-2 text-left ring-1 transition', dark ? 'bg-white/[0.03] ring-white/10 hover:bg-white/10' : 'bg-ink-50/70 ring-ink-200 hover:ring-amber-300')}>
+                  <span className="flex w-full items-center justify-between">
+                    <Icon className="h-4 w-4 text-brand-600/70" />
+                    <span className="text-[10px] font-semibold tabular-nums opacity-45">{cntShort(sigCount[bit] || 0)}</span>
+                  </span>
+                  <span className="flex w-full items-center gap-1 text-[11.5px] font-semibold leading-tight opacity-75"><span className="truncate">{SIG_SHORT[bit] || label}</span><Lock className="h-2.5 w-2.5 shrink-0 opacity-50" /></span>
+                </a>
+              );
+            }
+            return (
+              <button key={bit} onClick={() => setSig(sig ^ bit)} aria-pressed={on} title={label} className={cn('flex flex-col items-start gap-1 rounded-xl px-2.5 py-2 text-left ring-1 transition', on ? 'bg-brand-600 text-white shadow-glow ring-brand-500' : dark ? 'bg-white/5 ring-white/10 hover:bg-white/10' : 'bg-white ring-ink-200 hover:ring-brand-300')}>
+                <span className="flex w-full items-center justify-between">
+                  <Icon className={cn('h-4 w-4', on ? 'text-white' : 'text-brand-600')} />
+                  <span className={cn('text-[10px] font-semibold tabular-nums', on ? 'text-white/75' : 'opacity-45')}>{cntShort(sigCount[bit] || 0)}</span>
+                </span>
+                <span className="w-full truncate text-[11.5px] font-semibold leading-tight">{SIG_SHORT[bit] || label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
+  const toggleSide = (open) => {
+    sideOpen = open;
+    setSide(open);
+    try {
+      localStorage.setItem('bdmap:side', open ? 'open' : 'closed');
+    } catch {
+      /* fine */
+    }
+    track('sidebar', { open });
+  };
 
   return (
     <div className={cn('fixed inset-0 font-sans', dark ? 'bg-night-900 text-white' : 'bg-ink-50 text-ink-900')}>
@@ -724,56 +1008,104 @@ export default function MapApp({ me, onHome, onLogout, go }) {
         </div>
       )}
 
-      {/* ================= DESKTOP: one sidebar ================= */}
-      {data && (
-        <aside className={cn('absolute bottom-4 left-4 top-4 z-10 hidden w-[380px] flex-col overflow-hidden rounded-[28px] shadow-2xl ring-1 lg:flex', panel)} aria-label="Map filters and businesses">
+      {/* ================= DESKTOP: one sidebar (folds into a slim rail) ================= */}
+      {data && side && (
+        <aside className={cn('absolute bottom-4 left-4 top-4 z-10 hidden w-[380px] animate-panel-in flex-col overflow-hidden rounded-[28px] shadow-2xl ring-1 backdrop-blur-xl lg:flex', panel)} aria-label="Map filters and businesses">
           <div className="space-y-3 border-b p-4" style={{ borderColor: dark ? 'rgba(255,255,255,0.08)' : '#EDF1F7' }}>
-            <div className="flex items-center gap-2.5">
-              <button onClick={onHome} aria-label="Home" className="flex items-center gap-2.5">
-                <img src="/favicon.png" alt="" className="h-8 w-8 rounded-[22%]" />
-                <span className="whitespace-nowrap font-display text-[15px] font-extrabold tracking-tight">BD Live Ad Map</span>
+            <div className="flex items-center gap-2">
+              <button onClick={onHome} aria-label="Home" className="flex min-w-0 items-center gap-2">
+                <img src="/favicon.png" alt="" className="h-8 w-8 shrink-0 rounded-[22%]" />
+                <span className="truncate font-display text-[15px] font-extrabold tracking-tight">BD Live Ad Map</span>
               </button>
-              <span className="hidden items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-700 xl:flex"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" /> Live</span>
-              <div className="ml-auto flex items-center gap-1.5">
+              <span className="hidden shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-700 2xl:flex"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" /> Live</span>
+              <div className="ml-auto flex shrink-0 items-center gap-1">
                 {data.locked && credits > 0 && <CreditsChip credits={credits} dark={dark} onMore={() => (left > 0 ? setEarn(true) : window.open(`${APP}/billing`, '_blank', 'noopener'))} />}
                 <AccountMenu me={me} dark={dark} onTheme={() => setTheme(dark ? 'day' : 'night')} onEarn={left > 0 ? () => setEarn(true) : null} onLogout={onLogout} />
+                <button onClick={() => toggleSide(false)} aria-label="Fold the panel" title="Fold the panel" className={cn('flex h-9 w-9 items-center justify-center rounded-xl transition', dark ? 'hover:bg-white/10' : 'text-ink-500 hover:bg-ink-100 hover:text-ink-900')}>
+                  <PanelLeftClose className="h-[18px] w-[18px]" />
+                </button>
               </div>
             </div>
             {searchBox}
-            {filterSelects}
-            {activeChips}
-            {lockedNote}
           </div>
-          <div className="px-4 pb-2 pt-3">{countLine}</div>
-          <div className="flex-1 overflow-y-auto px-2 pb-3" {...listHover}>{list}</div>
+          {/* filters, the numbers and the list scroll as one; the numbers and sort stay on top while the list scrolls */}
+          <div className="flex-1 overflow-y-auto overscroll-contain">
+            <div className="space-y-3 px-4 pt-3">
+              <CategoryPicker list={catList} chosen={cats} onToggle={toggleCat} onClear={() => setCats(new Set())} colors={colors} dark={dark} fmt={cntShort} />
+              {signalTiles}
+              {activeChips}
+              {lockedNote}
+            </div>
+            <div className={cn('sticky top-0 z-10 px-3 pb-2 pt-3 backdrop-blur-xl', dark ? 'bg-night-800/85' : 'bg-white/85')}>{viewStats}</div>
+            <div className="px-2 pb-3" {...listHover}>{list}</div>
+          </div>
         </aside>
       )}
-
-      {/* ================= DESKTOP: the legend — what each dot colour means ================= */}
-      {data && (
-        <div className={cn('absolute bottom-4 left-[412px] z-10 hidden w-[208px] rounded-2xl p-3 shadow-xl ring-1 lg:block', dark ? 'bg-night-800 text-white ring-white/10' : 'bg-white text-slate-900 ring-ink-200')} aria-label="Map legend">
-          <p className="flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-[0.12em]">
-            <button onClick={() => setLegendOpen((o) => !o)} aria-expanded={legendOpen} className="flex items-center gap-1 opacity-50 hover:opacity-80">
-              Categories <ChevronDown className={cn('h-3.5 w-3.5 transition', !legendOpen && '-rotate-90')} />
+      {data && !side && (
+        <nav className={cn('absolute left-4 top-4 z-10 hidden w-[64px] animate-panel-in flex-col items-center gap-1.5 rounded-[24px] p-2 shadow-2xl ring-1 backdrop-blur-xl lg:flex', panel)} aria-label="Map panel (folded)">
+          <button onClick={onHome} aria-label="Home" className="mb-1 p-1"><img src="/favicon.png" alt="" className="h-9 w-9 rounded-[22%]" /></button>
+          {[
+            [PanelLeftOpen, 'Open the panel', () => toggleSide(true), 0],
+            [Search, 'Search', () => { toggleSide(true); setTimeout(() => searchRef.current?.focus(), 80); }, 0],
+            [SlidersHorizontal, 'Filters', () => toggleSide(true), activeCount],
+          ].map(([I, l, fn, badge]) => (
+            <button key={l} onClick={fn} aria-label={l} title={l} className={cn('relative flex h-11 w-11 items-center justify-center rounded-2xl transition', dark ? 'hover:bg-white/10' : 'text-ink-600 hover:bg-brand-50 hover:text-brand-700')}>
+              <I className="h-5 w-5" />
+              {badge > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-brand-600 px-1 text-[10px] font-bold text-white">{badge}</span>}
             </button>
-            {hiddenFam.size > 0 && <button onClick={() => setHiddenFam(new Set())} className="normal-case tracking-normal text-brand-600 hover:underline">Show all</button>}
-          </p>
-          {legendOpen && <>
-          <ul className="mt-1.5 space-y-0.5">
-            {FAMILIES.map((f, k) => famCounts[k] > 0 && (
-              <li key={f.key}>
-                <button onClick={() => toggleFam(k)} aria-pressed={!hiddenFam.has(k)} title={hiddenFam.has(k) ? `Show ${f.label}` : `Hide ${f.label}`} className={cn('flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left text-[13px] transition', dark ? 'hover:bg-white/[0.06]' : 'hover:bg-ink-50', hiddenFam.has(k) && 'opacity-40')}>
-                  <span className={cn('shrink-0 rounded-full ring-2', dark ? 'ring-white/70' : 'ring-white', k === OTHER_FAMILY ? 'h-2 w-2' : 'h-2.5 w-2.5')} style={{ background: f.color }} />
-                  <span className={cn('flex-1 truncate', hiddenFam.has(k) && 'line-through')}>{f.label}</span>
-                  <span className="tabular-nums text-xs opacity-55">{compact(famCounts[k])}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-1.5 text-[11px] opacity-50">Bigger dot = more ads</p>
-          </>}
-        </div>
+          ))}
+          <span className={cn('my-1 h-px w-8', dark ? 'bg-white/10' : 'bg-ink-200')} />
+          <button onClick={() => toggleSide(true)} title={`${num(inView.n)} businesses in view`} className="flex flex-col items-center rounded-2xl px-1 py-1.5">
+            <span className="font-display text-sm font-extrabold tabular-nums">{cntShort(inView.n)}</span>
+            <span className="text-[9px] font-semibold uppercase tracking-wide opacity-50">in view</span>
+          </button>
+          {data.locked && <span className="flex flex-col items-center rounded-2xl bg-amber-50 px-1.5 py-1.5 text-amber-900" title={`${num(credits)} credits`}><Coins className="h-4 w-4 text-amber-500" /><span className="text-[11px] font-bold tabular-nums">{num(credits)}</span></span>}
+          <div className="mt-1"><AccountMenu alignLeft me={me} dark={dark} onTheme={() => setTheme(dark ? 'day' : 'night')} onEarn={left > 0 ? () => setEarn(true) : null} onLogout={onLogout} /></div>
+        </nav>
       )}
+
+      {/* ================= DESKTOP: the categories — what each dot colour means, as a strip along the bottom ================= */}
+      {data && (() => {
+        const all = famCounts.reduce((a, b) => a + b, 0) || 1;
+        const fams = FAMILIES.map((f, k) => ({ f, k, n: famCounts[k] || 0 })).filter((x) => x.n > 0).sort((a, b) => (a.k === OTHER_FAMILY) - (b.k === OTHER_FAMILY) || b.n - a.n);
+        const sh = (n) => {
+          const v = (n / all) * 100;
+          return v < 1 ? '<1%' : `${free ? '~' : ''}${free && v >= 10 ? Math.round(v / 5) * 5 : Math.round(v)}%`;
+        };
+        return (
+          <div className={cn('absolute bottom-4 z-10 hidden max-w-[calc(100vw-560px)] rounded-[22px] p-2.5 shadow-xl ring-1 backdrop-blur-xl lg:block', side ? 'left-[412px]' : 'left-[96px]', dark ? 'bg-night-800/90 text-white ring-white/10' : 'bg-white/90 text-slate-900 ring-ink-200')} aria-label="Categories on the map">
+            <div className="flex items-center gap-2.5">
+              <button onClick={() => setLegendOpen((o) => !o)} aria-expanded={legendOpen} className={cn('flex shrink-0 items-center gap-1.5 rounded-xl px-2 py-1.5 text-[11px] font-bold uppercase tracking-[0.1em] transition', dark ? 'hover:bg-white/10' : 'text-ink-500 hover:bg-ink-100')}>
+                Categories <ChevronUp className={cn('h-3.5 w-3.5 transition', !legendOpen && 'rotate-180')} />
+              </button>
+              {/* each family's share of the businesses on the map, drawn to size */}
+              <div className="flex h-2.5 min-w-[180px] flex-1 gap-[2px] overflow-hidden rounded-full" aria-hidden="true">
+                {fams.map(({ f, k, n }) => (
+                  <span key={f.key} className={cn('h-full min-w-[3px] transition-opacity', hiddenFam.has(k) && 'opacity-20')} style={{ width: `${(n / all) * 100}%`, background: f.color }} />
+                ))}
+              </div>
+              {hiddenFam.size > 0 && <button onClick={() => setHiddenFam(new Set())} className="shrink-0 px-1 text-xs font-semibold text-brand-600 hover:underline">Show all</button>}
+            </div>
+            {legendOpen && (
+              <ul className="mt-2 flex flex-wrap gap-1.5">
+                {fams.map(({ f, k, n }) => {
+                  const off = hiddenFam.has(k);
+                  const Icon = FAMILY_ICON[f.key] || Store;
+                  return (
+                    <li key={f.key}>
+                      <button onClick={() => toggleFam(k)} aria-pressed={!off} title={`${off ? 'Show' : 'Hide'} ${f.label} · ${cnt(n)} businesses`} className={cn('flex items-center gap-1.5 rounded-full py-1 pl-1 pr-2.5 text-[12px] font-semibold ring-1 transition', off ? 'opacity-45 ring-transparent' : dark ? 'bg-white/5 ring-white/10 hover:bg-white/10' : 'bg-white ring-ink-200 hover:ring-ink-300')}>
+                        <span className="flex h-6 w-6 items-center justify-center rounded-full" style={{ background: `${f.color}26`, color: f.key === 'other' ? '#5B6478' : f.color }}><Icon className="h-3.5 w-3.5" /></span>
+                        <span className={cn(off && 'line-through')}>{f.label}</span>
+                        <span className="tabular-nums opacity-50">{sh(n)}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        );
+      })()}
 
       {/* ================= PHONE: top bar ================= */}
       {data && (
@@ -794,7 +1126,7 @@ export default function MapApp({ me, onHome, onLogout, go }) {
 
       {/* ================= map buttons (both) ================= */}
       {data && (
-        <div className={cn('absolute right-3 top-[72px] z-10 flex flex-col gap-2 lg:top-1/2 lg:-translate-y-1/2', sel != null ? 'lg:right-[412px]' : 'lg:right-4')} role="toolbar" aria-label="Map controls">
+        <div className={cn('absolute right-3 top-[72px] z-10 flex flex-col gap-2 lg:top-1/2 lg:-translate-y-1/2', sel == null ? 'lg:right-4' : cardW === 96 ? 'lg:right-[100px]' : cardW === 540 ? 'lg:right-[552px]' : 'lg:right-[432px]')} role="toolbar" aria-label="Map controls">
           <div className="hidden flex-col overflow-hidden rounded-[10px] shadow-lg ring-1 ring-black/5 lg:flex">
             <CtrlBtn dark={dark} onClick={() => mapRef.current?.zoomIn()} label="Zoom in"><Plus className="h-5 w-5" /></CtrlBtn>
             <CtrlBtn dark={dark} onClick={() => mapRef.current?.zoomOut()} label="Zoom out"><Minus className="h-5 w-5" /></CtrlBtn>
@@ -834,11 +1166,11 @@ export default function MapApp({ me, onHome, onLogout, go }) {
                 <button onClick={() => setFilters(false)} aria-label="Close" className="rounded-full p-1.5 opacity-60 hover:opacity-100"><X className="h-5 w-5" /></button>
               </div>
             </div>
-            <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] opacity-50">Signals</p>
+            <p className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] opacity-50">Signals {free && <span className="flex items-center gap-1 normal-case tracking-normal"><Lock className="h-3 w-3" /> with a plan</span>}</p>
             <div className="flex flex-wrap gap-2">
               {SIGNALS.map(([bit, label, Icon]) => (
-                <Chip key={bit} on={!!(sig & bit)} dark={dark} onClick={() => setSig(sig ^ bit)}>
-                  <Icon className="h-3.5 w-3.5" /> {label} <span className="opacity-50">{compact(sigCount[bit] || 0)}</span>
+                <Chip key={bit} on={!!(sig & bit)} dark={dark} onClick={() => (free ? window.open(`${APP}/pricing`, '_blank', 'noopener') : setSig(sig ^ bit))}>
+                  <Icon className="h-3.5 w-3.5" /> {label} <span className="opacity-50">{cntShort(sigCount[bit] || 0)}</span>
                 </Chip>
               ))}
             </div>
@@ -847,7 +1179,7 @@ export default function MapApp({ me, onHome, onLogout, go }) {
               <Chip on={!cats.size} dark={dark} onClick={() => setCats(new Set())}>All</Chip>
               {catList.slice(0, 24).map((c) => (
                 <Chip key={c.i} on={cats.has(c.i)} dark={dark} onClick={() => toggleCat(c.i)}>
-                  <span className="h-2 w-2 rounded-full" style={{ background: colors[c.i] }} /> {c.name} <span className="opacity-50">{compact(c.n)}</span>
+                  <span className="h-2 w-2 rounded-full" style={{ background: colors[c.i] }} /> {c.name} <span className="opacity-50">{cntShort(c.n)}</span>
                 </Chip>
               ))}
             </div>
@@ -865,7 +1197,7 @@ export default function MapApp({ me, onHome, onLogout, go }) {
 
       {/* ================= one business ================= */}
       {sel != null && data && (
-        <BusinessCard i={sel} name={nameOf(sel)} data={data} card={card} colors={colors} dark={dark} panel={panel} go={go} acct={acct} onReveal={reveal} onEarn={() => setEarn(true)} onClose={() => setSel(null)} />
+        <BusinessCard onSize={setCardW} i={sel} name={nameOf(sel)} data={data} card={card} colors={colors} dark={dark} panel={panel} go={go} acct={acct} onReveal={reveal} onEarn={() => setEarn(true)} onClose={() => setSel(null)} />
       )}
 
       {earn && (
@@ -881,6 +1213,55 @@ export default function MapApp({ me, onHome, onLogout, go }) {
       )}
     </div>
   );
+}
+
+// The 8 divisions, so the overview reads as Bangladesh's own regions: each a soft tint of its own, a white-and-violet
+// border, and its name in spaced capitals. Tints and names fade out as you zoom in (districts and streets take over).
+// Boundaries: /geo/bd-divisions.json (the same shapes the posters use).
+const DIV_TINT = ['#F59E0B', '#6D5CF6', '#10B981', '#EF4444', '#0EA5E9', '#14B8A6', '#22C55E', '#EC4899'];
+const DIV_NAME = { Chittagong: 'Chattogram', Barisal: 'Barishal' };
+async function addDivisions(map, theme) {
+  let gj;
+  try { gj = await fetch('/geo/bd-divisions.json').then((r) => r.json()); } catch { return; }
+  if (!map.getStyle() || map.getSource('divisions')) return;
+  const night = theme === 'night';
+  // a label point per division: the middle of its biggest piece (by vertex box), good enough for these shapes
+  const labels = gj.features.map((f) => {
+    const polys = f.geometry.type === 'MultiPolygon' ? f.geometry.coordinates : [f.geometry.coordinates];
+    const ring = polys.map((p) => p[0]).sort((a, b) => b.length - a.length)[0];
+    let x = 0, y = 0;
+    for (const [lx, ly] of ring) { x += lx; y += ly; }
+    return { type: 'Feature', properties: { name: (DIV_NAME[f.properties.en] || f.properties.en).toUpperCase(), bn: f.properties.bn }, geometry: { type: 'Point', coordinates: [x / ring.length, y / ring.length] } };
+  });
+  gj.features.forEach((f) => (f.properties.tint = DIV_TINT[f.properties.id % DIV_TINT.length]));
+  map.addSource('divisions', { type: 'geojson', data: gj });
+  map.addSource('division-labels', { type: 'geojson', data: { type: 'FeatureCollection', features: labels } });
+  const below = map.getLayer('heat') ? 'heat' : undefined;
+  // the base map's own small "… DIVISION" / state names would repeat ours
+  for (const l of map.getStyle().layers) if (l.type === 'symbol' && /state/.test(l.id)) map.setLayoutProperty(l.id, 'visibility', 'none');
+  map.addLayer({ id: 'div-fill', type: 'fill', source: 'divisions', maxzoom: 10, paint: { 'fill-color': ['get', 'tint'], 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 5, night ? 0.16 : 0.11, 9.5, 0] } }, below);
+  map.addLayer({ id: 'div-casing', type: 'line', source: 'divisions', paint: { 'line-color': night ? '#0B0A18' : '#FFFFFF', 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 3.5, 9, 5], 'line-opacity': 0.9 }, layout: { 'line-join': 'round' } }, below);
+  map.addLayer({ id: 'div-line', type: 'line', source: 'divisions', paint: { 'line-color': '#6D5CF6', 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1.3, 9, 2], 'line-opacity': ['interpolate', ['linear'], ['zoom'], 5, 0.65, 11, 0.35], 'line-dasharray': [3, 2] }, layout: { 'line-join': 'round' } }, below);
+  map.addLayer({
+    id: 'div-name',
+    type: 'symbol',
+    source: 'division-labels',
+    maxzoom: 9,
+    layout: {
+      'text-field': ['get', 'name'],
+      'text-font': ['Noto Sans Bold'],
+      'text-size': ['interpolate', ['linear'], ['zoom'], 5, 11, 8, 15],
+      'text-letter-spacing': 0.28,
+      'text-allow-overlap': true, // always shown, under the pins
+      'text-ignore-placement': true,
+    },
+    paint: {
+      'text-color': night ? '#C9C2FF' : '#3A2FA8',
+      'text-opacity': ['interpolate', ['linear'], ['zoom'], 5, 0.75, 8.5, 0],
+      'text-halo-color': night ? 'rgba(11,10,24,0.85)' : 'rgba(255,255,255,0.95)',
+      'text-halo-width': 2,
+    },
+  }, below);
 }
 
 function ActiveChip({ label, color, onClear, dark }) {
@@ -910,9 +1291,31 @@ function Chip({ on, dark, onClick, children }) {
   );
 }
 
-function BusinessCard({ i, name, data, card, colors, dark, panel, go, acct, onReveal, onEarn, onClose }) {
+function BusinessCard({ i, name, data, card, colors, dark, panel, go, acct, onReveal, onEarn, onClose, onSize }) {
   const p = data.points;
   const color = colors[p.cat[i]];
+  // desktop: normal or wide (remembered), or folded into a slim tab (a new business opens it again)
+  const [wide, setWide] = useState(() => {
+    try {
+      return localStorage.getItem('bdmap:card') === 'wide';
+    } catch {
+      return false;
+    }
+  });
+  const [folded, setFolded] = useState(false);
+  useEffect(() => setFolded(false), [i]);
+  useEffect(() => {
+    cardRight = folded ? 96 : wide ? 540 : 420;
+    onSize?.(cardRight);
+  }, [wide, folded, onSize]);
+  const sizeTo = (w) => {
+    setWide(w);
+    try {
+      localStorage.setItem('bdmap:card', w ? 'wide' : 'normal');
+    } catch {
+      /* fine */
+    }
+  };
   const [busy, setBusy] = useState(false);
   const [rerr, setRerr] = useState('');
   useEffect(() => setRerr(''), [i]);
@@ -931,18 +1334,67 @@ function BusinessCard({ i, name, data, card, colors, dark, panel, go, acct, onRe
   const title = card && !card.error && !card.locked ? card.name : name;
   const unlocked = !!card && !card.error && !card.locked;
   const contacts = card && !card.error ? contactRows(card, unlocked) : [];
+  const since = p.since[i] >= 0 ? new Date(data.epoch + p.since[i] * 864e5).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) : '—';
+  const live = !!(p.flags[i] & 16);
+  const ctl = cn('flex h-9 w-9 items-center justify-center rounded-xl transition', dark ? 'hover:bg-white/10' : 'hover:bg-black/5');
+
+  // folded (desktop): a slim tab on the right edge — the business stays pinned on the map
+  if (folded) {
+    return (
+      <aside className={cn('absolute right-4 top-4 z-20 hidden w-[72px] animate-panel-in flex-col items-center gap-2 rounded-[24px] p-2 shadow-2xl ring-1 backdrop-blur-xl lg:flex', panel)} aria-label={`${title} (folded)`}>
+        <button onClick={() => setFolded(false)} aria-label="Open the business card" title="Open the business card" className={ctl}><ChevronsLeft className="h-5 w-5" /></button>
+        <CatAvatar fam={familyOf(data.categories[p.cat[i]])} />
+        <span className="text-center">
+          <span className="block font-display text-sm font-extrabold tabular-nums">{num(p.ads[i])}</span>
+          <span className="block text-[9px] font-semibold uppercase tracking-wide opacity-50">ads</span>
+        </span>
+        {live && <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 ring-4 ring-emerald-500/20" title="Running ads now" />}
+        <button onClick={onClose} aria-label="Close" title="Close" className={ctl}><X className="h-4 w-4" /></button>
+      </aside>
+    );
+  }
+
   return (
-    <aside className={cn('absolute z-20 flex animate-panel-in flex-col overflow-hidden shadow-2xl ring-1 backdrop-blur-xl', panel, 'inset-x-0 bottom-0 max-h-[78svh] rounded-t-[28px] lg:inset-x-auto lg:bottom-4 lg:right-4 lg:top-4 lg:max-h-none lg:w-[380px] lg:rounded-[28px]')} aria-label={title}>
-      <div className="relative p-6 pb-5" style={{ background: `linear-gradient(135deg, ${color}55, transparent 70%)` }}>
-        <button onClick={onClose} aria-label="Close" className="absolute right-4 top-4 rounded-full p-2 opacity-70 hover:bg-white/10 hover:opacity-100"><X className="h-5 w-5" /></button>
-        <CatAvatar fam={familyOf(data.categories[p.cat[i]])} big />
-        <h2 className="mt-4 pr-8 text-xl font-bold leading-snug">{data.locked && card?.locked ? <MaskedName masked={title} /> : title}</h2>
-        <p className="mt-1 text-sm opacity-70">{data.categories[p.cat[i]]}</p>
-        <p className="mt-3 flex items-center gap-1.5 text-sm"><MapPin className="h-4 w-4 text-brand-300" /> {placeOf(data, i)}</p>
-        {p.acc?.[i] === 2 && <p className="mt-1 text-xs opacity-60">Approximate spot — the business's address names only {data.districts[p.dist[i]].en}.</p>}
+    <aside className={cn('absolute z-20 flex animate-panel-in flex-col overflow-hidden shadow-2xl ring-1 backdrop-blur-xl transition-[width] duration-300', panel, 'inset-x-0 bottom-0 max-h-[78svh] rounded-t-[28px] lg:inset-x-auto lg:bottom-4 lg:right-4 lg:top-4 lg:max-h-none lg:rounded-[28px]', wide ? 'lg:w-[520px]' : 'lg:w-[400px]')} aria-label={title}>
+      <div className="relative overflow-hidden p-5 pb-4">
+        {/* the category colour as a soft glow, with the map's hexagons faintly behind */}
+        <div aria-hidden="true" className="absolute inset-0 -z-10" style={{ background: `radial-gradient(120% 90% at 0% 0%, ${color}66, transparent 60%), radial-gradient(80% 60% at 100% 0%, ${color}22, transparent 70%)` }} />
+        <div className="flex items-center gap-1">
+          <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold', live ? 'bg-emerald-500/15 text-emerald-600' : dark ? 'bg-white/10 text-white/70' : 'bg-black/5 text-ink-600')}>
+            <span className={cn('h-1.5 w-1.5 rounded-full', live ? 'animate-pulse bg-emerald-500' : 'bg-ink-400')} /> {live ? 'Running ads now' : 'Not running ads now'}
+          </span>
+          <div className="ml-auto flex items-center">
+            <button onClick={() => sizeTo(!wide)} aria-label={wide ? 'Make the card narrower' : 'Make the card wider'} title={wide ? 'Narrower' : 'Wider'} className={cn(ctl, 'hidden lg:flex')}>{wide ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}</button>
+            <button onClick={() => setFolded(true)} aria-label="Fold the card" title="Fold the card" className={cn(ctl, 'hidden lg:flex')}><ChevronsRight className="h-5 w-5" /></button>
+            <button onClick={onClose} aria-label="Close" title="Close" className={ctl}><X className="h-5 w-5" /></button>
+          </div>
+        </div>
+        <div className="mt-3 flex items-start gap-3.5">
+          <CatAvatar fam={familyOf(data.categories[p.cat[i]])} big />
+          <div className="min-w-0 flex-1">
+            <h2 className="text-xl font-extrabold leading-snug tracking-tight [overflow-wrap:anywhere]">{data.locked && card?.locked ? <MaskedName masked={title} /> : title}</h2>
+            <p className="mt-0.5 truncate text-sm opacity-70">{data.categories[p.cat[i]]}</p>
+            <p className="mt-1.5 flex items-center gap-1.5 text-sm"><MapPin className="h-4 w-4 shrink-0 text-brand-500" /> <span className="truncate">{placeOf(data, i)}</span></p>
+          </div>
+        </div>
+        {p.acc?.[i] === 2 && <p className="mt-2 text-xs opacity-60">Approximate spot: the business's address names only {data.districts[p.dist[i]].en}.</p>}
+        {/* the numbers at a glance */}
+        <div className={cn('mt-4 grid gap-2', wide ? 'grid-cols-4' : 'grid-cols-3')}>
+          {[
+            [Megaphone, 'Ads', num(p.ads[i])],
+            [Calendar, 'Since', since],
+            [Sparkle, 'Running now', card && !card.error ? num(card.adsNow || 0) : '…'],
+            ...(wide ? [[MessagesSquare, 'Orders via', card?.orderVia?.[0] || '—']] : []),
+          ].map(([I, l, v]) => (
+            <div key={l} className={cn('rounded-2xl px-3 py-2.5 ring-1', dark ? 'bg-white/[0.05] ring-white/10' : 'bg-white/80 ring-black/5')}>
+              <p className="flex items-center gap-1 text-[11px] opacity-55"><I className="h-3 w-3" /> {l}</p>
+              <p className="mt-0.5 truncate font-display text-[15px] font-extrabold tabular-nums">{v}</p>
+            </div>
+          ))}
+        </div>
         {/* the one action: unlock — right under the name, never below the fold */}
         {card?.locked && (
-          <div className={cn('mt-4 rounded-2xl p-3 ring-1', dark ? 'bg-white/[0.06] ring-white/10' : 'bg-white ring-ink-200')}>
+          <div className={cn('mt-3 rounded-2xl p-3 ring-1', dark ? 'bg-white/[0.06] ring-white/10' : 'bg-white ring-ink-200')}>
             <div className="flex items-center gap-3">
               <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-xl', dark ? 'bg-white/10' : 'bg-ink-100')}><Lock className="h-4 w-4 opacity-70" /></span>
               <span className="min-w-0 flex-1">
@@ -970,16 +1422,12 @@ function BusinessCard({ i, name, data, card, colors, dark, panel, go, acct, onRe
           </div>
         )}
       </div>
-      <div className="flex-1 space-y-4 overflow-y-auto px-6 pb-6">
-        <div className="grid grid-cols-2 gap-2.5">
-          <Stat icon={Megaphone} label="Ads" value={num(p.ads[i])} dark={dark} />
-          <Stat icon={Calendar} label="Advertising since" value={p.since[i] >= 0 ? new Date(data.epoch + p.since[i] * 864e5).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) : '—'} dark={dark} />
-        </div>
-        {p.flags[i] & 16 ? <p className="inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Running ads now</p> : null}
+      <div className={cn('flex-1 space-y-4 overflow-y-auto px-5 pb-6 pt-1', wide && 'lg:grid lg:grid-cols-2 lg:gap-4 lg:space-y-0 lg:[&>*]:min-w-0')}>
+        {card && !card.error && card.history?.length > 1 && <AdMonthsMini history={card.history} dark={dark} wide={wide} />}
         {!card && <div className="space-y-2">{[0, 1, 2].map((k) => <div key={k} className="h-11 animate-pulse rounded-xl bg-white/[0.06]" />)}</div>}
         {card?.error && <p className="text-sm text-rose-300">{card.error}</p>}
         {/* why pitch them: each signal with its full advice */}
-        {SIGNALS.some(([bit]) => p.flags[i] & bit) && <WhyPitch flags={p.flags[i]} dark={dark} />}
+        {SIGNALS.some(([bit]) => (p.flags[i] | (card?.signals || 0)) & bit) && <WhyPitch flags={p.flags[i] | (card?.signals || 0)} dark={dark} />}
         {/* how they sell: order channels, ad style, offers and price — in three labelled rows */}
         {card && !card.error && (card.offers?.length > 0 || card.orderVia?.length > 0 || card.formats?.length > 0 || card.priceMin) && (
           <div className="space-y-2">
@@ -1039,6 +1487,24 @@ function BusinessCard({ i, name, data, card, colors, dark, panel, go, acct, onRe
   );
 }
 
+/** Ads running each month (the last 12 we know), as small bars — the latest month darkest. */
+function AdMonthsMini({ history, dark, wide }) {
+  const list = history.slice(-12);
+  const max = Math.max(1, ...list.map((h) => h.n || 0));
+  const label = (m) => new Date(`${m}-01T00:00:00`).toLocaleDateString('en-GB', { month: 'short' });
+  return (
+    <div className={cn('rounded-2xl p-3.5 ring-1', dark ? 'bg-white/[0.04] ring-white/10' : 'bg-ink-50 ring-ink-200/70', wide && 'lg:col-span-2')}>
+      <p className="flex items-center justify-between text-xs font-semibold uppercase tracking-[0.12em] opacity-50">Ads per month <span className="normal-case tracking-normal">last {list.length} months</span></p>
+      <div className="mt-3 flex h-16 items-end gap-1" role="img" aria-label={`Ads per month: ${list.map((h) => `${label(h.m)} ${h.n}`).join(', ')}`}>
+        {list.map((h, k) => (
+          <span key={h.m} title={`${label(h.m)} ${h.m.slice(0, 4)}: ${num(h.n)} ads`} className="flex-1 rounded-t-[4px] transition-[height] duration-500" style={{ height: `${Math.max(6, ((h.n || 0) / max) * 100)}%`, background: k === list.length - 1 ? '#1A56F0' : dark ? 'rgba(141,181,255,0.45)' : '#BBD3FF' }} />
+        ))}
+      </div>
+      <div className="mt-1 flex justify-between text-[10px] opacity-45"><span>{label(list[0].m)}</span><span>{label(list[list.length - 1].m)}</span></div>
+    </div>
+  );
+}
+
 /** Free credits this account can still earn (steps that are open now; "coming soon" ones don't count). */
 export function freeLeft(acct) {
   const b = acct?.bonus;
@@ -1073,15 +1539,6 @@ function CopyBtn({ text, label, dark }) {
     <button onClick={copy} aria-label={done ? `${label} copied` : `Copy ${label.toLowerCase()}`} className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition', dark ? 'hover:bg-white/10' : 'hover:bg-white')}>
       {done ? <Check className="h-4 w-4 text-emerald-500" /> : <Copy className="h-4 w-4 opacity-60" />}
     </button>
-  );
-}
-
-function Stat({ icon: Icon, label, value, dark }) {
-  return (
-    <div className={cn('rounded-2xl px-3.5 py-3', dark ? 'bg-white/[0.05]' : 'bg-slate-100')}>
-      <p className="flex items-center gap-1.5 text-xs opacity-55"><Icon className="h-3.5 w-3.5" /> {label}</p>
-      <p className="mt-0.5 font-display text-lg font-bold tabular-nums">{value}</p>
-    </div>
   );
 }
 
@@ -1125,17 +1582,8 @@ function RowChips({ flags, dark }) {
   );
 }
 
-/** One signal as a chip (several can be on at once). */
-function SigChip({ on, dark, onClick, icon: Icon, label, n }) {
-  return (
-    <button onClick={onClick} aria-pressed={on} className={cn('flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1.5 text-xs font-semibold ring-1 transition', on ? 'bg-brand-600 text-white ring-brand-500' : dark ? 'bg-white/5 text-white/85 ring-white/10 hover:bg-white/10' : 'bg-white text-ink-700 ring-ink-200 hover:ring-ink-300')}>
-      <Icon className="h-3.5 w-3.5" /> {label} <span className={on ? 'text-white/70' : 'opacity-50'}>{compact(n)}</span>
-    </button>
-  );
-}
-
 /** Category picker: a searchable popover grouped by family, several at once. */
-function CategoryPicker({ list, chosen, onToggle, onClear, colors, dark }) {
+function CategoryPicker({ list, chosen, onToggle, onClear, colors, dark, fmt = compact }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const ref = useRef(null);
@@ -1176,7 +1624,7 @@ function CategoryPicker({ list, chosen, onToggle, onClear, colors, dark }) {
                   <label key={c.i} className={cn('flex cursor-pointer items-center gap-2 px-3 py-1.5 text-[13px]', dark ? 'hover:bg-white/[0.06]' : 'hover:bg-brand-50')}>
                     <input type="checkbox" checked={chosen.has(c.i)} onChange={() => onToggle(c.i)} className="h-3.5 w-3.5 accent-[#3B6EF5]" />
                     <span className="flex-1 truncate">{c.name}</span>
-                    <span className="tabular-nums text-xs opacity-50">{compact(c.n)}</span>
+                    <span className="tabular-nums text-xs opacity-50">{fmt(c.n)}</span>
                   </label>
                 ))}
               </div>
@@ -1208,7 +1656,7 @@ function CreditsChip({ credits, dark, onMore }) {
 }
 
 /** Avatar menu: night map, account, free credits, FB Lead Finder, log out (log out is no longer next to the theme). */
-function AccountMenu({ me, dark, onTheme, onEarn, onLogout }) {
+function AccountMenu({ me, dark, onTheme, onEarn, onLogout, alignLeft }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useEffect(() => {
@@ -1234,7 +1682,7 @@ function AccountMenu({ me, dark, onTheme, onEarn, onLogout }) {
         {name ? initials(name) : <User className="h-4 w-4" />}
       </button>
       {open && (
-        <div role="menu" className={cn('absolute right-0 top-10 z-50 w-56 overflow-hidden rounded-xl py-1 shadow-2xl ring-1', dark ? 'bg-night-800 text-white ring-white/10' : 'bg-white text-slate-900 ring-ink-200')}>
+        <div role="menu" className={cn('absolute top-10 z-50 w-56', alignLeft ? 'left-0' : 'right-0', ' overflow-hidden rounded-xl py-1 shadow-2xl ring-1', dark ? 'bg-night-800 text-white ring-white/10' : 'bg-white text-slate-900 ring-ink-200')}>
           {name && <p className="truncate px-3 pb-1.5 pt-1 text-xs opacity-60">{name}</p>}
           <button role="menuitem" onClick={pick(onTheme)} className={item}>{dark ? <Sun className="h-4 w-4 opacity-60" /> : <Moon className="h-4 w-4 opacity-60" />} {dark ? 'Day map' : 'Night map'}</button>
           {onEarn && <button role="menuitem" onClick={pick(onEarn)} className={item}><Gift className="h-4 w-4 opacity-60" /> Get free credits</button>}

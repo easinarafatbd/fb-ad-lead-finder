@@ -64,6 +64,8 @@ const isMapHost = (req) => /^map\./i.test(req.hostname || '');
 function securityHeaders(req, res, next) {
   const map = isMapHost(req);
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  // HTTPS only from now on (the sites are reached through Cloudflare, always over https)
+  if (req.secure || req.get('x-forwarded-proto') === 'https' || req.get('cf-visitor')?.includes('https')) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'same-origin');
   // the map site's "near me" asks for the visitor's location (only after they press it)
