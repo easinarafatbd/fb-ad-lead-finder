@@ -17,7 +17,7 @@ import { insightsList, insightsView, leadsInsights } from './insights.js';
 import { sendInsightsWorkbook } from './insightsExcel.js';
 import { allProxies, forgetOldProxies, isBadIp, proxyGroups, proxyPool, proxyStatus } from './proxies.js';
 import { getPc, listPcs, pcName, pcNames, updatePc } from './pcs.js';
-import { accountOf, hasCredits, requirePerk } from './billing.js';
+import { accountOf, hasCredits, lockedCount, requireInsights, requirePerk, viewLeads } from './billing.js';
 import { listInbox, markRead, unreadCount } from './inbox.js';
 import { getSmtp, parseRecipients, prefsOf, saveSmtp, sendTest, smtpPublic, smtpReady, vapidKeys } from './notify.js';
 import { MIN_COLLECT_VERSION, canCollect, serverReads } from './worker.js';
@@ -226,13 +226,25 @@ async function slowTotals(ws) {
   const hit = bigCounts.get(String(ws));
   if (hit && Date.now() - hit.at < 60e3) return hit.value;
   const L = col('leads');
-  const [total, withEmail, withPhone, contacted] = await Promise.all([
+  const since = new Date(Date.now() - 15 * 86400e3); // a day spare: the days are counted in Dhaka time below
+  const [total, withEmail, withPhone, contacted, adLive, days] = await Promise.all([
     L.countDocuments({ workspaceId: ws }),
     L.countDocuments({ workspaceId: ws, 'emails.0': { $exists: true } }),
     L.countDocuments({ workspaceId: ws, $or: [{ 'phones.0': { $exists: true } }, { 'whatsapp.0': { $exists: true } }] }),
     L.countDocuments({ workspaceId: ws, status: { $nin: ['New', null] } }),
+    L.countDocuments({ workspaceId: ws, adStatus: 'live' }), // running ads now (adCheck.js), from its index
+    // new leads per day, the last 14 days (Home's chart) — from the createdAt index
+    L.aggregate([
+      { $match: { workspaceId: ws, createdAt: { $gte: since } } },
+      { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: 'Asia/Dhaka' } }, n: { $sum: 1 } } },
+    ]).toArray(),
   ]);
-  const value = { total, withEmail, withPhone, contacted };
+  const byDay = new Map(days.map((d) => [d._id, d.n]));
+  const trend = Array.from({ length: 14 }, (_, i) => {
+    const d = new Date(Date.now() - (13 - i) * 86400e3).toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
+    return { d, n: byDay.get(d) || 0 };
+  });
+  const value = { total, withEmail, withPhone, contacted, adLive, trend };
   bigCounts.set(String(ws), { at: Date.now(), value });
   if (bigCounts.size > 5000) bigCounts.clear();
   return value;
@@ -245,7 +257,7 @@ async function statsOf(req) {
   const ws = req.ws;
   const L = col('leads');
   const today = startOfToday();
-  const [{ total, withEmail, withPhone, contacted }, pending, failed, scrapedToday, queuedJobs, collecting, visits, settings] = await Promise.all([
+  const [{ total, withEmail, withPhone, contacted, adLive, trend }, pending, failed, scrapedToday, queuedJobs, collecting, visits, settings] = await Promise.all([
     slowTotals(ws),
     L.countDocuments({ workspaceId: ws, scrapeStatus: { $in: ['pending', 'working'] } }),
     L.countDocuments({ workspaceId: ws, scrapeStatus: 'failed' }),
@@ -280,11 +292,16 @@ async function statsOf(req) {
   const updateNeeded = !srvCollect && latestPcs.length > 0 && !latestPcs.some((p) => canCollect(p.version));
   // a customer's own computer on an older extension than the latest (it still works) — their own reminder
   const myOld = admin ? [] : latestPcs.filter((p) => isOutdated(p.version));
+  // a customer out of credits: their searches are paused (billing.js pauseForCredits) until credits are added
+  const acct = await accountOf(ws);
+  const noCredits = !acct.unlimited && acct.credits <= -acct.overdraft;
+  const creditPaused = noCredits ? await col('jobs').countDocuments({ workspaceId: ws, phase: 'stopped', stopReason: 'credits' }) : 0;
   return {
-    total, withEmail, withPhone, pending, failed, scrapedToday, contacted, queuedJobs, collecting, active, activeName,
+    noCredits, creditPaused,
+    total, withEmail, withPhone, adLive, trend, pending, failed, scrapedToday, contacted, queuedJobs, collecting, active, activeName,
     serverCollector: srvCollect,
     worker: admin ? await workerInfo(ws) : myPc ? { version: myPc.version, seenAgo: Math.round((Date.now() - new Date(myPc.lastSeen).getTime()) / 1000), mine: true } : null,
-    account: await accountOf(ws),
+    account: acct,
     queueWait: !srvCollect && waiting ? { why: waiting.waitWhy, until: waiting.waitUntil } : null,
     extensionUpdate: updateNeeded ? { min: MIN_COLLECT_VERSION, running: [...new Set(latestPcs.map((p) => p.version))].join(', ') } : null,
     extensionOld: myOld.length ? { running: [...new Set(myOld.map((p) => p.version))].join(', '), latest: workerState.latest } : null,
@@ -320,11 +337,13 @@ r.get('/meta', ah(async (req) => ({
 r.get('/leads', ah(async (req) => {
   const per = Math.min(200, Math.max(1, Number(req.query.per) || 50));
   const page = Math.max(1, Number(req.query.page) || 1);
-  const [items, total] = await Promise.all([
+  const [items, total, locked] = await Promise.all([
     leadsCursor(req.ws, req.query, { skip: (page - 1) * per, limit: per }).toArray(),
     countLeads(buildFilter(req.ws, req.query), req.query),
+    lockedCount(req.ws, buildFilter(req.ws, req.query)),
   ]);
-  return { items, total, page, per };
+  // leads not paid for yet: shown locked (no name, link or contact) until credits unlock them
+  return { items: await viewLeads(req.ws, items), total, locked, page, per };
 }));
 
 // the numbers on the filter chips: with every other filter applied, how many have a phone, an email…
@@ -337,14 +356,19 @@ r.get('/leads/counts', ah(async (req) => {
 
 // Ad insights of the leads in view (the same filters as the list; none = every lead): hooks, offers, prices,
 // formats, how they take orders, top advertisers, categories — read from their ads, no AI (insights.js)
-r.get('/leads/insights', ah(async (req) => insightsView(await leadsInsights(req.ws, buildFilter(req.ws, req.query), { fresh: req.query.fresh === '1' }))));
+r.get('/leads/insights', ah(async (req) => {
+  await requireInsights(req.ws);
+  return insightsView(await leadsInsights(req.ws, buildFilter(req.ws, req.query), { fresh: req.query.fresh === '1' }));
+}));
 // more of a long list (every hook / every advertiser), page by page — the lead filters as on the page, plus
 // kind=hooks|advertisers, page, per, find (search the list), minDays, sort
 r.get('/leads/insights/list', ah(async (req) => {
+  await requireInsights(req.ws);
   const { kind, page, per, find, minDays, sort, ...filters } = req.query;
   return insightsList(await leadsInsights(req.ws, buildFilter(req.ws, filters)), String(kind), { page, per, q: find, minDays, sort });
 }));
 r.get('/leads/insights.xlsx', ah(async (req, res) => {
+  await requireInsights(req.ws);
   await requirePerk(req.ws, 'excelExport');
   const d = await leadsInsights(req.ws, buildFilter(req.ws, req.query));
   const shown = Object.entries(req.query).filter(([k, v]) => v && !['sort', 'dir', 'page', 'per', 'fresh'].includes(k)).map(([k, v]) => `${k}: ${v}`).join(', ');
@@ -354,6 +378,8 @@ r.get('/leads/insights.xlsx', ah(async (req, res) => {
 r.get('/leads/:id', ah(async (req, res) => {
   const lead = await col('leads').findOne({ workspaceId: req.ws, pageId: String(req.params.id) });
   if (!lead) return res.status(404).json({ error: 'Lead not found' });
+  const [view] = await viewLeads(req.ws, [lead]);
+  if (view !== lead) return { lead: view, ads: [], locked: true };
   const ads = await col('ads').find({ pageId: lead.pageId }).sort({ startDate: -1 }).limit(200).toArray();
   // ads are shared: show only this workspace's own keywords, never what other users searched for
   const mine = new Set(lead.keywords || []);
@@ -456,7 +482,7 @@ async function jobCounts(ws, ids) {
   const rows = await col('leads')
     .aggregate([
       { $match: { workspaceId: ws, jobIds: { $in: ids } } },
-      { $project: { jobIds: 1, s: '$scrapeStatus', c: { $or: [has('emails'), has('phones'), has('whatsapp')] } } },
+      { $project: { jobIds: 1, s: '$scrapeStatus', p: { $eq: ['$charged', true] }, na: { $or: [{ $eq: ['$scrapeStatus', 'failed'] }, { $eq: ['$lastError', 'Page not available'] }] }, ph: has('phones'), em: has('emails'), wa: has('whatsapp'), c: { $or: [has('emails'), has('phones'), has('whatsapp')] } } },
       { $unwind: '$jobIds' },
       { $match: { jobIds: { $in: ids } } },
       {
@@ -466,6 +492,17 @@ async function jobCounts(ws, ids) {
           pending: { $sum: { $cond: [{ $in: ['$s', ['pending', 'working']] }, 1, 0] } },
           stopped: { $sum: { $cond: [{ $eq: ['$s', 'stopped'] }, 1, 0] } },
           withContact: { $sum: { $cond: ['$c', 1, 0] } },
+          phones: { $sum: { $cond: ['$ph', 1, 0] } },
+          emails: { $sum: { $cond: ['$em', 1, 0] } },
+          whatsapp: { $sum: { $cond: ['$wa', 1, 0] } },
+          // the paid part (a limited account sees only these in full) and what is still locked
+          paid: { $sum: { $cond: ['$p', 1, 0] } },
+          paidContact: { $sum: { $cond: [{ $and: ['$p', '$c'] }, 1, 0] } },
+          paidPhones: { $sum: { $cond: [{ $and: ['$p', '$ph'] }, 1, 0] } },
+          paidEmails: { $sum: { $cond: [{ $and: ['$p', '$em'] }, 1, 0] } },
+          paidWhatsapp: { $sum: { $cond: [{ $and: ['$p', '$wa'] }, 1, 0] } },
+          locked: { $sum: { $cond: [{ $and: [{ $not: ['$p'] }, { $not: ['$na'] }] }, 1, 0] } },
+          unavailable: { $sum: { $cond: ['$na', 1, 0] } },
         },
       },
     ])
@@ -493,10 +530,16 @@ r.get('/jobs', ah(async (req) => {
   const counts = await memo(`jobcounts:${req.ws}`, 15e3, () => jobCounts(req.ws, ids));
   // computer names: the team's view only (a customer never sees them) — and only the computers of these searches
   const names = isAdmin(req) ? await pcNames([...new Set(jobs.map((j) => j.collector).filter((c) => c && c !== 'server'))]) : new Map();
+  // a limited account sees the contacts of the leads it paid for, and how many are still locked (the search report)
+  const { unlimited } = await accountOf(req.ws);
   return jobs.map((j) => {
     const c = counts.get(String(j._id)) || {};
+    const seen = unlimited
+      ? { withContact: c.withContact || 0, phones: c.phones || 0, emails: c.emails || 0, whatsapp: c.whatsapp || 0, unlocked: null, locked: 0 }
+      : { withContact: c.paidContact || 0, phones: c.paidPhones || 0, emails: c.paidEmails || 0, whatsapp: c.paidWhatsapp || 0, unlocked: c.paid || 0, locked: c.locked || 0 };
     return {
-      ...jobDTO(j), projectId: j.projectId ? String(j.projectId) : null, scraped: c.scraped || 0, withContact: c.withContact || 0, pending: c.pending || 0, stoppedPages: c.stopped || 0,
+      ...jobDTO(j), projectId: j.projectId ? String(j.projectId) : null, scraped: c.scraped || 0, pending: c.pending || 0, stoppedPages: c.stopped || 0,
+      ...seen, unavailable: c.unavailable || 0,
       // which computer collected it: for the team only (a customer sees what was found, not where)
       pc: isAdmin(req) && j.collector ? (j.collector === 'server' ? 'Server (Background)' : names.get(j.collector) || null) : null,
       serverBackground: j.collector === 'server',
@@ -951,7 +994,11 @@ r.get('/pipeline', ah(async (req) => {
   const customerHealth = [];
   if (!admin) {
     if (!account.unlimited && account.credits <= -account.overdraft) {
-      customerHealth.push({ level: 'warn', key: 'no-credits', title: `Your balance is ${account.credits} — reading has stopped`, detail: pendingAll ? `${pendingAll} pages are waiting and will be read as soon as you add credits (the minus is paid back first).` : 'New searches start again once you add credits.', fix: 'Billing → buy credits or upgrade your plan' });
+      customerHealth.push({
+        level: 'warn', key: 'no-credits', title: 'Out of credits — your searches are paused',
+        detail: pendingAll ? `${pendingAll} pages are waiting. Buy credits and everything starts again by itself.` : 'Buy credits and your searches start again by themselves.',
+        fix: 'Billing → buy credits or upgrade your plan',
+      });
     } else if (!hasCredits(account)) {
       customerHealth.push({ level: 'warn', key: 'overdraft', title: account.credits < 0 ? `Your balance is ${account.credits} — running on credit` : 'You have no credits left', detail: `A search that is already running goes on down to -${account.overdraft}, then stops. New searches need credits. The minus is paid back from your next credits.`, fix: 'Billing → buy credits or upgrade your plan' });
     }

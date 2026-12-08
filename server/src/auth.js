@@ -495,6 +495,19 @@ r.post('/auth/password', ah(async (req) => {
   return { ok: true };
 }));
 
+// Settings → Profile: the user's own name, country and phone (same rules as sign-up), and the business name
+r.post('/auth/profile', ah(async (req) => {
+  if (!req.user) throw httpError(401, 'Please log in');
+  const p = checkProfile(req.body);
+  if (p.phone !== req.user.phone && (await col('users').findOne({ phone: p.phone, _id: { $ne: req.user._id } }))) throw httpError(409, 'Another account already uses this phone number');
+  await col('users').updateOne({ _id: req.user._id }, { $set: { ...p, name: `${p.firstName} ${p.lastName}` } });
+  if (req.body?.business !== undefined) {
+    const business = String(req.body.business || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+    await col('workspaces').updateOne({ _id: req.user.workspaceId }, { $set: { name: business } });
+  }
+  return meDTO(await col('users').findOne({ _id: req.user._id }));
+}));
+
 r.post('/auth/signup', ah(async (req, res) => {
   if (!(await signupOpen())) throw httpError(403, 'Sign-up is closed right now.');
   const ipKey = `signup:${clientIp(req)}`;

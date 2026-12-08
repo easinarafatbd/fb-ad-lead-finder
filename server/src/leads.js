@@ -466,7 +466,8 @@ export async function applyResult(pageId, r = {}) {
     contactSource: (r.emails || []).length || (r.phones || []).length ? 'page' : l.contactSource || 'none',
   };
   if (/^\d{5,25}$/.test(String(r.adPageId || ''))) set.adPageId = String(r.adPageId); // pageReader.js adPageIdOf
-  set.geo = geoOf(set.address); // where in Bangladesh, from the address (geo/locate.js)
+  // where in Bangladesh (geo/locate.js): a head-office address set by hand (hqAddress) wins over the Page's own
+  set.geo = geoOf(l.hqAddress || set.address);
   if (!l.pageUrl && r.finalUrl && !/\/(login|checkpoint)/.test(r.finalUrl)) {
     set.pageUrl = r.finalUrl.replace(/\/about.*$/, '').replace(/[?&]sk=about.*$/, '');
     set.urlKey = urlKeyOf(set.pageUrl);
@@ -609,6 +610,9 @@ export function buildFilter(ws, q = {}) {
   if (num(q.maxFollowers)) and.push({ followersNum: { $lte: num(q.maxFollowers) } });
   if (num(q.minAds)) and.push({ adCount: { $gte: num(q.minAds) } });
   if (num(q.days)) and.push({ createdAt: { $gte: new Date(Date.now() - num(q.days) * 86400e3) } });
+  // when the ad status was last seen: 'recent' = the last 15 days, 'old' = before (Ad Tracker: running ads recent / older)
+  if (q.seen === 'recent') and.push({ adCheckedAt: { $gte: new Date(Date.now() - 15 * 86400e3) } });
+  else if (q.seen === 'old') and.push({ $or: [{ adCheckedAt: { $lt: new Date(Date.now() - 15 * 86400e3) } }, { adCheckedAt: { $exists: false } }] });
   // found on one day (Bangladesh time) — the Ad Tracker calendar opens a day's leads with this
   if (/^\d{4}-\d{2}-\d{2}$/.test(s(q.day))) {
     const from = new Date(`${s(q.day)}T00:00:00+06:00`);
@@ -653,8 +657,9 @@ export const buildSort = (sort, dir) => ({ [SORTS[sort] || 'updatedAt']: (dir ==
  * The leads for a list or an export, sorted. "Most contacts" counts phones + WhatsApp + emails per lead,
  * which needs an aggregation; every other sort is a plain find.
  */
-export function leadsCursor(ws, q, { skip = 0, limit }) {
+export function leadsCursor(ws, q, { skip = 0, limit, extra = null }) {
   const filter = buildFilter(ws, q);
+  if (extra && Object.keys(extra).length) filter.$and.push(extra); // e.g. only the paid leads (billing.js paidLeadFilter)
   const sort = buildSort(q.sort, q.dir);
   // the search box: find the matches through the search index, then sort them (on disk if there are many)
   const searching = !!String(q.q || '').trim();

@@ -11,6 +11,51 @@ import { AD_STATUS, AD_STATUS_ORDER } from './AdStatus';
 // background on the server; the page follows it with a progress toast and picks it up again after a reload.
 
 const TOAST_ID = 'ad-check';
+
+/** The header pill: a check running for this account — how far it is; a click opens Ad Tracker → Live check. */
+export function AdCheckPill() {
+  const [b, setB] = useState(null);
+  useEffect(() => {
+    let live = true;
+    let t;
+    const loop = async () => {
+      if (!document.hidden) {
+        try {
+          const d = await api('/ad-check');
+          if (live) setB(d.current?.state === 'running' ? d.current : null);
+        } catch {
+          /* try again later */
+        }
+      }
+      if (live) t = setTimeout(loop, b ? 10000 : 60000);
+    };
+    loop();
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!!b]);
+  if (!b) return null;
+  const pct = b.total ? Math.min(100, Math.floor((b.done / b.total) * 100)) : 0;
+  return (
+    <Link
+      to="/ad-tracker?tab=live"
+      title={`Checking ads: ${formatNumber(b.done)} of ${formatNumber(b.total)} pages — open the Live check`}
+      className="inline-flex h-9 items-center gap-2 rounded-full bg-emerald-50 px-3 text-xs font-bold text-emerald-800 ring-1 ring-inset ring-emerald-200 transition hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-200 dark:ring-emerald-500/30"
+    >
+      <span className="relative flex h-2 w-2" aria-hidden="true">
+        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400/70" />
+        <span className="relative h-2 w-2 rounded-full bg-emerald-500" />
+      </span>
+      <span className="hidden sm:inline">Checking ads</span>
+      <span className="hidden h-1.5 w-12 overflow-hidden rounded-full bg-emerald-200/70 sm:block dark:bg-emerald-500/20" aria-hidden="true">
+        <span className="block h-full rounded-full bg-emerald-500" style={{ width: `${Math.max(4, pct)}%` }} />
+      </span>
+      <span className="tabular-nums">{pct}%</span>
+    </Link>
+  );
+}
 const resultLine = (r) => (r ? AD_STATUS_ORDER.filter((k) => r[k]).map((k) => `${formatNumber(r[k])} ${AD_STATUS[k].label.toLowerCase()}`).join(' · ') : '');
 
 function CheckProgress({ b, onStop }) {
@@ -26,14 +71,14 @@ function CheckProgress({ b, onStop }) {
           <Square className="h-3 w-3" aria-hidden="true" /> Stop
         </button>
       </div>
-      <div className="text-[11px] text-slate-400">Runs on the server — you can close this page.</div>
+      <div className="text-[11px] text-slate-400">Runs on the server — close this box any time; Ad Tracker → Live check shows it.</div>
     </div>
   );
 }
 
 /** The account's ad check: can it start one, the running one (followed with a toast), start / stop. */
 export function useAdCheck({ onDone } = {}) {
-  const [info, setInfo] = useState({ allowed: false, current: null });
+  const [info, setInfo] = useState({ allowed: false, current: null, engine: null });
   const follow = useRef(0);
   const doneRef = useRef(onDone);
   doneRef.current = onDone;
@@ -53,12 +98,9 @@ export function useAdCheck({ onDone } = {}) {
   const track = useCallback(
     (b) => {
       const me = ++follow.current;
-      const show = (x) =>
-        toast.loading(x.projectId ? 'Checking ads — this project' : 'Checking ads — all projects', {
-          id: TOAST_ID,
-          duration: Infinity,
-          description: <CheckProgress b={x} onStop={() => stop(x.id)} />,
-        });
+      // no floating progress box: a running check shows in one fixed place — the header pill (AdCheckPill) and
+      // Ad Tracker → Live check; only its end is told in a short message
+      const show = () => {};
       const step = async (x) => {
         if (me !== follow.current) return;
         if (x.state !== 'running') {
@@ -89,7 +131,7 @@ export function useAdCheck({ onDone } = {}) {
     api('/ad-check')
       .then((d) => {
         if (!live) return;
-        setInfo({ allowed: !!d.allowed, current: d.current?.state === 'running' ? d.current : null });
+        setInfo({ allowed: !!d.allowed, current: d.current?.state === 'running' ? d.current : null, engine: d.engine || null });
         if (d.current?.state === 'running') track(d.current);
       })
       .catch(() => {});
@@ -105,16 +147,20 @@ export function useAdCheck({ onDone } = {}) {
         const b = await api('/ad-check/batches', { method: 'POST', body: { projectId, only, category } });
         if (!b.total) {
           toast.info(only === 'unchecked' ? 'Every page here is already checked — choose “Check all again”' : 'No pages to check');
-          return;
+          return false;
         }
         track(b);
+        return true; // started
       } catch (e) {
         toast.error(e.message);
+        return false;
       }
     },
     [track],
   );
-  return { ...info, start, stop };
+  // the engine's state again (after it was switched on / off, or given IPs)
+  const refreshEngine = useCallback(() => api('/ad-check').then((d) => setInfo((i) => ({ ...i, engine: d.engine || null }))).catch(() => {}), []);
+  return { ...info, start, stop, refreshEngine };
 }
 
 /** The leads of a project (or all) by ad status — each number opens those leads. */

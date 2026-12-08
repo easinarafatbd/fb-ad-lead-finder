@@ -1,10 +1,12 @@
 // The public home page — tells the story top to bottom (docs/marketing/STORY-AND-SEO.md):
-// hero → live numbers → the five-scene story → features → use cases → pricing → FAQ → final call.
+// hero + video → tools marquee + live numbers → the five-scene story → features → old way vs now → use cases →
+// why trust it (real numbers) → pricing → BD map → "In short" + FAQ → final call.
 import { useEffect } from 'react';
 import { SiteShell } from '../marketing/parts';
-import { Features, FinalCta, Hero, Numbers, UseCases, WhatIs, WorksWith } from '../marketing/sections';
+import { Hero, InShort } from '../marketing/sections';
+import { Compare, FeatureBento, FinalCta, Trust, UseCaseCards, WorksWith } from '../marketing/home';
 import Story from '../marketing/Story';
-import MapProduct from '../marketing/MapProduct';
+import { LiveMapPromo, WorldMap } from '../marketing/WorldMap';
 import { FaqSection, PricingSection, usePlans } from '../marketing/Pricing';
 
 export default function Landing() {
@@ -18,14 +20,15 @@ export default function Landing() {
     <SiteShell>
       <Hero />
       <WorksWith />
-      <Numbers />
-      <WhatIs />
+      <WorldMap />
+      <LiveMapPromo />
       <Story />
-      <Features />
-      <UseCases />
-      <MapProduct />
+      <FeatureBento />
+      <Compare />
+      <UseCaseCards />
+      <Trust />
       <PricingSection data={plans} />
-      <FaqSection />
+      <FaqSection intro={<InShort />} />
       <FinalCta />
     </SiteShell>
   );

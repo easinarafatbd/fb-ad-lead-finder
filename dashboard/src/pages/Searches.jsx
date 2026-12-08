@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
 import {
-  Check, CheckCircle2, CircleStop, Clock, ExternalLink, FileSearch, FolderOpen, Hourglass, Info, Link2, Loader2, Lock, Play, RotateCw, Search, Sparkles, Trash2, X,
+  ArrowLeft, ArrowRight, ArrowUp, Building2, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, SquarePen, CheckCircle2, ChevronDown, History, Leaf, ShoppingBag, SlidersHorizontal, Zap, CreditCard, PauseCircle, CircleStop, Clock, Crown, ExternalLink, FileSearch, FolderOpen, Globe2, Hourglass, Info, Layers, Link2, Loader2, Lock, Play, Plus, RotateCw, Search, Sparkles, Trash2, Wand2, X,
 } from 'lucide-react';
 import { api, extensionHere, kickExtension } from '../lib/api';
 import CountryPicker from '../components/CountryPicker';
@@ -11,7 +11,28 @@ import { clockTime, cn, formatNumber, timeAgo } from '../lib/utils';
 import { Button, EmptyState, Modal, PageHeader, Progress, ShimmerButton, Skeleton } from '../components/ui';
 import { useStats } from '../components/Layout';
 import { useAuth } from '../lib/auth';
-import AdFilters, { EMPTY_FILTERS, filterSummary } from '../components/AdFilters';
+import AdFilters, { EMPTY_FILTERS, filterCount, filterSummary } from '../components/AdFilters';
+import SearchReport, { PagesBar } from '../components/SearchReport';
+import { Greeting, KeywordRail, SearchList, sessionJobs, STAGE, stageOf, Thread } from '../components/SearchStudio';
+
+/** One option of a search: a small icon, its name, and its control on the right. */
+const OptRow = ({ icon: Icon, tone, label, side, children }) => (
+  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-2.5 py-2.5">
+    <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-white shadow-sm', tone)}>
+      <Icon className="h-4 w-4" aria-hidden="true" />
+    </span>
+    <span className="min-w-[9rem] text-[13.5px] font-semibold text-slate-700 dark:text-slate-200">{label}</span>
+    {side}
+    <div className="ml-auto flex w-full justify-end sm:w-auto">{children}</div>
+  </div>
+);
+
+/** A small round icon button (the panels' open / fold / new search). */
+const PanelBtn = ({ label, onClick, className, children }) => (
+  <button type="button" onClick={onClick} aria-label={label} title={label} className={cn('flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-200/60 hover:text-slate-800 dark:hover:bg-white/10 dark:hover:text-slate-200', className)}>
+    {children}
+  </button>
+);
 
 // the last filters used stay for next time (this browser only)
 const savedFilters = () => {
@@ -27,22 +48,6 @@ const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 // Facebook's total counts every version of an ad, the list one card per ad — shown next to the ads so the two compare
 const withVersions = (j) => (j.versionsSeen > (j.adsSeen || 0) ? ` (${formatNumber(j.versionsSeen)} with versions)` : '');
 
-/** Where a search is: waiting → collecting ads → reading pages → done (or stopped). */
-function stageOf(j) {
-  if (j.phase === 'queued') return 'waiting';
-  if (j.phase === 'collecting') return 'collecting';
-  if (j.pending > 0) return 'reading';
-  // stopped: the search itself, or pages of it that Stop cancelled (a paste of links has no search to stop)
-  if (j.phase === 'stopped' || j.stoppedPages > 0) return 'stopped';
-  return 'done';
-}
-const STAGE = {
-  waiting: { label: 'Waiting', icon: Hourglass, dot: 'bg-slate-400', text: 'text-slate-600 dark:text-slate-300', chip: 'bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-200' },
-  collecting: { label: 'Collecting ads', icon: Loader2, dot: 'bg-indigo-500', text: 'text-indigo-600 dark:text-indigo-300', chip: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-200' },
-  reading: { label: 'Reading pages', icon: FileSearch, dot: 'bg-sky-500', text: 'text-sky-600 dark:text-sky-300', chip: 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-200' },
-  done: { label: 'Done', icon: CheckCircle2, dot: 'bg-emerald-500', text: 'text-emerald-600 dark:text-emerald-300', chip: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-200' },
-  stopped: { label: 'Stopped', icon: CircleStop, dot: 'bg-rose-400', text: 'text-rose-600 dark:text-rose-300', chip: 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-200' },
-};
 
 const END_SHORT = {
   'fb-end': ['Reached the end of the results', 'text-emerald-600 dark:text-emerald-400'],
@@ -63,7 +68,7 @@ function StageChip({ stage }) {
 
 // ---------------- keywords as chips ----------------
 const MAX_KEYWORDS = 500; // the server allows the same (routes.js)
-function KeywordInput({ value, onChange, inputRef, invalid, onSubmit }) {
+function KeywordInput({ value, onChange, inputRef, invalid, onSubmit, bare = false }) {
   const [text, setText] = useState('');
   const add = (raw) => {
     const have = new Set(value.map((k) => k.toLowerCase()));
@@ -84,10 +89,18 @@ function KeywordInput({ value, onChange, inputRef, invalid, onSubmit }) {
     <div
       onClick={() => inputRef.current?.focus()}
       className={cn(
-        'flex min-h-[132px] max-h-[320px] overflow-y-auto w-full cursor-text flex-wrap content-start items-start gap-1.5 rounded-2xl border border-slate-200 bg-slate-50/60 p-3 text-sm transition hover:border-slate-300 focus-within:border-indigo-400 focus-within:bg-white focus-within:ring-4 focus-within:ring-indigo-500/15 dark:border-white/10 dark:bg-white/5',
-        invalid && 'border-rose-400 focus-within:border-rose-500',
+        bare
+          ? 'group/kw relative flex min-h-[40px] max-h-[160px] w-full cursor-text items-center gap-2 overflow-y-auto px-1 py-1 text-sm'
+          : 'group/kw relative flex min-h-[64px] max-h-[260px] w-full cursor-text items-start gap-3 overflow-y-auto rounded-2xl border-2 border-slate-200 bg-white py-3 pl-4 pr-3 text-sm shadow-[0_1px_2px_rgba(24,22,42,0.04),0_10px_24px_-18px_rgba(24,22,42,0.3)] transition hover:border-indigo-200 focus-within:border-indigo-500 focus-within:ring-4 focus-within:ring-indigo-500/15 dark:border-white/10 dark:bg-white/[0.04] dark:focus-within:border-indigo-400',
+        invalid && !bare && 'border-rose-400 focus-within:border-rose-500',
       )}
     >
+      {!bare && (
+        <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#5B6CFF] to-[#8B5CF6] text-white shadow-[0_6px_14px_-6px_rgba(91,108,255,0.9)]">
+          <Search className="h-4 w-4" aria-hidden="true" />
+        </span>
+      )}
+      <div className="flex min-w-0 flex-1 flex-wrap content-start items-center gap-1.5 pt-0.5">
       <AnimatePresence initial={false}>
         {value.map((k, i) => (
           <motion.span
@@ -149,16 +162,146 @@ function KeywordInput({ value, onChange, inputRef, invalid, onSubmit }) {
           if (text.trim()) add(text);
           setText('');
         }}
-        placeholder={value.length ? 'Add another…' : 'Type a keyword and press Enter — or paste a list'}
-        className="min-w-[200px] flex-1 border-0 bg-transparent p-1 text-sm outline-none focus:ring-0"
+        placeholder={value.length ? 'Add another…' : bare ? 'Search a business keyword…' : 'Type a keyword, press Enter'}
+        className="h-7 min-w-[160px] flex-1 border-0 bg-transparent p-1 text-[15px] font-medium outline-none placeholder:font-normal placeholder:text-slate-400 focus:ring-0 focus-visible:ring-0 focus-visible:ring-offset-0"
         aria-invalid={invalid}
         aria-describedby="kw-help kw-err"
       />
+      </div>
+      {value.length > 0 && (
+        <span className="sticky top-0 flex shrink-0 items-center gap-1.5 self-start">
+          <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-bold tabular-nums text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">{value.length}</span>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onChange([]);
+            }}
+            aria-label="Clear all keywords"
+            title="Clear all"
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/10"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </span>
+      )}
     </div>
   );
 }
 
 // ---------------- the board: what runs now, what comes next ----------------
+// ---------------- the new-search card's small parts ----------------
+const EXAMPLES = ['organic food', 'skin care', 'online shop', 'gadget shop'];
+// the three cards under the box on an empty page
+const IDEAS = [
+  ['organic food', Leaf, 'Food shops running ads'],
+  ['skin care', Sparkles, 'Beauty brands and sellers'],
+  ['online shop', ShoppingBag, 'Stores that sell online'],
+];
+
+const Kbd = ({ children }) => (
+  <kbd className="rounded-md border border-slate-200 bg-white px-1.5 py-px font-sans text-[10px] font-semibold text-slate-500 shadow-[0_1px_0_rgba(24,22,42,0.08)] dark:border-white/10 dark:bg-white/5 dark:text-slate-400">{children}</kbd>
+);
+
+/** One setting: a small glossy icon, a short label (and something on the right), then its control. */
+function Tile({ icon: Icon, tone, label, side, children }) {
+  return (
+    <div className="rounded-2xl bg-slate-50/80 p-3 ring-1 ring-inset ring-slate-200/70 dark:bg-white/[0.03] dark:ring-white/10">
+      <div className="mb-2 flex items-center gap-2">
+        <span className={cn('relative flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-gradient-to-br text-white shadow-sm', tone)}>
+          <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+          <span aria-hidden="true" className="absolute inset-0 rounded-[inherit] shadow-[inset_0_1px_0_rgba(255,255,255,0.5)]" />
+        </span>
+        <span className="text-[12.5px] font-bold text-slate-700 dark:text-slate-200">{label}</span>
+        {side && <span className="ml-auto">{side}</span>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** Buttons side by side in one track; locked ones show a lock. */
+function Segmented({ label, options, value, onChange, locked = () => false, children }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex h-10 gap-0.5 rounded-xl bg-white p-1 ring-1 ring-inset ring-slate-200 dark:bg-white/5 dark:ring-white/10">
+      {options.map(([v, text]) => {
+        const on = value === v;
+        const off = locked(v);
+        return (
+          <button
+            key={v}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            disabled={off}
+            onClick={() => onChange(v)}
+            className={cn(
+              'inline-flex min-w-0 flex-1 items-center justify-center gap-1 rounded-lg text-xs font-bold tabular-nums transition',
+              on ? 'bg-gradient-to-b from-indigo-500 to-indigo-600 text-white shadow-[0_6px_14px_-6px_rgba(91,108,255,0.9)]' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10',
+              off && 'cursor-not-allowed text-slate-300 hover:bg-transparent dark:text-slate-600',
+            )}
+          >
+            {off && <Lock className="h-2.5 w-2.5" aria-hidden="true" />}
+            {text}
+          </button>
+        );
+      })}
+      {children}
+    </div>
+  );
+}
+
+const UpgradeLink = () => (
+  <Link to="/billing" className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-50 to-orange-50 px-2 py-0.5 text-[10.5px] font-bold text-amber-700 ring-1 ring-inset ring-amber-200/70 transition hover:ring-amber-300 dark:from-amber-500/10 dark:to-orange-500/10 dark:text-amber-300 dark:ring-amber-500/20">
+    <Crown className="h-3 w-3" aria-hidden="true" /> Upgrade
+  </Link>
+);
+
+function StatusDot({ tone, children }) {
+  const c = tone === 'ok' ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400';
+  const dot = tone === 'ok' ? 'bg-emerald-500' : 'bg-amber-500';
+  return (
+    <span className={cn('flex items-center gap-2 text-xs font-semibold', c)}>
+      <span className="relative flex h-2 w-2">
+        <span className={cn('absolute inline-flex h-full w-full animate-ping rounded-full opacity-60', dot)} />
+        <span className={cn('relative h-2 w-2 rounded-full', dot)} />
+      </span>
+      {children}
+    </span>
+  );
+}
+
+/** Out of credits: what stopped, and the one thing to do. */
+function CreditsPaused({ paused, pages }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: -6 }}
+      animate={{ opacity: 1, y: 0 }}
+      role="status"
+      className="relative mb-5 flex flex-wrap items-center gap-4 overflow-hidden rounded-[22px] bg-gradient-to-r from-amber-50 via-orange-50 to-rose-50 p-4 ring-1 ring-inset ring-amber-200/80 dark:from-amber-500/10 dark:via-orange-500/10 dark:to-rose-500/10 dark:ring-amber-500/25 sm:p-5"
+    >
+      <span className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-[0_10px_20px_-10px_rgba(245,158,11,0.9)]">
+        <PauseCircle className="h-6 w-6" aria-hidden="true" />
+        <span aria-hidden="true" className="absolute inset-0 rounded-[inherit] shadow-[inset_0_1px_0_rgba(255,255,255,0.5)]" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="font-display text-[15px] font-bold text-slate-900 dark:text-white">
+          Out of credits{paused ? ` — ${paused} search${paused === 1 ? '' : 'es'} paused` : ' — searches paused'}
+        </p>
+        <p className="mt-0.5 text-[13px] text-slate-600 dark:text-slate-300">
+          Buy credits and everything starts again by itself{pages ? ` (${formatNumber(pages)} pages waiting)` : ''}.
+        </p>
+      </div>
+      <Link
+        to="/billing"
+        className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-b from-indigo-500 to-indigo-600 px-5 text-sm font-bold text-white shadow-glow transition hover:-translate-y-0.5 sm:w-auto"
+      >
+        <CreditCard className="h-4 w-4" aria-hidden="true" /> Buy credits
+      </Link>
+    </motion.div>
+  );
+}
+
 function BoardCard({ j, stage, position, onStop, onRemove, admin }) {
   const s = STAGE[stage];
   return (
@@ -266,11 +409,8 @@ function BoardCard({ j, stage, position, onStop, onRemove, admin }) {
               <span className="text-emerald-600 dark:text-emerald-400">0 left</span>
             </div>
           )}
-          <div className="flex items-baseline justify-between text-xs">
-            <span className="font-semibold text-sky-700 dark:text-sky-300">{formatNumber(j.scraped)}/{formatNumber(j.pageCount)} pages read</span>
-            <span className="text-slate-500">{formatNumber(j.withContact)} with contact</span>
-          </div>
-          <div className="mt-1"><Progress value={pct(j.scraped, j.pageCount)} /></div>
+          <PagesBar j={j} />
+          <p className="mt-1 text-[11.5px] text-slate-500"><b className="text-emerald-600 dark:text-emerald-400">{formatNumber(j.withContact)}</b> with contact</p>
         </div>
       )}
       {stage === 'done' && (
@@ -536,8 +676,46 @@ export default function Searches() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [del, setDel] = useState(null);
+  const [openId, setOpenId] = useState(undefined); // the search whose report is open (none chosen yet: the newest)
   const [show, setShow] = useState('all');
   const [find, setFind] = useState('');
+  const [view, setView] = useState('search'); // 'search' (the conversation) | 'history' (every search, batches)
+  const [optsOpen, setOptsOpen] = useState(false); // country, ads and filters — opened from the box
+  const [optsTab, setOptsTab] = useState('search');
+  const [optsPlace, setOptsPlace] = useState({ up: false, max: 420 }); // open above or below the box: where there is more room
+  const formRef = useRef(null);
+  const toggleOpts = () => {
+    if (!optsOpen) {
+      const r = formRef.current?.getBoundingClientRect();
+      const above = r ? r.top - 96 : 0; // under the top bar
+      const below = r ? window.innerHeight - r.bottom - 16 : 600;
+      const up = above > below;
+      setOptsPlace({ up, max: Math.max(220, (up ? above : below) - 70) });
+    }
+    setOptsOpen((v) => !v);
+  };
+  const [pickedId, setPickedId] = useState(null); // a search opened from the list on the left
+  const [fresh, setFresh] = useState(false); // "New search": an empty middle until the next search
+  // the two side panels, open or folded (remembered)
+  const [panels, setPanels] = useState(() => {
+    try {
+      return { left: true, right: true, ...JSON.parse(localStorage.getItem('fblf_search_panels') || '{}') };
+    } catch {
+      return { left: true, right: true };
+    }
+  });
+  const setPanel = (side, open) =>
+    setPanels((p) => {
+      const next = { ...p, [side]: open };
+      try {
+        localStorage.setItem('fblf_search_panels', JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  const leftOpen = panels.left;
+  const rightOpen = panels.right;
   const inputRef = useRef(null);
   const boardRef = useRef(null);
 
@@ -593,6 +771,9 @@ export default function Searches() {
     try {
       const r = await api('/jobs', { method: 'POST', body: { keywords: list, country, maxAds: Number(maxAds), minAds, filters } });
       setKeywords([]);
+      setPickedId(null);
+      setFresh(false);
+      setOptsOpen(false);
       kickExtension();
       const skipped = r.skipped || [];
       if (skipped.length) {
@@ -614,7 +795,9 @@ export default function Searches() {
       }
       await load();
       refresh();
-      setTimeout(() => boardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 250);
+      setView('search');
+      // the new answer is at the end of the conversation
+      setTimeout(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' }), 350);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -698,7 +881,7 @@ export default function Searches() {
       const st = stageOf(j);
       c.all++;
       if (st === 'done') c.done++;
-      else if (st === 'stopped') c.stopped++;
+      else if (st === 'stopped' || st === 'paused') c.stopped++;
       else c.active++;
     }
     return c;
@@ -707,191 +890,273 @@ export default function Searches() {
     const st = stageOf(j);
     if (show === 'active' && !['waiting', 'collecting', 'reading'].includes(st)) return false;
     if (show === 'done' && st !== 'done') return false;
-    if (show === 'stopped' && st !== 'stopped') return false;
+    if (show === 'stopped' && st !== 'stopped' && st !== 'paused') return false;
     return !find.trim() || j.keyword.toLowerCase().includes(find.trim().toLowerCase());
   });
 
+  // the conversation: this sitting's searches. None yet → the greeting with the box in the middle.
+  const session = useMemo(() => sessionJobs(jobs), [jobs]);
+  // a search picked on the left is shown alone; "New search" clears the middle until the next search
+  const picked = pickedId ? (jobs || []).find((j) => j.id === pickedId) : null;
+  const shown = picked ? [picked] : fresh ? [] : session;
+  const chat = shown.length > 0;
+  const pick = (id) => {
+    setPickedId(id);
+    setFresh(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  const newSearch = () => {
+    setPickedId(null);
+    setFresh(true);
+    setView('search');
+    setTimeout(() => inputRef.current?.focus(), 200);
+  };
+  const firstName = (me?.user?.name || '').trim().split(/\s+/)[0] || '';
+  const optsSummary = [country === 'ALL' ? 'All countries' : country, `${formatNumber(Number(maxAds))} ads`, minAds > 1 && `${minAds}+ ads/page`, filterSummary(filters) && 'filters'].filter(Boolean).join(' · ');
+  // who runs the searches, in a few words (by the Start button)
+  const statusLine = stats?.serverCollector ? (
+    <StatusDot tone="ok">Runs on the server</StatusDot>
+  ) : stats?.extensionUpdate ? (
+    <p className="flex items-center gap-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300" title={`Searches wait until the extension is v${stats.extensionUpdate.min} or newer`}>
+      Extension too old <Link to="/connect-extension" className="font-bold underline">Update</Link>
+    </p>
+  ) : stats?.queueWait ? (
+    <p className="flex items-center gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-400">
+      <Clock className="h-3.5 w-3.5" aria-hidden="true" /> Next at <b>{new Date(stats.queueWait.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</b>
+    </p>
+  ) : workerOk ? (
+    <StatusDot tone="ok">Extension connected{admin ? ` · v${stats.worker.version}` : ''}</StatusDot>
+  ) : (
+    <p className="flex items-center gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-400">
+      <StatusDot tone="warn">Extension not connected</StatusDot>
+      <Link to="/connect-extension" className="font-bold underline">Connect</Link>
+    </p>
+  );
+
   return (
     <div>
-      <PageHeader icon={Search} title="Searches" subtitle="Find businesses that run ads — by keyword" />
-
-      {/* ---------- new searches ---------- */}
-      <form onSubmit={submit} className="card relative overflow-hidden">
-        <span aria-hidden="true" className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-indigo-500/10 blur-3xl" />
-        <div className="relative flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 dark:border-white/[0.06] sm:px-6">
-          <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-glow">
-              <Sparkles className="h-[18px] w-[18px]" aria-hidden="true" />
-            </span>
-            <div>
-              <h2 className="font-display text-base font-bold tracking-tight text-slate-900 dark:text-white">New search</h2>
-              <p className="text-xs text-slate-500">One project per keyword</p>
-            </div>
-          </div>
-          <ol className="hidden items-center gap-1.5 text-xs font-semibold text-slate-500 md:flex" aria-label="Steps">
-            {['Add keywords', 'Pick a country', 'Start'].map((t, i) => (
-              <li key={t} className="flex items-center gap-1.5">
-                {i > 0 && <span className="h-px w-5 bg-slate-200 dark:bg-white/10" aria-hidden="true" />}
-                <span className={cn('flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold', (i === 0 ? keywords.length > 0 : i === 1 ? keywords.length > 0 && !!country : false) ? 'bg-emerald-500 text-white' : i === 2 && keywords.length > 0 && country ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-500 dark:bg-white/10')}>
-                  {(i === 0 ? keywords.length > 0 : i === 1 ? keywords.length > 0 && !!country : false) ? <Check className="h-3 w-3" aria-hidden="true" /> : i + 1}
-                </span>
-                {t}
-              </li>
-            ))}
-          </ol>
-        </div>
-        <div className="relative grid gap-6 p-5 sm:p-6 lg:grid-cols-[1fr_320px]">
-          <div>
-            <div className="mb-1.5 flex items-end justify-between">
-              <label htmlFor="kw" className="label mb-0">Keywords</label>
-              {keywords.length > 0 && (
-                <span className="flex items-center gap-2 text-xs text-slate-500">
-                  <b className="text-indigo-700 dark:text-indigo-300">{keywords.length}</b> keyword{keywords.length > 1 ? 's' : ''} → {keywords.length} project{keywords.length > 1 ? 's' : ''}
-                  <button type="button" onClick={() => setKeywords([])} className="font-semibold text-slate-400 hover:text-rose-600">Clear</button>
-                </span>
-              )}
-            </div>
-            <KeywordInput value={keywords} onChange={(v) => { setKeywords(v); setError(''); }} inputRef={inputRef} invalid={!!error} onSubmit={(t) => submit(null, t)} />
-            {error && <p id="kw-err" role="alert" className="mt-1.5 text-xs font-semibold text-rose-600">{error}</p>}
-            <div id="kw-help" className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-              <span>Try:</span>
-              {['organic food', 'skin care', 'online shop', 'gadget shop'].map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => addExample(k)}
-                  className="rounded-full border border-slate-200 bg-white px-3 py-1 font-semibold text-slate-600 shadow-[0_1px_2px_rgba(24,22,42,0.04)] transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-indigo-500/10"
-                >
-                  + {k}
-                </button>
-              ))}
-            </div>
-            <p className="mt-2 text-[11px] text-slate-400">Enter after each keyword · paste a whole list (one per line or comma-separated) · Ctrl+Enter starts · up to {MAX_KEYWORDS} at once</p>
-            <div className="mt-4">
-              <AdFilters value={filters} onChange={setFilters} />
-            </div>
-          </div>
-
-          <div className="space-y-5 rounded-2xl bg-gradient-to-b from-indigo-50/70 to-slate-50/60 p-4 ring-1 ring-inset ring-indigo-100/70 dark:from-white/[0.04] dark:to-white/[0.02] dark:ring-white/10 sm:p-5">
-            <div>
-              <label htmlFor="country" className="label">Country</label>
-              <CountryPicker id="country" value={country} onChange={setCountry} allOption={['ALL', 'All countries']} />
-            </div>
-            <div>
-              <label htmlFor="max" className="label flex items-center gap-1.5">
-                Max ads per keyword {fixedMax && <Lock className="h-3 w-3 text-slate-400" aria-hidden="true" />}
-              </label>
-              {fixedMax ? (
-                // the free plan: one fixed number
-                <div className="input flex items-center justify-between bg-slate-50 text-slate-500 dark:bg-white/5">
-                  <span className="font-semibold tabular-nums">{planMax.toLocaleString()}</span>
-                  <span className="text-[11px]">{acc?.planName}</span>
+      {/* ---------- three parts: your searches | the conversation | the keywords (each side folds away) ---------- */}
+      {view === 'search' && (
+        <div className="flex items-start gap-5">
+          {/* left: every search, like a chat list */}
+          <motion.aside
+            initial={false}
+            animate={{ width: leftOpen ? 250 : 0, opacity: leftOpen ? 1 : 0 }}
+            transition={{ duration: 0.28, ease: 'easeInOut' }}
+            className="sticky top-24 hidden h-[calc(100vh-8rem)] shrink-0 overflow-hidden lg:block"
+            aria-label="Your searches"
+            aria-hidden={!leftOpen}
+          >
+            <div className="flex h-full w-[250px] flex-col rounded-3xl bg-slate-50/90 p-2 ring-1 ring-inset ring-slate-200/60 dark:bg-white/[0.02] dark:ring-white/[0.06]">
+              <div className="flex items-center justify-between px-2 pb-2 pt-1">
+                <p className="text-[13px] font-semibold text-slate-700 dark:text-slate-200">Searches</p>
+                <div className="flex">
+                  <PanelBtn label="New search" onClick={newSearch}><SquarePen className="h-4 w-4" /></PanelBtn>
+                  <PanelBtn label="Hide" onClick={() => setPanel('left', false)}><PanelLeftClose className="h-4 w-4" /></PanelBtn>
                 </div>
-              ) : (
-                <>
-                  <input id="max" type="number" min={10} max={planMax} className="input tabular-nums" value={maxAds} onChange={(e) => setMaxAds(e.target.value)} onBlur={() => setMaxAds((v) => Math.min(planMax, Math.max(10, Number(v) || planMax)))} />
-                  <div className="mt-1.5 flex gap-1">
-                    {maxChoices.map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        onClick={() => setMaxAds(n)}
-                        className={cn('flex-1 rounded-lg py-1 text-[11px] font-bold tabular-nums transition', Number(maxAds) === n ? 'bg-gradient-to-b from-indigo-500 to-indigo-600 text-white shadow-glow' : 'bg-white text-slate-600 ring-1 ring-inset ring-slate-200 hover:ring-indigo-300 dark:bg-white/5 dark:text-slate-300 dark:ring-white/10')}
-                      >
-                        {n >= 1000 ? `${n / 1000}K` : n}
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
-              {!acc?.unlimited && (
-                <p className="mt-1.5 text-[11px] text-slate-500">
-                  Your plan: up to {planMax.toLocaleString()} ads per search.{' '}
-                  <Link to="/billing" className="font-semibold text-indigo-600 hover:underline">Upgrade for more</Link>
-                </p>
-              )}
-              {Number(maxAds) > 5000 && !fixedMax && (
-                <p className="mt-1.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
-                  5,000+ ads take about 6–15 minutes.
-                </p>
-              )}
-            </div>
-            <div className={cn(!canFilter && 'opacity-60')}>
-              <label htmlFor="minads" className="label flex items-center gap-1.5">
-                Only pages running at least {!canFilter && <Lock className="h-3 w-3 text-slate-400" aria-hidden="true" />}
-              </label>
-              <div className="flex gap-1">
-                {[1, 2, 5, 10].map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    disabled={!canFilter && n > 1}
-                    onClick={() => setMinAds(n)}
-                    aria-pressed={minAds === n}
-                    className={cn('flex-1 rounded-lg py-1.5 text-xs font-bold transition disabled:cursor-not-allowed', minAds === n ? 'bg-gradient-to-b from-indigo-500 to-indigo-600 text-white shadow-glow' : 'bg-white text-slate-600 ring-1 ring-inset ring-slate-200 hover:ring-indigo-300 disabled:hover:ring-slate-200 dark:bg-white/5 dark:text-slate-300 dark:ring-white/10')}
-                  >
-                    {n === 1 ? 'Any' : `${n}+ ads`}
-                  </button>
-                ))}
-                <input id="minads" type="number" min={1} max={999} disabled={!canFilter} aria-label="Custom minimum ads" className="input w-14 px-1 text-center text-xs disabled:cursor-not-allowed" value={minAds} onChange={(e) => setMinAds(Math.max(1, Number(e.target.value) || 1))} />
               </div>
-              <p className="mt-1 text-[11px] text-slate-500">
-                {!canFilter ? (
-                  <>Bigger advertisers only (2+, 5+ ads) is on paid plans. <Link to="/billing" className="font-semibold text-indigo-600 hover:underline">Upgrade</Link></>
-                ) : minAds > 1 ? (
-                  `Bigger advertisers only — pages with ${minAds}+ ads`
-                ) : (
-                  'Every page that runs an ad'
+              <SearchList jobs={jobs} pickedId={pickedId} onPick={pick} find={find} onFind={setFind} />
+              <button type="button" onClick={() => setView('history')} className="mt-2 flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl text-xs font-semibold text-slate-500 transition hover:bg-white hover:text-slate-800 dark:hover:bg-white/5 dark:hover:text-slate-200">
+                <History className="h-3.5 w-3.5" aria-hidden="true" /> All searches
+              </button>
+            </div>
+          </motion.aside>
+
+          {/* middle: the question, the conversation and the box */}
+          <div className="relative min-w-0 flex-1">
+            <div className="mb-2 flex h-9 items-center justify-between">
+              <div className="flex">
+                {!leftOpen && (
+                  <>
+                    <PanelBtn label="Show searches" onClick={() => setPanel('left', true)} className="hidden lg:flex"><PanelLeftOpen className="h-[18px] w-[18px]" /></PanelBtn>
+                    <PanelBtn label="New search" onClick={newSearch}><SquarePen className="h-[18px] w-[18px]" /></PanelBtn>
+                  </>
                 )}
-              </p>
+              </div>
+              {!rightOpen && <PanelBtn label="Show keywords" onClick={() => setPanel('right', true)} className="hidden xl:flex"><PanelRightOpen className="h-[18px] w-[18px]" /></PanelBtn>}
+            </div>
+
+            <div className={cn('mx-auto w-full max-w-[760px]', !chat && 'flex min-h-[calc(100vh-15rem)] flex-col justify-center pb-16')}>
+              <AnimatePresence mode="popLayout" initial={false}>
+                {!chat && <Greeting key="hi" name={firstName} busy={busy} />}
+              </AnimatePresence>
+              {chat && <Thread jobs={shown} onStop={stop} />}
+
+              {/* the box: in the middle on an empty page, at the bottom once you have searched */}
+              <motion.form ref={formRef} layout onSubmit={submit} transition={{ type: 'spring', stiffness: 220, damping: 30 }} className={cn('z-20 w-full', chat ? 'sticky bottom-4 mt-10' : 'mt-8')}>
+                {stats?.noCredits && (
+                  <p className="mb-2.5 flex items-center justify-center gap-1.5 text-[13px] text-amber-700 dark:text-amber-300">
+                    <PauseCircle className="h-4 w-4" aria-hidden="true" /> Out of credits — searches are paused.
+                    <Link to="/billing" className="font-semibold underline underline-offset-2">Buy credits</Link>
+                  </p>
+                )}
+                <div className="relative rounded-[28px] bg-white shadow-[0_2px_6px_rgba(24,22,42,0.04),0_22px_44px_-26px_rgba(24,22,42,0.35)] ring-1 ring-inset ring-slate-200/80 transition focus-within:ring-indigo-300 dark:bg-[#17142b] dark:ring-white/10 dark:focus-within:ring-indigo-500/50">
+                  {/* country, ads and filters: a panel that floats over the page (above the box once it sits at the bottom) */}
+                  <AnimatePresence>
+                    {optsOpen && (
+                      <>
+                        <div className="fixed inset-0 z-20" onClick={() => setOptsOpen(false)} aria-hidden="true" />
+                        <motion.div
+                          key="opts"
+                          initial={{ opacity: 0, y: optsPlace.up ? 8 : -8, scale: 0.98 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          exit={{ opacity: 0, y: optsPlace.up ? 8 : -8, scale: 0.98 }}
+                          transition={{ duration: 0.18 }}
+                          className={cn(
+                            'absolute inset-x-0 z-30 rounded-3xl bg-white p-1.5 shadow-[0_28px_70px_-24px_rgba(24,22,42,0.4)] ring-1 ring-slate-200/80 dark:bg-[#17142b] dark:ring-white/10',
+                            optsPlace.up ? 'bottom-full mb-3' : 'top-full mt-3',
+                          )}
+                        >
+                          {/* two tabs, so the panel stays short and always fits on the screen */}
+                          <div className="flex items-center gap-1 px-1.5 pb-1 pt-1" role="tablist" aria-label="Search options">
+                            {[['search', 'Search', Globe2], ['filters', 'Ad filters', SlidersHorizontal]].map(([k, label, Icon]) => (
+                              <button
+                                key={k}
+                                type="button"
+                                role="tab"
+                                aria-selected={optsTab === k}
+                                onClick={() => setOptsTab(k)}
+                                className={cn('inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold transition', optsTab === k ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-white/10')}
+                              >
+                                <Icon className="h-3.5 w-3.5" aria-hidden="true" /> {label}
+                                {k === 'filters' && filterCount(filters) > 0 && <span className="rounded-full bg-indigo-500 px-1.5 text-[10.5px] font-bold text-white">{filterCount(filters)}</span>}
+                              </button>
+                            ))}
+                            <button type="button" onClick={() => setOptsOpen(false)} aria-label="Close" className="ml-auto flex h-8 w-8 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/10">
+                              <X className="h-4 w-4" />
+                            </button>
+                          </div>
+                          {optsTab === 'filters' ? (
+                            <div className="overflow-y-auto px-3 pb-3 pt-2" style={{ maxHeight: optsPlace.max }}>
+                              <AdFilters bare value={filters} onChange={setFilters} />
+                            </div>
+                          ) : (
+                          <div className="divide-y divide-slate-100 dark:divide-white/[0.06]">
+                            <OptRow icon={Globe2} tone="from-sky-400 to-blue-600" label="Country">
+                              <div className="w-full sm:w-[300px]">
+                                <CountryPicker id="country" value={country} onChange={setCountry} allOption={['ALL', 'All countries']} buttonClassName="h-10 rounded-xl border-slate-200 bg-white font-semibold dark:bg-white/5" />
+                              </div>
+                            </OptRow>
+                            <OptRow icon={Layers} tone="from-[#5B6CFF] to-[#8B5CF6]" label="Ads per keyword" side={!acc?.unlimited && planMax < 20000 ? <UpgradeLink /> : null}>
+                              {fixedMax ? (
+                                <div className="flex h-10 w-full items-center justify-between rounded-xl bg-slate-50 px-3 ring-1 ring-inset ring-slate-200 sm:w-[300px] dark:bg-white/5 dark:ring-white/10" title={`Your plan: up to ${planMax.toLocaleString()} ads per search`}>
+                                  <span className="font-display text-[15px] font-bold tabular-nums">{planMax.toLocaleString()}</span>
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[10.5px] font-bold text-slate-500 ring-1 ring-slate-200 dark:bg-white/10 dark:text-slate-300 dark:ring-white/10">
+                                    <Lock className="h-3 w-3" aria-hidden="true" /> {acc?.planName || 'Free'}
+                                  </span>
+                                </div>
+                              ) : (
+                                <div className="w-full sm:w-[360px]">
+                                  <Segmented label="Ads per keyword" options={maxChoices.map((n) => [n, n >= 1000 ? `${n / 1000}K` : String(n)])} value={Number(maxAds)} onChange={setMaxAds}>
+                                    {acc?.unlimited && (
+                                      <input id="max" type="number" min={10} max={planMax} aria-label="Custom max ads" className="w-[70px] shrink-0 rounded-lg border-0 bg-slate-100 px-1 text-center text-xs font-bold tabular-nums outline-none focus:ring-2 focus:ring-indigo-400 dark:bg-white/10" value={maxAds} onChange={(e) => setMaxAds(e.target.value)} onBlur={() => setMaxAds((v) => Math.min(planMax, Math.max(10, Number(v) || planMax)))} />
+                                    )}
+                                  </Segmented>
+                                </div>
+                              )}
+                            </OptRow>
+                            <OptRow icon={Building2} tone="from-amber-400 to-orange-500" label="Pages with at least" side={!canFilter ? <UpgradeLink /> : null}>
+                              <div className="w-full sm:w-[300px]">
+                                <Segmented label="Pages with at least" options={[[1, 'Any'], [2, '2+'], [5, '5+'], [10, '10+']]} value={minAds} onChange={setMinAds} locked={(n) => !canFilter && n > 1}>
+                                  {canFilter && (
+                                    <input id="minads" type="number" min={1} max={999} aria-label="Custom minimum ads" className="w-12 shrink-0 rounded-lg border-0 bg-slate-100 px-1 text-center text-xs font-bold tabular-nums outline-none focus:ring-2 focus:ring-indigo-400 dark:bg-white/10" value={minAds} onChange={(e) => setMinAds(Math.max(1, Number(e.target.value) || 1))} />
+                                  )}
+                                </Segmented>
+                              </div>
+                            </OptRow>
+                          </div>
+                          )}
+                        </motion.div>
+                      </>
+                    )}
+                  </AnimatePresence>
+
+                  <div className="flex items-center gap-1.5 p-2">
+                    <button
+                      type="button"
+                      onClick={toggleOpts}
+                      aria-expanded={optsOpen}
+                      aria-label="Country, ads and filters"
+                      title="Country, ads and filters"
+                      className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition', optsOpen ? 'bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300' : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-white/10')}
+                    >
+                      <SlidersHorizontal className="h-[18px] w-[18px]" />
+                    </button>
+                    <div className="min-w-0 flex-1">
+                      <label htmlFor="kw" className="sr-only">Keywords</label>
+                      <KeywordInput bare value={keywords} onChange={(v) => { setKeywords(v); setError(''); }} inputRef={inputRef} invalid={!!error} onSubmit={(t) => submit(null, t)} />
+                    </div>
+                    <button type="button" onClick={toggleOpts} className="hidden h-9 shrink-0 items-center gap-1 rounded-full px-3 text-[13px] font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 sm:inline-flex dark:hover:bg-white/10 dark:hover:text-slate-200">
+                      {optsSummary} <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', optsOpen && 'rotate-180')} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      aria-label={keywords.length > 1 ? `Start ${keywords.length} searches` : 'Start search'}
+                      title="Start (Ctrl+Enter)"
+                      className={cn('flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full bg-gradient-to-b from-indigo-500 to-indigo-600 text-white shadow-glow transition hover:-translate-y-0.5 disabled:opacity-60', keywords.length > 1 ? 'px-4 text-[13px] font-bold' : 'w-10')}
+                    >
+                      {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-[18px] w-[18px]" />}
+                      {keywords.length > 1 && `Start ${keywords.length}`}
+                    </button>
+                  </div>
+                </div>
+                {error && <p id="kw-err" role="alert" className="mt-2 text-center text-xs font-semibold text-rose-600">{error}</p>}
+                <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11.5px] text-slate-400 [&_*]:text-[11.5px]">
+                  {statusLine}
+                  {acc && !acc.unlimited && acc.plan === 'free' && (
+                    <Link to="/billing" className="inline-flex items-center gap-1 font-semibold text-indigo-600 hover:underline dark:text-indigo-300">
+                      <Zap className="h-3 w-3" aria-hidden="true" /> Upgrade for bigger searches
+                    </Link>
+                  )}
+                </div>
+              </motion.form>
+
+              {/* ideas to start with */}
+              <AnimatePresence>
+                {!chat && (
+                  <motion.ul key="ideas" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0, transition: { delay: 0.12 } }} exit={{ opacity: 0 }} className="mt-5 space-y-0.5 px-3">
+                    {IDEAS.map(([k, Icon, text]) => (
+                      <li key={k}>
+                        <button type="button" onClick={() => addExample(k)} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] text-slate-700 transition hover:bg-slate-100/80 dark:text-slate-200 dark:hover:bg-white/5">
+                          <Icon className="h-[18px] w-[18px] text-slate-400" aria-hidden="true" />
+                          {k}
+                          <span className="text-[13px] text-slate-400">{text}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </motion.ul>
+                )}
+              </AnimatePresence>
             </div>
           </div>
+
+          {/* right: the keywords in the order they run */}
+          <motion.aside
+            initial={false}
+            animate={{ width: rightOpen ? 260 : 0, opacity: rightOpen ? 1 : 0 }}
+            transition={{ duration: 0.28, ease: 'easeInOut' }}
+            className="sticky top-24 hidden h-[calc(100vh-8rem)] shrink-0 overflow-hidden xl:block"
+            aria-label="Keywords"
+            aria-hidden={!rightOpen}
+          >
+            <div className="flex h-full w-[260px] flex-col rounded-3xl bg-slate-50/90 p-2 ring-1 ring-inset ring-slate-200/60 dark:bg-white/[0.02] dark:ring-white/[0.06]">
+              <div className="flex items-center justify-between px-2 pb-2 pt-1">
+                <p className="text-[13px] font-semibold text-slate-700 dark:text-slate-200">Keywords</p>
+                <PanelBtn label="Hide" onClick={() => setPanel('right', false)}><PanelRightClose className="h-4 w-4" /></PanelBtn>
+              </div>
+              <KeywordRail jobs={session} />
+            </div>
+          </motion.aside>
         </div>
+      )}
 
-        <div className="relative flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/60 px-5 py-4 dark:border-white/[0.06] dark:bg-white/[0.02] sm:px-6">
-          {stats?.serverCollector ? (
-            <p className="flex items-center gap-2 text-xs font-medium text-emerald-700 dark:text-emerald-400">
-              <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400/60" /><span className="relative h-2 w-2 rounded-full bg-emerald-500" /></span>
-              Runs on the server — no browser needed
-            </p>
-          ) : stats?.extensionUpdate ? (
-            <p className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300">
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              Your extension (v{stats.extensionUpdate.running}) is too old to run searches — they wait until it is updated to v{stats.extensionUpdate.min} or newer.
-              <span className="font-normal text-rose-600/80">Update it in chrome://extensions (Developer mode → Update), or</span>
-              <Link to="/connect-extension" className="font-bold underline">add it from the Chrome Web Store</Link>
-            </p>
-          ) : stats?.queueWait ? (
-            // the computer is taking a planned break (server: worker.js) — say why and until when
-            <p className="flex items-center gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-400">
-              <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-              {stats.queueWait.why === 'rest'
-                ? 'Facebook asked to slow down, so the computer is resting'
-                : 'A short planned break between searches, so Facebook does not block them'}
-              {' — the next search starts around '}
-              <b>{new Date(stats.queueWait.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</b>
-            </p>
-          ) : workerOk ? (
-            <p className="flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
-              <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400/60" /><span className="relative h-2 w-2 rounded-full bg-emerald-500" /></span>
-              Extension connected{admin ? ` (v${stats.worker.version})` : ''} — searches start right away
-            </p>
-          ) : (
-            <p className="flex items-center gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-400">
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              Your Chrome extension is not connected — searches wait in the queue until it is.
-              <Link to="/connect-extension" className="font-bold underline">Connect it</Link>
-            </p>
-          )}
-          <ShimmerButton type="submit" disabled={busy} className="h-12 rounded-full px-6">
-            <Search className="h-4 w-4" /> {busy ? 'Adding…' : keywords.length > 1 ? `Start ${keywords.length} searches` : 'Start search'}
-          </ShimmerButton>
-        </div>
-      </form>
-
-      {/* ---------- the board ---------- */}
-      <div ref={boardRef} className="scroll-mt-24">{jobs && <Board jobs={jobs} onStop={stop} onRemove={removeQueued} admin={admin} server={!!stats?.serverCollector} />}</div>
-
+      {view === 'history' && (<>
+      <div className="mb-4 flex items-center justify-between">
+        <button type="button" onClick={() => setView('search')} className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-slate-600 transition hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10">
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to search
+        </button>
+      </div>
       {/* ---------- batches: the keywords started together ---------- */}
       {batches?.length > 0 && (() => {
         const running = (b) => b.waiting + b.collecting > 0;
@@ -987,7 +1252,7 @@ export default function Searches() {
                   <th className="px-5 py-3.5">Keyword</th>
                   <th className="px-3 py-3.5">Status</th>
                   <th className="px-3 py-3.5" title="Ads collected, of the number Facebook shows for this search">Ads collected</th>
-                  <th className="px-3 py-3.5" title="Advertisers (Facebook Pages) found, and how many are read for contacts">Pages read</th>
+                  <th className="px-3 py-3.5" title="Advertisers (Facebook Pages) found — how many you can see, and how many are locked">Pages</th>
                   <th className="px-3 py-3.5 text-right">With contact</th>
                   <th className="px-3 py-3.5">Added</th>
                   <th className="px-3 py-3.5"><span className="sr-only">Actions</span></th>
@@ -1002,8 +1267,14 @@ export default function Searches() {
                   const target = totalOnFb != null && totalOnFb > 0 ? Math.min(j.maxAds || 20000, totalOnFb) : (j.maxAds || 20000);
                   const remaining = totalOnFb != null ? Math.max(0, target - collected) : null;
                   const why = END_SHORT[j.endReason];
+                  const isOpen = (openId === undefined ? history[0]?.id : openId) === j.id;
+                  const toggle = () => setOpenId(isOpen ? null : j.id);
                   return (
-                    <tr key={j.id} className={cn('group align-middle transition-colors hover:bg-indigo-50/30 dark:hover:bg-white/[0.03]', empty && 'opacity-60')}>
+                    <Fragment key={j.id}>
+                    <tr
+                      onClick={(e) => !e.target.closest('a,button') && toggle()}
+                      className={cn('group cursor-pointer align-middle transition-colors hover:bg-indigo-50/30 dark:hover:bg-white/[0.03]', empty && 'opacity-60', isOpen && 'bg-indigo-50/40 dark:bg-indigo-500/[0.06]')}
+                    >
                       {/* keyword */}
                       <td className="px-5 py-4">
                         <div className="flex items-start gap-3">
@@ -1058,7 +1329,7 @@ export default function Searches() {
                                 <span className="font-semibold text-amber-600 dark:text-amber-400">{formatNumber(remaining)} left · {pct(collected, target)}%</span>
                               ) : st === 'stopped' && remaining ? (
                                 <span className="text-rose-500">{formatNumber(remaining)} skipped</span>
-                              ) : j.versionsSeen > collected ? (
+                              ) : admin && j.versionsSeen > collected ? (
                                 <span title="Facebook's number counts every version of an ad; the list shows one ad per card">{formatNumber(j.versionsSeen)} with versions</span>
                               ) : st === 'waiting' ? (
                                 `up to ${formatNumber(j.maxAds)}`
@@ -1070,20 +1341,16 @@ export default function Searches() {
 
                       {/* pages: found, and read */}
                       <td className="px-3 py-4">
-                        <p className="tabular-nums">
-                          <b className="font-display text-base font-bold text-slate-900 dark:text-white">{formatNumber(j.scraped)}</b>
-                          <span className="text-xs text-slate-400"> / {formatNumber(j.pageCount)} pages</span>
-                        </p>
-                        <div className="mt-1.5"><Progress value={pct(j.scraped, j.pageCount)} /></div>
+                        <PagesBar j={j} />
                         {j.minAds > 1 && j.pagesTotal > 0 && <p className="mt-1 text-[11px] text-slate-400">{formatNumber(j.pagesTotal)} before the {j.minAds}+ ads filter</p>}
                       </td>
 
                       {/* with a contact */}
                       <td className="px-3 py-4 text-right">
                         <b className="font-display text-base font-bold tabular-nums text-slate-900 dark:text-white">{formatNumber(j.withContact)}</b>
-                        {j.scraped > 0 && (
+                        {(j.unlocked ?? j.scraped) > 0 && (
                           <p className="mt-0.5">
-                            <span className="inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold tabular-nums text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">{pct(j.withContact, j.scraped)}%</span>
+                            <span className="inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold tabular-nums text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">{pct(j.withContact, j.unlocked ?? j.scraped)}%</span>
                           </p>
                         )}
                       </td>
@@ -1142,9 +1409,26 @@ export default function Searches() {
                           <button title="Remove from history" aria-label="Remove from history" disabled={st === 'collecting'} onClick={() => setDel(j)} className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-30 dark:hover:bg-rose-500/10">
                             <Trash2 className="h-4 w-4" />
                           </button>
+                          <button
+                            title={isOpen ? 'Hide the report' : 'Search report'}
+                            aria-label={isOpen ? 'Hide the search report' : 'Show the search report'}
+                            aria-expanded={isOpen}
+                            onClick={toggle}
+                            className={cn('flex h-8 w-8 items-center justify-center rounded-full transition', isOpen ? 'bg-indigo-600 text-white' : 'text-slate-500 hover:bg-indigo-50 hover:text-indigo-600 dark:hover:bg-white/10')}
+                          >
+                            <ChevronDown className={cn('h-4 w-4 transition-transform', isOpen && 'rotate-180')} />
+                          </button>
                         </div>
                       </td>
                     </tr>
+                    {isOpen && (
+                      <tr className="!border-t-0">
+                        <td colSpan={7} className="p-0">
+                          <SearchReport j={j} />
+                        </td>
+                      </tr>
+                    )}
+                    </Fragment>
                   );
                 })}
               </tbody>
@@ -1152,6 +1436,7 @@ export default function Searches() {
           </div>
         </div>
       )}
+      </>)}
 
       <Modal
         open={!!askBatch}

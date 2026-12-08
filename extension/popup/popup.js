@@ -6,6 +6,13 @@ function showMsg(text, kind = '') {
   $('msg').className = 'msg ' + kind;
 }
 
+/** The header pill: its colour (ok | paused | err | '') and its word. */
+function setStatus(kind, text) {
+  $('pill').className = 'pill ' + kind;
+  $('dot').className = 'dot ' + kind;
+  $('pillText').textContent = text;
+}
+
 // a customer's own key (ext_…) — the team's computers use the worker key
 const isCustomerKey = (key) => /^ext_/.test(String(key || ''));
 
@@ -44,7 +51,7 @@ function renderStats(s) {
       return d;
     }),
   );
-  $('dot').className = 'dot ' + (s.running ? 'ok' : 'paused');
+  setStatus(s.running ? 'ok' : 'paused', s.running ? 'Active' : 'Paused');
 }
 
 async function refresh() {
@@ -54,6 +61,10 @@ async function refresh() {
   $('enabled').checked = cfg.enabled;
   const customer = isCustomerKey(cfg.apiKey);
   customerMode(customer);
+  // linked: the "connect" panel gives way to the numbers, and "Open Dashboard" becomes the main button
+  document.body.classList.toggle('linked', !!cfg.apiKey);
+  if (cfg.apiKey) setStatus('ok', 'Connected');
+  else setStatus('', 'Not connected');
   const lines = [];
   if (customer) {
     // plain words for a customer — no engine terms
@@ -71,7 +82,7 @@ async function refresh() {
   if (!cfg.apiKey) return;
   const s = await send({ type: 'popup:stats' });
   if (s && s.ok === false) {
-    $('dot').className = 'dot err';
+    setStatus('err', 'Error');
     showMsg(s.error, 'err');
   } else renderStats(s);
 }
@@ -96,6 +107,7 @@ $('save').onclick = async () => {
     cfg: { serverUrl, apiKey: $('apiKey').value.trim(), enabled: $('enabled').checked },
   });
   if (r.ok === false) return showMsg(r.error, 'err');
+  document.body.classList.add('linked');
   renderStats(r.stats);
   showMsg('Connected ✓', 'ok');
 };

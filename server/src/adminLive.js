@@ -31,7 +31,7 @@ export async function liveActivity() {
   const since = new Date(now - LIVE_WINDOW_MS);
   const [s, jobs, pending, readRecent, problems, pcs, minute, five] = await Promise.all([
     getSettings(),
-    col('jobs').find({ $or: [{ phase: { $in: ['queued', 'collecting'] } }, { createdAt: { $gte: since } }, { collectedAt: { $gte: since } }] }).sort({ createdAt: -1 }).toArray(),
+    col('jobs').find({ $or: [{ phase: { $in: ['queued', 'collecting'] } }, { phase: 'stopped', stopReason: 'credits' }, { createdAt: { $gte: since } }, { collectedAt: { $gte: since } }] }).sort({ createdAt: -1 }).toArray(),
     col('leads').aggregate([{ $match: { scrapeStatus: { $in: ['pending', 'working'] } } }, { $group: { _id: '$workspaceId', pending: { $sum: { $cond: [{ $eq: ['$scrapeStatus', 'pending'] }, 1, 0] } }, working: { $sum: { $cond: [{ $eq: ['$scrapeStatus', 'working'] }, 1, 0] } } } }]).toArray(),
     col('leads').aggregate([{ $match: { scrapedAt: { $gte: new Date(now - 5 * 60e3) } } }, { $group: { _id: '$workspaceId', n: { $sum: 1 } } }]).toArray(),
     col('activity').find({ ts: { $gte: since }, type: { $in: ['failed', 'paused'] } }).sort({ ts: -1 }).limit(200).toArray(),
@@ -95,17 +95,19 @@ export async function liveActivity() {
         ads, maxAds: j.maxAds || null, totalResults, targetAds, remainingAds, pagesFetched: j.pagesFetched || 1,
         pages: (j.pageIds || []).length, read: c.read || 0, pendingPages: c.pending || 0, withContact: c.withContact || 0,
         createdAt: j.createdAt, startedAt: j.startedAt || null, collectedAt: j.collectedAt || null, silentSec: j.phase === 'collecting' ? secAgo(j.lastActivity || j.startedAt) : null,
-        tabHidden: !!j.tabHidden, note: j.stuckNote || (j.note && !['done', 'pasted links'].includes(j.note) ? j.note : ''), projectId: j.projectId ? String(j.projectId) : null,
+        tabHidden: !!j.tabHidden, stopReason: j.stopReason || null, note: j.stuckNote || (j.note && !['done', 'pasted links'].includes(j.note) ? j.note : ''), projectId: j.projectId ? String(j.projectId) : null,
         pc: j.collector === 'server' ? { name: 'Server (Background)', version: 'cloud', ip: 'proxy-pool', mode: 'pager', online: true } : pcDTO(pcOf.get(j.collector)),
       };
     };
     const p = pendingOf.get(key) || {};
     const issues = problems.filter((a) => String(a.workspaceId) === key).slice(0, 6).map((a) => ({ at: a.ts, type: a.type, msg: a.msg }));
-    if (!acc.unlimited && acc.credits <= 0 && (p.pending || mine.some((j) => ['queued', 'collecting'].includes(j.phase)))) issues.unshift({ at: new Date(), type: 'credits', msg: `No credits left (${acc.credits}) — reading waits` });
+    const noCredits = !acc.unlimited && acc.credits <= -acc.overdraft;
+    const creditPaused = mine.filter((j) => j.phase === 'stopped' && j.stopReason === 'credits').length;
+    if (noCredits && (p.pending || creditPaused || mine.some((j) => ['queued', 'collecting'].includes(j.phase)))) issues.unshift({ at: new Date(), type: 'credits', msg: `No credits (${acc.credits}) — searches paused${creditPaused ? ` (${creditPaused})` : ''}, reading waits` });
     for (const j of mine.filter((x) => x.phase === 'collecting' && x.collector !== 'server' && secAgo(x.lastActivity || x.startedAt) > 60)) issues.unshift({ at: new Date(), type: 'silent', msg: `"${j.keyword}" — the Ad Library tab hasn't reported for ${secAgo(j.lastActivity || j.startedAt)} s` });
     accounts.push({
       workspaceId: key, name: owner?.name || wsOf.get(key)?.name || '', email: owner?.email || '', team: owner?.role === 'admin' || wsOf.get(key)?.plan === 'internal',
-      plan: acc.planName || acc.plan, credits: acc.unlimited ? null : acc.credits,
+      plan: acc.planName || acc.plan, credits: acc.unlimited ? null : acc.credits, noCredits, creditPaused,
       collecting: mine.filter((j) => j.phase === 'collecting').map(jobDTO),
       queued: mine.filter((j) => j.phase === 'queued').map((j) => ({ id: String(j._id), keyword: j.keyword, country: j.country, createdAt: j.createdAt })),
       recent: mine.filter((j) => !['queued', 'collecting'].includes(j.phase)).slice(0, 5).map(jobDTO),

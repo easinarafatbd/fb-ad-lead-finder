@@ -1,10 +1,10 @@
-// Ad Tracker → Analysis: ads and advertisers month by month, by category, for a month range / one category / one
-// project (server: adCheck.js adAnalysis — from each lead's month history and its category).
-// Charts are plain HTML: one indigo series for the months; the 5 biggest categories + Other in a fixed, validated
-// categorical order (dataviz palette: light/dark steps), with a legend, tooltips and a table view.
+// Ad Tracker → Analysis: only what was really counted, in plain words (server: adCheck.js adAnalysis).
+//   four numbers — leads, pages advertising in the months chosen, the ads we know of (each once), running ads seen lately
+//   the status as last seen · pages running ads month by month · the categories
+// Months before collecting started, and the month we are in, are marked: they are not complete.
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Megaphone, Tags, Users, X } from 'lucide-react';
+import { ArrowRight, Info, Megaphone, Radar, Users, X } from 'lucide-react';
 import { api, qs } from '../lib/api';
 import { cn, formatNumber } from '../lib/utils';
 import { Button, KpiCard, Skeleton } from './ui';
@@ -17,166 +17,65 @@ const shift = (m, by) => {
 };
 const short = (m) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' });
 const long = (m) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-// categorical slots 1–5 (fixed order, validated for light and dark, CVD-safe) + a neutral for "Other"
-const SERIES = ['bg-[#2a78d6] dark:bg-[#3987e5]', 'bg-[#eb6834] dark:bg-[#d95926]', 'bg-[#1baf7a] dark:bg-[#199e70]', 'bg-[#eda100] dark:bg-[#c98500]', 'bg-[#e87ba4] dark:bg-[#d55181]'];
-const OTHER = 'bg-slate-300 dark:bg-slate-600';
 const PRESETS = [3, 6, 12, 24];
 
-function Tip({ children }) {
-  return (
-    <div role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 w-max max-w-[220px] -translate-x-1/2 rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] leading-snug text-white shadow-lg dark:bg-slate-700">
-      {children}
-    </div>
-  );
-}
-
-/** Months as columns — one measure (ads or advertisers). */
-function MonthColumns({ rows, metric }) {
+/** Pages running ads, month by month — one series; incomplete months are pale and say why. */
+function MonthColumns({ rows, collectedFrom, partialMonth }) {
   const [hover, setHover] = useState(-1);
-  const max = Math.max(1, ...rows.map((r) => r[metric]));
-  const peak = rows.reduce((b, r, i) => (r[metric] > (rows[b]?.[metric] ?? -1) ? i : b), 0);
+  const max = Math.max(1, ...rows.map((r) => r.advertisers));
   const every = rows.length > 12 ? 2 : 1;
+  const why = (m) => (m < collectedFrom ? 'before collecting started — only pages still advertising later show here' : m === partialMonth ? 'this month is not over yet' : '');
   return (
     <div>
       <div className="relative flex h-56 items-end gap-1 border-b border-slate-200 pt-6 dark:border-white/10 sm:gap-2" onMouseLeave={() => setHover(-1)}>
-        {/* recessive grid: half and full */}
-        {[0.5, 1].map((g) => (
-          <div key={g} aria-hidden="true" className="pointer-events-none absolute inset-x-0 border-t border-dashed border-slate-100 dark:border-white/5" style={{ bottom: `${g * 100 * (200 / 224)}%` }}>
-            <span className="absolute -top-2 right-0 bg-white px-1 text-[10px] tabular-nums text-slate-400 dark:bg-slate-900">{formatNumber(Math.round(max * g))}</span>
-          </div>
-        ))}
-        {rows.map((r, i) => (
-          <div
-            key={r.m}
-            tabIndex={0}
-            role="img"
-            aria-label={`${long(r.m)}: ${formatNumber(r.ads)} ads running, ${formatNumber(r.advertisers)} advertisers`}
-            onMouseEnter={() => setHover(i)}
-            onFocus={() => setHover(i)}
-            onBlur={() => setHover(-1)}
-            className="relative flex h-full flex-1 cursor-default flex-col justify-end rounded-t outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-          >
-            {hover === i && (
-              <Tip>
-                <b>{long(r.m)}</b>
-                <br />
-                {formatNumber(r.ads)} ads running · {formatNumber(r.advertisers)} advertisers
-              </Tip>
-            )}
-            {i === peak && r[metric] > 0 && hover !== i && (
-              <span className="absolute -top-5 left-1/2 -translate-x-1/2 whitespace-nowrap text-[10px] font-bold tabular-nums text-slate-600 dark:text-slate-300">{formatNumber(r[metric])}</span>
-            )}
+        {rows.map((r, i) => {
+          const pale = !!why(r.m);
+          return (
             <div
-              className={cn('w-full rounded-t-[4px] transition-colors', hover === i ? 'bg-indigo-600 dark:bg-indigo-300' : 'bg-indigo-500 dark:bg-indigo-400')}
-              style={{ height: `${(r[metric] / max) * 100}%`, minHeight: r[metric] ? 2 : 0 }}
-            />
-          </div>
-        ))}
+              key={r.m}
+              tabIndex={0}
+              role="img"
+              aria-label={`${long(r.m)}: ${formatNumber(r.advertisers)} pages running ads${pale ? ` (${why(r.m)})` : ''}`}
+              onMouseEnter={() => setHover(i)}
+              onFocus={() => setHover(i)}
+              onBlur={() => setHover(-1)}
+              className="relative flex h-full flex-1 flex-col justify-end rounded-t outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+            >
+              {hover === i && (
+                <div role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 w-max max-w-[220px] -translate-x-1/2 rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] leading-snug text-white shadow-lg dark:bg-slate-700">
+                  <b>{long(r.m)}</b>
+                  <br />
+                  {formatNumber(r.advertisers)} pages running ads
+                  {pale && <span className="mt-0.5 block text-slate-300">{why(r.m)}</span>}
+                </div>
+              )}
+              {r.advertisers > 0 && hover !== i && (
+                <span className="absolute -top-5 left-1/2 -translate-x-1/2 whitespace-nowrap text-[10px] font-semibold tabular-nums text-slate-500">{formatNumber(r.advertisers)}</span>
+              )}
+              <div
+                className={cn('w-full rounded-t-[4px]', pale ? 'bg-indigo-200 dark:bg-indigo-500/30' : 'bg-indigo-500 dark:bg-indigo-400')}
+                style={{ height: `${(r.advertisers / max) * 100}%`, minHeight: r.advertisers ? 2 : 0 }}
+              />
+            </div>
+          );
+        })}
       </div>
       <div className="mt-1.5 flex gap-1 sm:gap-2" aria-hidden="true">
         {rows.map((r, i) => (
-          <span key={r.m} className="flex-1 text-center text-[10px] text-slate-500">{i % every === 0 ? short(r.m) : ''}</span>
+          <span key={r.m} className="flex-1 text-center text-[10px] text-slate-500">{i % every === 0 ? short(r.m) : ''}{r.m === partialMonth ? ' *' : ''}</span>
         ))}
       </div>
     </div>
   );
 }
 
-/** The biggest categories month by month, stacked — legend above, tooltip per column, or as a table. */
-function StackedMonths({ stacked }) {
-  const [hover, setHover] = useState(-1);
-  const [table, setTable] = useState(false);
-  const series = stacked.series;
-  const color = (s) => (s === 'Other' ? OTHER : SERIES[series.indexOf(s)] || OTHER);
-  const totalOf = (x) => series.reduce((n, s) => n + (x.parts[s] || 0), 0);
-  const max = Math.max(1, ...stacked.months.map(totalOf));
-  const every = stacked.months.length > 12 ? 2 : 1;
-  return (
-    <div>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-        <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-300" aria-label="Legend">
-          {series.map((s) => (
-            <li key={s} className="inline-flex items-center gap-1.5"><span className={cn('h-2.5 w-2.5 rounded-sm', color(s))} aria-hidden="true" />{s}</li>
-          ))}
-        </ul>
-        <button type="button" onClick={() => setTable((t) => !t)} className="ml-auto text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-300" aria-pressed={table}>
-          {table ? 'Show chart' : 'Show as table'}
-        </button>
-      </div>
-      {table ? (
-        <div className="mt-3 overflow-x-auto">
-          <table className="w-full min-w-[520px] text-right text-xs tabular-nums">
-            <thead className="text-slate-500">
-              <tr>
-                <th scope="col" className="py-1.5 text-left font-semibold">Month</th>
-                {series.map((s) => <th key={s} scope="col" className="px-2 py-1.5 font-semibold">{s}</th>)}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-white/5">
-              {stacked.months.map((x) => (
-                <tr key={x.m}>
-                  <th scope="row" className="py-1.5 text-left font-medium">{long(x.m)}</th>
-                  {series.map((s) => <td key={s} className="px-2 py-1.5">{formatNumber(x.parts[s] || 0)}</td>)}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <>
-          <div className="relative mt-4 flex h-56 items-end gap-1 border-b border-slate-200 dark:border-white/10 sm:gap-2" onMouseLeave={() => setHover(-1)}>
-            {stacked.months.map((x, i) => {
-              const t = totalOf(x);
-              const topIdx = series.reduce((last, s, k) => (x.parts[s] ? k : last), -1); // the top segment gets the rounded end
-              return (
-                <div
-                  key={x.m}
-                  tabIndex={0}
-                  role="img"
-                  aria-label={`${long(x.m)}: ${series.map((s) => `${s} ${formatNumber(x.parts[s] || 0)}`).join(', ')}`}
-                  onMouseEnter={() => setHover(i)}
-                  onFocus={() => setHover(i)}
-                  onBlur={() => setHover(-1)}
-                  className="relative flex h-full flex-1 flex-col justify-end outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-                >
-                  {hover === i && (
-                    <Tip>
-                      <b>{long(x.m)}</b> · {formatNumber(t)} ads
-                      {series.filter((s) => x.parts[s]).map((s) => (
-                        <span key={s} className="mt-0.5 flex items-center gap-1.5"><span className={cn('h-2 w-2 rounded-sm', color(s))} />{s}: {formatNumber(x.parts[s])}</span>
-                      ))}
-                    </Tip>
-                  )}
-                  {/* segments with a 2px surface gap, rounded only at the top */}
-                  <div className="flex w-full flex-col-reverse gap-[2px]" style={{ height: `${(t / max) * 100}%` }}>
-                    {series.map((s, k) =>
-                      x.parts[s] ? (
-                        <div key={s} className={cn('w-full', color(s), k === topIdx && 'rounded-t-[4px]', hover === i && 'brightness-110')} style={{ flexGrow: x.parts[s], flexBasis: 0, minHeight: 2 }} />
-                      ) : null,
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-          <div className="mt-1.5 flex gap-1 sm:gap-2" aria-hidden="true">
-            {stacked.months.map((x, i) => (
-              <span key={x.m} className="flex-1 text-center text-[10px] text-slate-500">{i % every === 0 ? short(x.m) : ''}</span>
-            ))}
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
-function Categories({ rows, more, picked, onPick, projectId }) {
+function Categories({ rows, picked, onPick, projectId }) {
   const [all, setAll] = useState(false);
   const shown = all ? rows : rows.slice(0, 15);
-  const max = Math.max(1, ...rows.map((r) => r.ads));
+  const max = Math.max(1, ...rows.map((r) => r.advertisers));
   return (
     <div>
-      <ul className="space-y-2.5">
+      <ul className="space-y-3">
         {shown.map((r) => (
           <li key={r.name}>
             <div className="flex items-baseline justify-between gap-3 text-sm">
@@ -184,16 +83,16 @@ function Categories({ rows, more, picked, onPick, projectId }) {
                 {r.name}
               </button>
               <span className="shrink-0 text-xs tabular-nums text-slate-500">
-                <b className="text-slate-800 dark:text-slate-100">{formatNumber(r.ads)}</b> ads · {formatNumber(r.advertisers)} advertisers · {formatNumber(r.live)} live now · {formatNumber(r.leads)} leads
+                <b className="text-slate-800 dark:text-slate-100">{formatNumber(r.advertisers)}</b> pages advertising · {formatNumber(r.known)} ads known
               </span>
             </div>
             <div className="mt-1 flex items-center gap-2">
               <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100 dark:bg-white/10">
-                <div className="h-full rounded-full bg-indigo-500 dark:bg-indigo-400" style={{ width: `${Math.max(r.ads ? 1 : 0, (r.ads / max) * 100)}%` }} />
+                <div className="h-full rounded-full bg-indigo-500 dark:bg-indigo-400" style={{ width: `${Math.max(r.advertisers ? 1 : 0, (r.advertisers / max) * 100)}%` }} />
               </div>
               {r.name !== 'No category' && (
-                <Link to={`/leads?${qs({ cat: r.name, project: projectId })}`} className="text-[11px] font-semibold text-slate-500 hover:text-indigo-600" aria-label={`Open the ${r.name} leads`}>
-                  Leads <ArrowRight className="inline h-3 w-3" aria-hidden="true" />
+                <Link to={`/leads?${qs({ cat: r.name, project: projectId })}`} className="shrink-0 text-[11px] font-semibold text-slate-500 hover:text-indigo-600" aria-label={`Open the ${r.name} leads`}>
+                  {formatNumber(r.leads)} leads <ArrowRight className="inline h-3 w-3" aria-hidden="true" />
                 </Link>
               )}
             </div>
@@ -205,16 +104,14 @@ function Categories({ rows, more, picked, onPick, projectId }) {
           {all ? 'Show fewer' : `Show all ${rows.length}`}
         </button>
       )}
-      {more > 0 && all && <p className="mt-1 text-[11px] text-slate-400">+ {formatNumber(more)} smaller categories</p>}
     </div>
   );
 }
 
 export default function AdAnalysis({ projectId, category = '', onCategory }) {
   const now = bdMonth();
-  const [range, setF] = useState({ from: shift(now, -11), to: now });
-  const f = { ...range, category };
-  const [metric, setMetric] = useState('ads');
+  // empty = the server picks: from when collecting started (at most a year back) to this month
+  const [range, setRange] = useState({ from: '', to: '' });
   const [d, setD] = useState(null);
   useEffect(() => {
     let live = true;
@@ -224,24 +121,24 @@ export default function AdAnalysis({ projectId, category = '', onCategory }) {
       live = false;
     };
   }, [range, category, projectId]);
-  const preset = (n) => setF((x) => ({ ...x, from: shift(now, -(n - 1)), to: now }));
-  const months = (() => {
-    const [a, b] = [f.from, f.to].map((m) => m.split('-').map(Number));
-    return (b[0] - a[0]) * 12 + (b[1] - a[1]) + 1;
-  })();
+  const from = range.from || d?.from || '';
+  const to = range.to || d?.to || now;
+  const months = d?.months?.length || 0;
+  const preset = (n) => setRange({ from: shift(now, -(n - 1)), to: now });
   const t = d?.totals;
+  const stale = t ? Math.max(0, t.live - t.freshLive) : 0;
 
   return (
     <div className="space-y-5">
-      {/* filters: one row above the charts */}
-      <section className="card flex flex-wrap items-end gap-3 p-4" aria-label="Filters">
+      {/* the months */}
+      <section className="card flex flex-wrap items-end gap-3 p-4" aria-label="Months">
         <div>
           <label htmlFor="an-from" className="label">From</label>
-          <input id="an-from" type="month" className="input h-10 w-auto" value={f.from} max={f.to} onChange={(e) => e.target.value && setF((x) => ({ ...x, from: e.target.value }))} />
+          <input id="an-from" type="month" className="input h-10 w-auto" value={from} max={to} onChange={(e) => e.target.value && setRange({ from: e.target.value, to })} />
         </div>
         <div>
           <label htmlFor="an-to" className="label">To</label>
-          <input id="an-to" type="month" className="input h-10 w-auto" value={f.to} min={f.from} max={now} onChange={(e) => e.target.value && setF((x) => ({ ...x, to: e.target.value }))} />
+          <input id="an-to" type="month" className="input h-10 w-auto" value={to} min={from} max={now} onChange={(e) => e.target.value && setRange({ from, to: e.target.value })} />
         </div>
         <div className="flex gap-1 pb-0.5" role="group" aria-label="Quick range">
           {PRESETS.map((n) => (
@@ -249,17 +146,16 @@ export default function AdAnalysis({ projectId, category = '', onCategory }) {
               key={n}
               type="button"
               onClick={() => preset(n)}
-              aria-pressed={f.to === now && months === n}
-              className={cn('h-9 rounded-lg px-2.5 text-xs font-semibold transition', f.to === now && months === n ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-white/5 dark:text-slate-300')}
+              aria-pressed={range.to === now && months === n}
+              className={cn('h-9 rounded-lg px-2.5 text-xs font-semibold transition', range.to === now && months === n ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-white/5 dark:text-slate-300')}
             >
               {n} mo
             </button>
           ))}
         </div>
-        {/* the category is chosen at the top of the page (Category), or by clicking one in the list below */}
-        {f.category && (
+        {category && (
           <Button variant="ghost" size="sm" onClick={() => onCategory('')}>
-            <X className="h-3.5 w-3.5" aria-hidden="true" /> {f.category}
+            <X className="h-3.5 w-3.5" aria-hidden="true" /> {category}
           </Button>
         )}
       </section>
@@ -270,22 +166,33 @@ export default function AdAnalysis({ projectId, category = '', onCategory }) {
         <p className="card p-6 text-sm text-rose-600">Could not load the analysis — try again.</p>
       ) : (
         <>
+          {d.from < d.collectedFrom && (
+            <p className="flex items-start gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-100">
+              <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                You started collecting in <b>{long(d.collectedFrom)}</b>. The months before it are not complete: they only show pages that were still advertising when we found them.
+              </span>
+            </p>
+          )}
+
+          {/* the four numbers — each one counted, nothing guessed */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <KpiCard label="Leads in view" value={t.leads} icon={Users} sub={`${formatNumber(t.withData)} with Ad Library data`} share={t.leads ? (t.withData / t.leads) * 100 : 0} />
-            <KpiCard label="Advertisers in range" value={t.advertisers} icon={Megaphone} tone="emerald" sub={`ran ads between ${short(d.from)} and ${short(d.to)}`} share={t.leads ? (t.advertisers / t.leads) * 100 : 0} />
-            <KpiCard label="Ads running (sum of months)" value={t.ads} icon={Megaphone} tone="blue" sub={`about ${formatNumber(Math.round(t.ads / Math.max(1, d.months.length)))} a month`} />
-            <KpiCard label="Categories" value={t.categories} icon={Tags} tone="amber" sub={f.category ? 'one category chosen' : 'in the leads in view'} />
+            <KpiCard label="Leads" value={t.leads} icon={Users} sub={`${formatNumber(t.withData)} with Ad Library data`} share={t.leads ? (t.withData / t.leads) * 100 : 0} />
+            <KpiCard label="Pages advertising" value={t.advertisers} icon={Megaphone} tone="emerald" sub={`seen running ads, ${short(d.from)} – ${short(d.to)}`} />
+            <KpiCard label="Ads we know" value={t.knownAds} icon={Megaphone} tone="blue" sub="each ad counted once" />
+            <KpiCard label="Running ads lately" value={t.freshLive} icon={Radar} tone="amber" sub={`seen in the last ${d.freshDays} days`} />
           </div>
 
+          {/* the status as last seen, and how old it is */}
           <section className="card p-5" aria-labelledby="an-status">
-            <h3 id="an-status" className="font-display font-bold">Ad status now</h3>
+            <h3 id="an-status" className="font-display font-bold">Ad status — as last seen</h3>
             <div className="mt-3 flex h-3 gap-[2px] overflow-hidden rounded-full" aria-hidden="true">
               {AD_STATUS_ORDER.map((k) => (t[k] ? <div key={k} className={cn('h-full', AD_STATUS[k].dot)} style={{ width: `${(t[k] / Math.max(1, t.leads)) * 100}%` }} /> : null))}
             </div>
             <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {AD_STATUS_ORDER.map((k) => (
+              {AD_STATUS_ORDER.filter((k) => t[k] > 0).map((k) => (
                 <li key={k}>
-                  <Link to={`/leads?${qs({ ads: k, project: projectId, cat: f.category === 'No category' ? '' : f.category })}`} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-slate-50 dark:hover:bg-white/5">
+                  <Link to={`/leads?${qs({ ads: k, project: projectId, cat: category === 'No category' ? '' : category })}`} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-slate-50 dark:hover:bg-white/5">
                     <span className={cn('h-2.5 w-2.5 rounded-full', AD_STATUS[k].dot)} aria-hidden="true" />
                     <span className="flex-1 text-slate-600 dark:text-slate-300">{AD_STATUS[k].label}</span>
                     <b className="tabular-nums">{formatNumber(t[k])}</b>
@@ -293,43 +200,36 @@ export default function AdAnalysis({ projectId, category = '', onCategory }) {
                 </li>
               ))}
             </ul>
-          </section>
-
-          <section className="card p-5" aria-labelledby="an-months">
-            <div className="flex flex-wrap items-center gap-2">
-              <div>
-                <h3 id="an-months" className="font-display font-bold">{metric === 'ads' ? 'Ads running, month by month' : 'Advertisers, month by month'}</h3>
-                <p className="text-xs text-slate-500">{long(d.from)} – {long(d.to)}{f.category ? ` · ${f.category}` : ''}</p>
-              </div>
-              <div className="ml-auto inline-flex rounded-lg bg-slate-100 p-0.5 dark:bg-white/5" role="group" aria-label="Measure">
-                {[['ads', 'Ads'], ['advertisers', 'Advertisers']].map(([k, l]) => (
-                  <button key={k} type="button" aria-pressed={metric === k} onClick={() => setMetric(k)} className={cn('rounded-md px-3 py-1 text-xs font-semibold', metric === k ? 'bg-white text-indigo-700 shadow-sm dark:bg-slate-800 dark:text-indigo-200' : 'text-slate-500')}>
-                    {l}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="mt-4">{d.perMonth.some((r) => r.ads) ? <MonthColumns rows={d.perMonth} metric={metric} /> : <p className="py-10 text-center text-sm text-slate-500">No ads recorded in these months.</p>}</div>
-          </section>
-
-          <div className="grid gap-5 xl:grid-cols-2">
-            <section className="card p-5" aria-labelledby="an-cats">
-              <h3 id="an-cats" className="font-display font-bold">Categories <span className="text-xs font-semibold text-slate-400">({formatNumber(t.categories)})</span></h3>
-              <p className="mb-4 text-xs text-slate-500">By ads running in the range. Click a category to see only it.</p>
-              {d.categories.length ? <Categories rows={d.categories} more={d.moreCategories} picked={f.category} onPick={(c) => onCategory?.(c)} projectId={projectId} /> : <p className="text-sm text-slate-500">No categories.</p>}
-            </section>
-            {!f.category && d.stacked.series.length > 1 && (
-              <section className="card p-5" aria-labelledby="an-stack">
-                <h3 id="an-stack" className="font-display font-bold">The biggest categories, month by month</h3>
-                <p className="mb-3 text-xs text-slate-500">Ads running — the top 5 categories, the rest as Other.</p>
-                <StackedMonths stacked={d.stacked} />
-              </section>
+            {stale > 0 && (
+              <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-amber-50 px-4 py-2.5 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+                <span>
+                  <b>{formatNumber(stale)}</b> of the {formatNumber(t.live)} “Live ads” were last seen more than {d.freshDays} days ago — some may have stopped.
+                </span>
+                <Link to={`/ad-tracker?${qs({ project: projectId, cat: category })}`} className="font-semibold underline">Check them again</Link>
+              </p>
             )}
-          </div>
-          <p className="text-[11px] text-slate-400">
-            “Ads running” adds up, for every month, the ads each page was seen running (from searches and checks) — a page running 10 ads for 3 months counts 30.
-            The history covers the last 24 months.
-          </p>
+          </section>
+
+          {/* pages running ads, month by month */}
+          <section className="card p-5" aria-labelledby="an-months">
+            <h3 id="an-months" className="font-display font-bold">Pages running ads, month by month</h3>
+            <p className="text-xs text-slate-500">{long(d.from)} – {long(d.to)}{category ? ` · ${category}` : ''}</p>
+            <div className="mt-4">
+              {d.perMonth.some((r) => r.advertisers) ? (
+                <MonthColumns rows={d.perMonth} collectedFrom={d.collectedFrom} partialMonth={d.partialMonth} />
+              ) : (
+                <p className="py-10 text-center text-sm text-slate-500">No page was seen running ads in these months.</p>
+              )}
+            </div>
+            {d.partialMonth && <p className="mt-2 text-[11px] text-slate-500">* {long(d.partialMonth)} is not over yet.</p>}
+          </section>
+
+          {/* the categories */}
+          <section className="card p-5" aria-labelledby="an-cats">
+            <h3 id="an-cats" className="font-display font-bold">Categories <span className="text-xs font-semibold text-slate-400">({formatNumber(t.categories)})</span></h3>
+            <p className="mb-4 text-xs text-slate-500">Most pages advertising first. Click a category to see only it.</p>
+            {d.categories.length ? <Categories rows={d.categories} picked={category} onPick={(c) => onCategory?.(c)} projectId={projectId} /> : <p className="text-sm text-slate-500">No categories.</p>}
+          </section>
         </>
       )}
     </div>

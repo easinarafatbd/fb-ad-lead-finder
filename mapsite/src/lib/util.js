@@ -26,6 +26,15 @@ export function ago(iso) {
   return `${Math.round(min / 1440)} days ago`;
 }
 export const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+/** A rounded count for free accounts ("38K+", "920+"): the picture, not the data. Plans see the exact numbers. */
+export function about(n) {
+  const v = Number(n) || 0;
+  if (v >= 1e6) return `${Math.floor(v / 1e5) / 10}M+`;
+  if (v >= 1e4) return `${Math.floor(v / 1e3)}K+`;
+  if (v >= 1e3) return `${Math.floor(v / 100) / 10}K+`;
+  if (v >= 100) return `${Math.floor(v / 10) * 10}+`;
+  return String(v);
+}
 
 /** One colour per category (the last one, "Other", is grey) — the same rule as the admin map. */
 // One meaning per colour: a dot's colour is its category's family (8 families + Other), shown in the map's legend.

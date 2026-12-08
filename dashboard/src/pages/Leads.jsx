@@ -3,8 +3,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { countryName } from '../components/CountryPicker';
 import { toast } from 'sonner';
 import {
-  ArrowDownWideNarrow, AtSign, Check, ChevronDown, ChevronLeft, ChevronRight, CloudUpload, Download, ExternalLink, Globe, MessageCircle, Pencil, Phone, PhoneOff,
-  Clock, Lightbulb, Lock, MapPin, Plus, RotateCcw, RotateCw, Search, SlidersHorizontal, Trash2, Users, X,
+  ArrowDownWideNarrow, AtSign, Check, ChevronDown, ChevronLeft, ChevronRight, CloudUpload, ExternalLink, Globe, MessageCircle, Pencil, Phone, PhoneOff,
+  Clock, Crown, FileSpreadsheet, FileText, Lightbulb, Lock, MapPin, Megaphone, Plus, Store, RotateCcw, RotateCw, Search, SlidersHorizontal, Trash2, Users, X,
 } from 'lucide-react';
 import { AD_STATUS, AD_STATUS_ORDER, AdMonths, AdStatusTag, adStatusOf } from '../components/AdStatus';
 import { api, qs } from '../lib/api';
@@ -12,6 +12,7 @@ import { STATUSES, cn, formatNumber, host, safeUrl } from '../lib/utils';
 import { Badge, Button, EmptyState, Modal, PageHeader, Skeleton } from '../components/ui';
 import { useStats } from '../components/Layout';
 import { usePerk } from '../components/PlanGate';
+import { BlurredRows, LockedCell, LockedStrip } from '../components/LockedLeads';
 
 const SCRAPE_TONE = { done: 'emerald', pending: 'amber', working: 'indigo', failed: 'rose', stopped: 'slate' };
 const STATUS_TONE = { New: 'slate', Contacted: 'indigo', Interested: 'emerald', 'Not Interested': 'rose', Closed: 'amber' };
@@ -131,7 +132,7 @@ function LeadForm({ lead, onClose, onSaved }) {
 }
 
 // ---------------- shortlist: filters & sort ----------------
-const EMPTY = { q: '', kw: '', status: '', need: '', has: '', scrape: '', cat: '', country: '', minFollowers: '', minAds: '', days: '', via: '', format: '', site: '', platform: '', minRunDays: '', offer: '', source: '', ads: '', project: '', day: '', sort: 'updatedAt', dir: 'desc' };
+const EMPTY = { q: '', kw: '', status: '', need: '', has: '', scrape: '', cat: '', country: '', minFollowers: '', minAds: '', days: '', via: '', format: '', site: '', platform: '', minRunDays: '', offer: '', source: '', ads: '', project: '', day: '', seen: '', sort: 'updatedAt', dir: 'desc' };
 const SORT_OPTIONS = [
   ['updatedAt:desc', 'Recently updated'],
   ['contacts:desc', 'Most contacts (phone + email)'],
@@ -150,6 +151,34 @@ const CHIPS = [
   ['email', 'Email', AtSign, 'blue'],
   ['website', 'Website', Globe, 'indigo'],
 ];
+// the glossy gradient of each chip's little icon tile
+const TILE = {
+  emerald: 'from-emerald-400 to-teal-600 shadow-[0_4px_10px_-4px_rgba(16,185,129,0.8)]',
+  green: 'from-green-400 to-emerald-600 shadow-[0_4px_10px_-4px_rgba(34,197,94,0.8)]',
+  blue: 'from-sky-400 to-blue-600 shadow-[0_4px_10px_-4px_rgba(59,130,246,0.8)]',
+  indigo: 'from-indigo-400 to-violet-600 shadow-[0_4px_10px_-4px_rgba(99,102,241,0.8)]',
+  slate: 'from-slate-300 to-slate-500 shadow-[0_4px_10px_-4px_rgba(71,85,105,0.6)]',
+};
+/** A small glossy "3D" icon tile (same look as Icon3D, chip-sized). */
+function MiniTile({ icon: I, tone, className }) {
+  return (
+    <span className={cn('relative inline-flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-gradient-to-br text-white', TILE[tone], className)}>
+      <span aria-hidden="true" className="pointer-events-none absolute inset-x-[12%] top-[6%] h-[45%] rounded-[inherit] bg-gradient-to-b from-white/50 to-white/0" />
+      <I className="relative h-3.5 w-3.5 drop-shadow-[0_1px_1px_rgba(0,0,0,0.25)]" strokeWidth={2.4} aria-hidden="true" />
+    </span>
+  );
+}
+// the extra filters, in three labelled groups; each dropdown gets a short label above it
+const FILTER_GROUPS = [
+  { title: 'The lead', icon: Users, tone: 'indigo', keys: ['source', 'kw', 'status', 'days', 'country', 'scrape'] },
+  { title: 'Their ads', icon: Megaphone, tone: 'emerald', keys: ['ads', 'minAds', 'minRunDays', 'format', 'offer', 'via'] },
+  { title: 'The business', icon: Store, tone: 'blue', keys: ['minFollowers', 'site', 'platform'] },
+];
+const FILTER_LABEL = {
+  source: 'Found from', kw: 'Keyword', status: 'Status', days: 'Added', country: 'Country', scrape: 'Read state',
+  ads: 'Ad status', minAds: 'Number of ads', minRunDays: 'Advertising for', format: 'Ad format', offer: 'Offer', via: 'Takes orders by',
+  minFollowers: 'Followers', site: 'Website', platform: 'Site platform',
+};
 const CHIP_ON = {
   emerald: 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-200',
   green: 'border-green-300 bg-green-50 text-green-800 dark:border-green-500/40 dark:bg-green-500/15 dark:text-green-200',
@@ -181,6 +210,8 @@ const SELECTS = (meta) => [
 ];
 /** Days since the first ad started (YYYY-MM-DD) — counted today, so it is always current. */
 const runDays = (d) => (d && !Number.isNaN(Date.parse(d)) ? Math.max(0, Math.floor((Date.now() - Date.parse(d)) / 86400e3)) : null);
+// one segment of the export group in the header
+const SEG = 'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-wait disabled:opacity-50 dark:text-slate-200 dark:hover:bg-white/10';
 const initials = (n) => (n || '?').trim().slice(0, 1).toUpperCase();
 const AVATAR = ['from-indigo-500 to-violet-500', 'from-emerald-500 to-teal-500', 'from-amber-500 to-orange-500', 'from-sky-500 to-blue-500', 'from-rose-500 to-pink-500'];
 const avatarTone = (s) => AVATAR[[...(s || '')].reduce((a, c) => a + c.charCodeAt(0), 0) % AVATAR.length];
@@ -190,8 +221,11 @@ export default function Leads() {
   const canExcel = usePerk('excelExport');
   const canSheet = usePerk('sheetSync');
   const navigateTo = useNavigate();
-  const locked = (what) => toast.message(` is not in your plan`, { description: 'CSV export works on every plan.', action: { label: 'See plans', onClick: () => navigateTo('/billing') } });
+  const locked = (what) => toast.message(`${what} is not in your plan`, { description: 'CSV export works on every plan.', action: { label: 'See plans', onClick: () => navigateTo('/billing') } });
   const { stats, refresh: refreshStats } = useStats();
+  // Ad insights come with a paid plan (server: billing.js insightsLockedFor) — the button stays, with a lock
+  const acct = stats?.account;
+  const insightsLocked = !!acct && !acct.unlimited && (acct.plan === 'free' || acct.planStatus === 'expired');
   // which export is running ('csv' | 'xlsx' | 'sheet'): its button spins, the others wait
   const [exporting, setExporting] = useState(null);
   const [meta, setMeta] = useState({ keywords: [], countries: [] });
@@ -282,6 +316,8 @@ export default function Leads() {
     filters.has && filters.has !== 'none' && ['has', `Has ${filters.has}`],
     filters.cat && ['cat', `Category: ${filters.cat}`],
     filters.project && ['project', projectName ? `Project: ${projectName}` : 'One project'],
+    // from the Ad Tracker: when the ad status was last seen
+    filters.seen && ['seen', filters.seen === 'recent' ? 'Seen in the last 15 days' : 'Last seen over 15 days ago'],
     // a day from the Ad Tracker calendar
     filters.day && ['day', `Found on ${new Date(`${filters.day}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}`],
     ...SELECTS(meta)
@@ -333,7 +369,9 @@ export default function Leads() {
   const total = data?.total || 0;
   const from = total ? (page - 1) * per + 1 : 0;
   const to = Math.min(total, page * per);
-  const allSel = items.length > 0 && items.every((l) => selected.has(l.pageId));
+  // locked leads (not paid for) can't be selected — there is nothing of them to act on
+  const selectable = items.filter((l) => !l.locked && !l.unavailable);
+  const allSel = selectable.length > 0 && selectable.every((l) => selected.has(l.pageId));
   const today = new Date().toISOString().slice(0, 10);
 
   // the file is made on the server (any number of leads), its progress shown here, then downloaded straight to disk
@@ -396,54 +434,65 @@ export default function Leads() {
         subtitle={`${formatNumber(stats?.total ?? total)} leads · across all projects`}
         actions={
           <>
-            <Button onClick={() => setEdit(null)}><Plus className="h-4 w-4" /> Add lead</Button>
             <Button
-              title={canSheet ? 'Send the leads to your Google Sheet' : 'Google Sheet sync is not in your plan'}
-              loading={exporting === 'sheet'}
-              disabled={!!exporting && exporting !== 'sheet'}
-              onClick={async () => {
-                if (!canSheet) return locked('Google Sheet sync');
-                setExporting('sheet');
-                const t = toast.loading('Syncing to Google Sheet…', { description: 'This can take a minute for many leads — keep this tab open.' });
-                try {
-                  const r = await api('/sheet/sync', { method: 'POST', body: {} });
-                  toast.success(`Sheet sync ✓ ${r.inserted} new, ${r.updated} updated`, { id: t, description: undefined });
-                } catch (e) {
-                  toast.error(e.message, { id: t, description: undefined });
-                } finally {
-                  setExporting(null);
-                }
-              }}
-            >
-              {exporting === 'sheet' ? 'Syncing…' : <>{canSheet ? <CloudUpload className="h-4 w-4" /> : <Lock className="h-4 w-4 text-slate-400" />} Sheet</>}
-            </Button>
-            <Button
-              title="Hooks, offers, prices, formats and top advertisers of the leads in view (all leads when no filter is on)"
+              title={insightsLocked ? 'Ad insights come with a paid plan — see plans' : 'Hooks, offers, prices, formats and top advertisers of the leads in view (all leads when no filter is on)'}
+              className={insightsLocked ? 'text-slate-500' : undefined}
               onClick={() => {
+                if (insightsLocked) {
+                  toast.message('Ad insights come with a paid plan', { description: 'See the hooks, offers, prices and top advertisers of your leads — upgrade to unlock.', action: { label: 'See plans', onClick: () => navigateTo('/billing') } });
+                  return;
+                }
                 const { sort, dir, ...f } = query;
                 const s = qs(f);
                 navigateTo(`/leads/insights${s ? `?${s}` : ''}`);
               }}
             >
-              <Lightbulb className="h-4 w-4 text-amber-500" /> Ad insights
+              {insightsLocked ? <Lock className="h-4 w-4 text-slate-400" /> : <Lightbulb className="h-4 w-4 text-amber-500" />} Ad insights
+              {insightsLocked && (
+                <span className="ml-0.5 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-700 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30">
+                  <Crown className="h-3 w-3" aria-hidden="true" /> Upgrade
+                </span>
+              )}
             </Button>
-            <Button
-              title="Download as CSV"
-              loading={exporting === 'csv'}
-              disabled={!!exporting && exporting !== 'csv'}
-              onClick={() => runExport('csv')}
-            >
-              {exporting === 'csv' ? 'Preparing…' : 'CSV'}
-            </Button>
-            <Button
-              variant={canExcel ? 'primary' : undefined}
-              title={canExcel ? 'Download as Excel' : 'Excel export is not in your plan — CSV is'}
-              loading={exporting === 'xlsx'}
-              disabled={!!exporting && exporting !== 'xlsx'}
-              onClick={() => (canExcel ? runExport('xlsx') : locked('Excel export'))}
-            >
-              {exporting === 'xlsx' ? 'Preparing…' : <>{canExcel ? <Download className="h-4 w-4" /> : <Lock className="h-4 w-4 text-slate-400" />} Excel</>}
-            </Button>
+            {/* the three ways out, as one group */}
+            <div role="group" aria-label="Export" className="inline-flex h-10 items-center rounded-full bg-white p-1 shadow-[0_1px_2px_rgba(24,22,42,0.05)] ring-1 ring-inset ring-slate-200 dark:bg-white/5 dark:ring-white/10">
+              <button
+                type="button"
+                className={SEG}
+                title={canSheet ? 'Send the leads to your Google Sheet' : 'Google Sheet sync is not in your plan'}
+                disabled={!!exporting}
+                onClick={async () => {
+                  if (!canSheet) return locked('Google Sheet sync');
+                  setExporting('sheet');
+                  const t = toast.loading('Syncing to Google Sheet…', { description: 'This can take a minute for many leads — keep this tab open.' });
+                  try {
+                    const r = await api('/sheet/sync', { method: 'POST', body: {} });
+                    toast.success(`Sheet sync ✓ ${r.inserted} new, ${r.updated} updated`, { id: t, description: undefined });
+                  } catch (e) {
+                    toast.error(e.message, { id: t, description: undefined });
+                  } finally {
+                    setExporting(null);
+                  }
+                }}
+              >
+                {canSheet ? <CloudUpload className="h-4 w-4 text-emerald-600" /> : <Lock className="h-3.5 w-3.5 text-slate-400" />} {exporting === 'sheet' ? 'Syncing…' : 'Sheet'}
+              </button>
+              <span className="h-5 w-px bg-slate-200 dark:bg-white/10" aria-hidden="true" />
+              <button type="button" className={SEG} title="Download as CSV" disabled={!!exporting} onClick={() => runExport('csv')}>
+                <FileText className="h-4 w-4 text-sky-600" /> {exporting === 'csv' ? 'Preparing…' : 'CSV'}
+              </button>
+              <span className="h-5 w-px bg-slate-200 dark:bg-white/10" aria-hidden="true" />
+              <button
+                type="button"
+                className={SEG}
+                title={canExcel ? 'Download as Excel' : 'Excel export is not in your plan — CSV is'}
+                disabled={!!exporting}
+                onClick={() => (canExcel ? runExport('xlsx') : locked('Excel export'))}
+              >
+                {canExcel ? <FileSpreadsheet className="h-4 w-4 text-emerald-600" /> : <Lock className="h-3.5 w-3.5 text-slate-400" />} {exporting === 'xlsx' ? 'Preparing…' : 'Excel'}
+              </button>
+            </div>
+            <Button variant="primary" onClick={() => setEdit(null)}><Plus className="h-4 w-4" /> Add lead</Button>
           </>
         }
       />
@@ -501,7 +550,7 @@ export default function Leads() {
 
         {/* must have */}
         <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 bg-slate-50/50 px-4 py-3 dark:border-white/[0.06] dark:bg-white/[0.02] sm:px-5">
-          <span className="mr-1 text-[11px] font-bold uppercase tracking-[0.1em] text-slate-400">Has</span>
+          <span className="mr-1 text-[11px] font-bold uppercase tracking-[0.1em] text-slate-400">Must have</span>
           {CHIPS.map(([k, label, Icon, tone]) => {
             const on = needs.includes(k);
             return (
@@ -510,11 +559,11 @@ export default function Leads() {
                 onClick={() => toggleNeed(k)}
                 aria-pressed={on}
                 className={cn(
-                  'inline-flex h-9 items-center gap-1.5 rounded-full border pl-3 pr-1.5 text-sm font-semibold transition',
+                  'inline-flex h-10 items-center gap-2 rounded-full border pl-1.5 pr-1.5 text-sm font-semibold transition hover:-translate-y-px',
                   on ? CHIP_ON[tone] : 'border-slate-200 bg-white text-slate-600 shadow-[0_1px_2px_rgba(24,22,42,0.04)] hover:border-indigo-200 hover:text-slate-900 dark:border-white/10 dark:bg-white/5 dark:text-slate-300',
                 )}
               >
-                {on ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <Icon className="h-3.5 w-3.5" aria-hidden="true" />}
+                <MiniTile icon={on ? Check : Icon} tone={tone} />
                 {label}
                 <span className={cn('rounded-full px-2 py-0.5 text-[11px] tabular-nums', on ? 'bg-white/60 dark:bg-white/10' : 'bg-slate-100 text-slate-500 dark:bg-white/10 dark:text-slate-400')}>
                   {counts ? formatNumber(counts[k]) : '…'}
@@ -527,33 +576,65 @@ export default function Leads() {
             onClick={toggleNone}
             aria-pressed={filters.has === 'none'}
             className={cn(
-              'inline-flex h-9 items-center gap-1.5 rounded-full border pl-3 pr-1.5 text-sm font-semibold transition',
+              'inline-flex h-10 items-center gap-2 rounded-full border pl-1.5 pr-1.5 text-sm font-semibold transition hover:-translate-y-px',
               filters.has === 'none' ? CHIP_ON.slate : 'border-dashed border-slate-300 bg-white/60 text-slate-500 hover:border-slate-400 dark:border-white/15 dark:bg-transparent',
             )}
           >
-            <PhoneOff className="h-3.5 w-3.5" aria-hidden="true" /> No contact
+            <MiniTile icon={PhoneOff} tone="slate" /> No contact
             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] tabular-nums text-slate-500 dark:bg-white/10 dark:text-slate-400">{counts ? formatNumber(counts.none) : '…'}</span>
           </button>
         </div>
 
         {/* keyword, status, followers, ads, date, category… */}
         {(moreOpen || SELECTS(meta).some(([k]) => filters[k]) || filters.cat) && (
-          <div className="grid gap-2.5 border-t border-slate-100 px-4 py-4 dark:border-white/[0.06] sm:grid-cols-2 sm:px-5 lg:grid-cols-4">
-            {SELECTS(meta).map(([k, all, opts]) => (
-              <select key={k} className={cn('input', filters[k] && 'border-indigo-300 bg-indigo-50/60 font-semibold text-indigo-800 dark:bg-indigo-500/10 dark:text-indigo-200')} aria-label={all} value={filters[k]} onChange={(e) => setFilter(k, e.target.value)}>
-                <option value="">{all}</option>
-                {opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-              </select>
-            ))}
-            <input
-              key={`cat-${filters.cat}`}
-              className={cn('input', filters.cat && 'border-indigo-300 bg-indigo-50/60 font-semibold dark:bg-indigo-500/10')}
-              placeholder="Category contains… (e.g. Restaurant)"
-              aria-label="Category"
-              defaultValue={filters.cat}
-              onKeyDown={(e) => e.key === 'Enter' && setFilter('cat', e.currentTarget.value.trim())}
-              onBlur={(e) => e.target.value.trim() !== filters.cat && setFilter('cat', e.target.value.trim())}
-            />
+          <div className="grid gap-4 border-t border-slate-100 bg-gradient-to-b from-slate-50/60 to-transparent px-4 py-5 dark:border-white/[0.06] dark:from-white/[0.02] sm:px-5 lg:grid-cols-3">
+            {FILTER_GROUPS.map((g) => {
+              const sel = SELECTS(meta).filter(([k]) => g.keys.includes(k));
+              const on = sel.filter(([k]) => filters[k]).length + (g.title === 'The business' && filters.cat ? 1 : 0);
+              return (
+                <fieldset key={g.title} className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_2px_rgba(24,22,42,0.04)] dark:border-white/10 dark:bg-white/[0.03]">
+                  <legend className="sr-only">{g.title}</legend>
+                  <div className="mb-3 flex items-center gap-2.5">
+                    <MiniTile icon={g.icon} tone={g.tone} className="h-8 w-8 rounded-xl" />
+                    <p className="text-[14px] font-bold text-slate-900 dark:text-white">{g.title}</p>
+                    {on > 0 && <span className="ml-auto rounded-full bg-indigo-600 px-2 py-0.5 text-[11px] font-bold tabular-nums text-white">{on} on</span>}
+                  </div>
+                  <div className="grid grid-cols-2 gap-x-2.5 gap-y-3">
+                    {sel.map(([k, all, opts]) => (
+                      <label key={k} className="min-w-0">
+                        <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">{FILTER_LABEL[k] || all}</span>
+                        <select
+                          className={cn(
+                            'h-10 w-full cursor-pointer truncate rounded-xl border bg-white px-3 text-[13px] font-medium text-slate-700 transition hover:border-slate-300 focus:border-indigo-400 focus:outline-none focus:ring-4 focus:ring-indigo-500/15 dark:bg-white/5 dark:text-slate-200',
+                            filters[k] ? 'border-indigo-300 bg-indigo-50/70 font-semibold text-indigo-800 dark:border-indigo-500/40 dark:bg-indigo-500/10 dark:text-indigo-200' : 'border-slate-200 dark:border-white/10',
+                          )}
+                          aria-label={FILTER_LABEL[k] || all}
+                          value={filters[k]}
+                          onChange={(e) => setFilter(k, e.target.value)}
+                        >
+                          <option value="">{all}</option>
+                          {opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                        </select>
+                      </label>
+                    ))}
+                    {g.title === 'The business' && (
+                      <label className="col-span-2 min-w-0">
+                        <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">Category</span>
+                        <input
+                          key={`cat-${filters.cat}`}
+                          className={cn('h-10 w-full rounded-xl border bg-white px-3 text-[13px] text-slate-700 transition placeholder:text-slate-400 hover:border-slate-300 focus:border-indigo-400 focus:outline-none focus:ring-4 focus:ring-indigo-500/15 dark:bg-white/5 dark:text-slate-200', filters.cat ? 'border-indigo-300 bg-indigo-50/70 font-semibold dark:bg-indigo-500/10' : 'border-slate-200 dark:border-white/10')}
+                          placeholder="Contains… e.g. Restaurant (Enter)"
+                          aria-label="Category"
+                          defaultValue={filters.cat}
+                          onKeyDown={(e) => e.key === 'Enter' && setFilter('cat', e.currentTarget.value.trim())}
+                          onBlur={(e) => e.target.value.trim() !== filters.cat && setFilter('cat', e.target.value.trim())}
+                        />
+                      </label>
+                    )}
+                  </div>
+                </fieldset>
+              );
+            })}
           </div>
         )}
 
@@ -601,6 +682,9 @@ export default function Leads() {
         </div>
       )}
 
+      {/* leads found but not paid for: locked until credits unlock them */}
+      {data?.locked > 0 && <LockedStrip count={data.locked} className="mb-3" />}
+
       {!data ? (
         <Skeleton className="h-96" />
       ) : !items.length ? (
@@ -625,13 +709,13 @@ export default function Leads() {
                 <col className="w-14" />
               </colgroup>
               <thead>
-                <tr className="border-b border-slate-200/70 bg-slate-50/80 text-left text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500 dark:border-white/[0.06] dark:bg-white/[0.03] dark:text-slate-400">
+                <tr className="border-b border-slate-200/70 bg-gradient-to-b from-slate-50 to-white text-left text-[11px] font-bold uppercase tracking-[0.08em] text-slate-400 dark:border-white/[0.06] dark:from-white/[0.04] dark:to-transparent dark:text-slate-500">
                   <th className="py-3.5 pl-5 pr-2">
                     <input
                       type="checkbox"
                       aria-label="Select all on this page"
                       checked={allSel}
-                      onChange={(e) => setSelected((s) => { const n = new Set(s); items.forEach((l) => (e.target.checked ? n.add(l.pageId) : n.delete(l.pageId))); return n; })}
+                      onChange={(e) => setSelected((s) => { const n = new Set(s); selectable.forEach((l) => (e.target.checked ? n.add(l.pageId) : n.delete(l.pageId))); return n; })}
                       className="h-4 w-4 cursor-pointer rounded accent-indigo-600"
                     />
                   </th>
@@ -644,7 +728,7 @@ export default function Leads() {
                   <th className="px-3 py-3.5"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-white/[0.05]">
+              <tbody className="divide-y divide-slate-100/80 dark:divide-white/[0.05]">
                 {items.map((l) => {
                   const link = pageLink(l);
                   const open = expanded === l.pageId;
@@ -653,10 +737,28 @@ export default function Leads() {
                   const hasWa = (p) => (l.whatsapp || []).some((w) => w.replace(/\D/g, '').slice(-10) === p.replace(/\D/g, '').slice(-10));
                   // the row shows 2 phones and 2 emails; the rest (and the ad details) when it is opened
                   const more = Math.max(0, (l.phones || []).length - 2) + Math.max(0, (l.emails || []).length - 2) + Math.max(0, extraWa.length - 1);
+                  // not paid for yet: the server sent no name, link or contact — a blurred row with Unlock
+                  if (l.locked || l.unavailable) {
+                    return (
+                      <tr key={l.pageId} className="align-top bg-slate-50/40 dark:bg-white/[0.015]">
+                        <td className="py-3 pl-5 pr-2"><Lock className="mt-1 h-4 w-4 text-slate-300 dark:text-slate-600" aria-label="Locked" /></td>
+                        <td className="px-3 py-4">
+                          <div className="flex gap-3">
+                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-slate-200 text-slate-400 dark:bg-white/10" aria-hidden="true"><Lock className="h-4 w-4" /></span>
+                            <div className="min-w-0 space-y-1.5">
+                              <LockedCell unavailable={l.unavailable} />
+                              <p className="truncate text-xs text-slate-500">{l.category}{l.adCount ? <>{l.category ? ' · ' : ''}{l.adCount} ads</> : null}</p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-3 py-3" colSpan={6}>{!l.unavailable && <BlurredRows rows={2} className="pt-1" />}</td>
+                      </tr>
+                    );
+                  }
                   return (
                     <Fragment key={l.pageId}>
-                      <tr className={cn('group align-top transition-colors', selected.has(l.pageId) ? 'bg-indigo-50/70 dark:bg-indigo-500/10' : 'hover:bg-indigo-50/30 dark:hover:bg-white/[0.03]')}>
-                        <td className="py-3 pl-5 pr-2">
+                      <tr className={cn('group align-top transition-colors', selected.has(l.pageId) ? 'bg-indigo-50/70 dark:bg-indigo-500/10' : open ? 'bg-indigo-50/40 dark:bg-white/[0.03]' : 'hover:bg-slate-50/80 dark:hover:bg-white/[0.03]')}>
+                        <td className={cn('border-l-[3px] py-4 pl-[17px] pr-2 transition-colors', selected.has(l.pageId) || open ? 'border-indigo-500' : 'border-transparent group-hover:border-indigo-300')}>
                           <input
                             type="checkbox"
                             aria-label={`Select ${l.pageName}`}
@@ -667,14 +769,14 @@ export default function Leads() {
                         </td>
 
                         {/* business */}
-                        <td className="px-3 py-3">
+                        <td className="px-3 py-4">
                           <div className="flex gap-3">
-                            <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br text-sm font-bold text-white shadow-sm', avatarTone(l.pageName))} aria-hidden="true">
+                            <span className={cn('flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-gradient-to-br text-[15px] font-extrabold text-white shadow-[0_8px_16px_-8px_rgba(24,22,42,0.45)] ring-1 ring-inset ring-white/25', avatarTone(l.pageName))} aria-hidden="true">
                               {initials(l.pageName)}
                             </span>
                             <div className="min-w-0">
                               {link ? (
-                                <a href={link} target="_blank" rel="noreferrer" className="group/n inline-flex max-w-full items-center gap-1 font-semibold leading-snug text-slate-900 hover:text-indigo-600 dark:text-white">
+                                <a href={link} target="_blank" rel="noreferrer" className="group/n inline-flex max-w-full items-center gap-1 text-[14.5px] font-bold leading-snug text-slate-900 hover:text-indigo-600 dark:text-white">
                                   <span className="line-clamp-2">{l.pageName || l.pageId}</span>
                                   <ExternalLink className="h-3 w-3 shrink-0 opacity-0 transition group-hover/n:opacity-100" aria-hidden="true" />
                                 </a>
@@ -687,12 +789,12 @@ export default function Leads() {
                               </p>
                               {(l.keywords || []).length > 0 && (
                                 <div className="mt-2 flex flex-wrap gap-1">
-                                  {l.keywords.slice(0, 2).map((k) => (
+                                  {l.keywords.slice(0, 1).map((k) => (
                                     <button key={k} onClick={() => setFilter('kw', k)} title="Show only this keyword" className="max-w-full truncate rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-100 transition hover:bg-indigo-100 dark:bg-indigo-500/15 dark:text-indigo-200 dark:ring-indigo-500/20">
                                       {k}
                                     </button>
                                   ))}
-                                  {l.keywords.length > 2 && <span className="self-center text-[10px] text-slate-400" title={l.keywords.slice(2).join(", ")}>+{l.keywords.length - 2}</span>}
+                                  {l.keywords.length > 1 && <span className="self-center text-[10px] text-slate-400" title={l.keywords.slice(1).join(", ")}>+{l.keywords.length - 1}</span>}
                                 </div>
                               )}
                             </div>
@@ -700,13 +802,13 @@ export default function Leads() {
                         </td>
 
                         {/* contact */}
-                        <td className="px-3 py-3">
+                        <td className="px-3 py-4">
                           <div className="space-y-1.5">
                             {(l.phones || []).slice(0, 2).map((p) => (
                               <div key={p} className="flex items-center gap-2">
                                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500 dark:bg-white/10 dark:text-slate-300"><Phone className="h-3 w-3" aria-hidden="true" /></span>
-                                <a href={`tel:${p}`} className="truncate font-medium tabular-nums text-slate-800 hover:text-indigo-600 dark:text-slate-100">{p}</a>
-                                <a href={wa(p)} target="_blank" rel="noreferrer" aria-label={`WhatsApp ${p}`} title={hasWa(p) ? 'On WhatsApp — open a chat' : 'Open a WhatsApp chat'} className={cn('flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition', hasWa(p) ? 'bg-emerald-50 text-emerald-600 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-300' : 'text-slate-300 hover:bg-emerald-50 hover:text-emerald-600 dark:text-slate-600')}>
+                                <a href={`tel:${p}`} className="truncate font-semibold tabular-nums text-slate-900 hover:text-indigo-600 dark:text-slate-100">{p}</a>
+                                <a href={wa(p)} target="_blank" rel="noreferrer" aria-label={`WhatsApp ${p}`} title={hasWa(p) ? 'On WhatsApp — open a chat' : 'Open a WhatsApp chat'} className={cn('flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition', hasWa(p) ? 'bg-emerald-50 text-emerald-600 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-300' : 'text-slate-300 opacity-0 hover:bg-emerald-50 hover:text-emerald-600 focus:opacity-100 group-hover:opacity-100 dark:text-slate-600')}>
                                   <MessageCircle className="h-3.5 w-3.5" />
                                 </a>
                               </div>
@@ -733,39 +835,39 @@ export default function Leads() {
                         </td>
 
                         {/* ads & activity */}
-                        <td className="px-3 py-3">
+                        <td className="px-3 py-4">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <AdStatusTag lead={l} onClick={() => setFilter('ads', adStatusOf(l))} />
                             <button
                               onClick={() => setExpanded(open ? null : l.pageId)}
                               aria-expanded={open}
-                              className={cn('inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs font-bold transition', open ? 'bg-indigo-600 text-white' : 'bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-100 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:text-indigo-200 dark:ring-indigo-500/20')}
+                              title={open ? 'Hide the ads and details' : 'Show the ads and details'}
+                              className={cn('inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs font-bold transition', open ? 'bg-indigo-600 text-white shadow-glow' : 'bg-white text-slate-700 ring-1 ring-inset ring-slate-200 hover:text-indigo-700 hover:ring-indigo-200 dark:bg-white/5 dark:text-slate-200 dark:ring-white/10')}
                             >
-                              <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-180')} aria-hidden="true" /> {l.adCount || 0} ads
+                              {formatNumber(l.adCount || 0)} {l.adCount === 1 ? 'ad' : 'ads'} <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-180')} aria-hidden="true" />
                             </button>
+                          </div>
+                          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-slate-500 dark:text-slate-400">
                             {days !== null && (
-                              <span className="inline-flex h-7 items-center gap-1 rounded-full bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300" title={`First ad started ${l.firstAdDate}`}>
-                                <Clock className="h-3 w-3" aria-hidden="true" /> {formatNumber(days)} days
+                              <span className="inline-flex items-center gap-1 font-semibold text-slate-600 dark:text-slate-300" title={`First ad started ${l.firstAdDate}`}>
+                                <Clock className="h-3 w-3 text-emerald-500" aria-hidden="true" /> {days === 0 ? 'Started today' : `${formatNumber(days)} ${days === 1 ? 'day' : 'days'} running`}
                               </span>
                             )}
+                            {(l.orderVia || []).map((v) => (
+                              <button key={v} onClick={() => setFilter('via', v)} title={`Takes orders via ${v} — show only these`}>
+                                <Badge tone={v === 'WhatsApp' ? 'emerald' : v === 'Messenger' ? 'indigo' : 'slate'} className="px-1.5 py-0 text-[10px]">{v}</Badge>
+                              </button>
+                            ))}
+                            {(l.adFormats || []).length > 0 && <span className="text-slate-400">{l.adFormats.join(' · ')}</span>}
                           </div>
-                          {((l.orderVia || []).length > 0 || (l.adFormats || []).length > 0) && (
-                            <div className="mt-2 flex flex-wrap items-center gap-1">
-                              {(l.orderVia || []).map((v) => (
-                                <button key={v} onClick={() => setFilter('via', v)} title={`Takes orders via ${v} — show only these`}>
-                                  <Badge tone={v === 'WhatsApp' ? 'emerald' : v === 'Messenger' ? 'indigo' : 'slate'} className="px-1.5 py-0 text-[10px]">{v}</Badge>
-                                </button>
-                              ))}
-                              {(l.adFormats || []).length > 0 && <span className="text-[10px] text-slate-400">{l.adFormats.join(' · ')}</span>}
-                            </div>
-                          )}
                         </td>
 
                         {/* website */}
-                        <td className="px-3 py-3">
+                        <td className="px-3 py-4">
                           {safeUrl(l.website) ? (
-                            <a href={safeUrl(l.website)} target="_blank" rel="noreferrer" title={l.website} className="inline-flex max-w-full items-center gap-1.5 font-medium text-indigo-600 hover:underline dark:text-indigo-300">
-                              <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> <span className="truncate">{host(l.website)}</span>
+                            <a href={safeUrl(l.website)} target="_blank" rel="noreferrer" title={l.website} className="group/w inline-flex max-w-full items-center gap-1.5 font-semibold text-slate-800 hover:text-indigo-600 dark:text-slate-100">
+                              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300"><Globe className="h-3 w-3" aria-hidden="true" /></span>
+                              <span className="truncate">{host(l.website)}</span>
                             </a>
                           ) : null}
                           {(l.siteType || l.sitePlatform) && (
@@ -774,11 +876,11 @@ export default function Leads() {
                               {l.sitePlatform && <button onClick={() => setFilter('platform', l.sitePlatform)} className="rounded-md bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-600 hover:bg-indigo-50 hover:text-indigo-700 dark:bg-white/10 dark:text-slate-300" title="Show only this platform">{l.sitePlatform}</button>}
                             </div>
                           )}
-                          {!safeUrl(l.website) && !l.siteType && !l.sitePlatform && <span className="text-xs text-slate-400">—</span>}
+                          {!safeUrl(l.website) && !l.siteType && !l.sitePlatform && <span className="text-xs text-slate-300 dark:text-slate-600">No website</span>}
                         </td>
 
                         {/* status */}
-                        <td className="px-3 py-3">
+                        <td className="px-3 py-4">
                           <select
                             key={`st-${l.status}`}
                             aria-label="Status"
@@ -797,7 +899,7 @@ export default function Leads() {
                         </td>
 
                         {/* notes */}
-                        <td className="px-3 py-3">
+                        <td className="px-3 py-4">
                           {/* one line; Enter or leaving the box saves */}
                           <input
                             key={`nt-${l.notes || ''}`}
@@ -807,14 +909,14 @@ export default function Leads() {
                             title={l.notes || undefined}
                             onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
                             onBlur={(e) => e.target.value !== (l.notes || '') && patch(l, { notes: e.target.value }, 'Note saved')}
-                            className="h-8 w-full truncate rounded-lg border border-transparent bg-slate-50 px-2.5 text-xs text-slate-700 transition placeholder:text-slate-400 hover:border-slate-200 focus:border-indigo-400 focus:bg-white focus:outline-none focus:ring-4 focus:ring-indigo-500/15 dark:bg-white/5 dark:text-slate-200"
+                            className="h-8 w-full truncate rounded-lg border border-transparent bg-transparent px-2.5 text-xs text-slate-700 transition placeholder:text-slate-300 group-hover:bg-slate-50 group-hover:placeholder:text-slate-400 hover:border-slate-200 dark:group-hover:bg-white/5 focus:border-indigo-400 focus:bg-white focus:outline-none focus:ring-4 focus:ring-indigo-500/15 dark:bg-white/5 dark:text-slate-200"
                           />
                         </td>
 
                         {/* actions */}
                         <td className="px-2 py-3">
                           <div className="flex flex-col items-center gap-1">
-                            <button onClick={() => setEdit(l)} aria-label="Edit lead" title="Edit lead" className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 transition hover:bg-indigo-50 hover:text-indigo-600 dark:hover:bg-white/10">
+                            <button onClick={() => setEdit(l)} aria-label="Edit lead" title="Edit lead" className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 opacity-0 transition focus:opacity-100 group-hover:opacity-100 hover:bg-indigo-50 hover:text-indigo-600 dark:hover:bg-white/10">
                               <Pencil className="h-3.5 w-3.5" />
                             </button>
                             {/* "done" is the normal case — only the others are worth a badge */}

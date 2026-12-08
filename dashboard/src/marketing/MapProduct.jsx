@@ -7,9 +7,9 @@ const MAP = 'https://map.specter.monster';
 
 export default function MapProduct() {
   return (
-    <section id="map" aria-labelledby="map-h" className="relative scroll-mt-24 px-4 py-16 sm:px-6">
-      <Reveal className="relative mx-auto max-w-6xl overflow-hidden rounded-[32px] border border-slate-200/70 bg-white shadow-card dark:border-white/10 dark:bg-slate-900">
-        <div aria-hidden="true" className="absolute inset-0 bg-[radial-gradient(circle_at_85%_10%,rgba(26,86,240,.12),transparent_45%),radial-gradient(circle_at_10%_100%,rgba(16,185,129,.10),transparent_40%)]" />
+    <section id="map" aria-labelledby="map-h" className="relative scroll-mt-24 px-4 py-14 sm:px-6 lg:py-[60px]">
+      <Reveal className="relative mx-auto max-w-6xl overflow-hidden rounded-[32px] border border-violet-200/70 bg-gradient-to-br from-violet-50 via-white to-fuchsia-50 shadow-card dark:border-violet-400/15 dark:from-[#1d1538] dark:via-[#161129] dark:to-[#241232]">
+        <div aria-hidden="true" className="absolute inset-0 bg-[radial-gradient(circle_at_85%_10%,rgba(139,92,246,.16),transparent_45%),radial-gradient(circle_at_10%_100%,rgba(217,70,239,.12),transparent_40%)]" />
         <div className="relative grid gap-10 p-6 sm:p-10 lg:grid-cols-[1.15fr_1fr] lg:items-center lg:p-14">
           {/* the product */}
           <div>
@@ -28,9 +28,9 @@ export default function MapProduct() {
                 [Search, 'Search any area, market or mall'],
                 [Store, 'Top advertisers in every area'],
                 [Smartphone, 'Android app — scan and install'],
-              ].map(([I, t]) => (
+              ].map(([I, t], k) => (
                 <li key={t} className="flex items-center gap-3 text-sm font-semibold text-slate-700 dark:text-slate-200">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-white/5 dark:text-indigo-300">
+                  <span className={k === 0 ? 'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-100 text-sky-600 dark:bg-sky-400/15 dark:text-sky-300' : 'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-violet-600 ring-1 ring-inset ring-violet-100 dark:bg-white/5 dark:text-violet-300 dark:ring-white/10'}>
                     <I className="h-[18px] w-[18px]" aria-hidden="true" />
                   </span>
                   {t}
@@ -38,7 +38,7 @@ export default function MapProduct() {
               ))}
             </ul>
             <div className="mt-8 flex flex-wrap gap-3">
-              <a href={MAP} className="inline-flex h-12 items-center gap-2 rounded-full bg-gradient-to-b from-indigo-500 to-indigo-600 px-6 text-sm font-bold text-white shadow-glow transition hover:-translate-y-px">
+              <a href={MAP} className="inline-flex h-12 items-center gap-2 rounded-full bg-gradient-to-r from-violet-600 to-fuchsia-500 px-6 text-sm font-bold text-white shadow-glow transition hover:-translate-y-px">
                 Explore the map <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </a>
               <a href={`${MAP}/app`} className="inline-flex h-12 items-center gap-2 rounded-full border border-slate-200 bg-white px-6 text-sm font-bold text-slate-800 transition hover:border-indigo-200 dark:border-white/10 dark:bg-white/5 dark:text-white">

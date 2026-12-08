@@ -11,20 +11,36 @@
 }
 
 @layer components {
-  /* the app's backdrop: soft lavender light from the top corners (fixed, so it stays while the page scrolls) */
+  /* the app's backdrop: a calm lavender-grey "desk" the dark menu and the white canvas sit on */
   .app-bg {
-    background-color: theme('colors.slate.50');
+    background-color: #EDEFFA;
     background-image:
-      radial-gradient(900px 520px at 12% -12%, rgba(127, 99, 251, 0.13), transparent 62%),
-      radial-gradient(760px 480px at 100% -8%, rgba(99, 102, 241, 0.10), transparent 60%),
-      radial-gradient(700px 520px at 60% 120%, rgba(168, 139, 250, 0.08), transparent 60%);
+      radial-gradient(900px 520px at 0% -10%, rgba(91, 108, 255, 0.10), transparent 60%),
+      radial-gradient(1100px 600px at 90% -20%, rgba(127, 99, 251, 0.10), transparent 60%);
     background-attachment: fixed;
   }
   .dark .app-bg {
-    background-color: theme('colors.slate.950');
-    background-image:
-      radial-gradient(900px 520px at 12% -12%, rgba(127, 99, 251, 0.18), transparent 62%),
-      radial-gradient(760px 480px at 100% -8%, rgba(79, 70, 229, 0.12), transparent 60%);
+    background-color: #08070F;
+    background-image: radial-gradient(1100px 600px at 85% -20%, rgba(127, 99, 251, 0.10), transparent 60%);
+  }
+  /* the page canvas: one big rounded sheet (white / deep ink) — every page lives on it */
+  .app-canvas { @apply bg-white dark:bg-[#121020]; }
+  @media (min-width: 1024px) {
+    .app-canvas { border-radius: 28px; overflow: clip; box-shadow: 0 1px 2px rgba(24, 22, 42, 0.05), 0 24px 60px -32px rgba(76, 52, 200, 0.22); }
+    .dark .app-canvas { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06); }
+  }
+  /* the left menu: a soft, warm dark panel (indigo-plum, not black) beside the white page — easy on the eyes.
+     It carries the .dark class, so everything inside uses its dark styles in both themes. */
+  .side-panel {
+    background: linear-gradient(180deg, #2C2846 0%, #24213B 55%, #211E36 100%);
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.07) inset, 0 0 0 1px rgba(255, 255, 255, 0.04), 0 24px 50px -28px rgba(36, 33, 59, 0.55);
+  }
+  html.dark .side-panel { background: linear-gradient(180deg, #221F37 0%, #1B192E 100%); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06); }
+  .side-panel ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); background-clip: padding-box; border: 2px solid transparent; }
+  /* the one bright thing in the menu: the page you are on — the brand's blue → violet */
+  .side-active {
+    background: linear-gradient(135deg, #5B6CFF 0%, #7B5CF6 100%);
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.25) inset, 0 10px 22px -10px rgba(91, 108, 255, 0.75);
   }
 
   .input {
@@ -61,6 +77,43 @@
 ::-webkit-scrollbar-thumb:hover { background: #9c98b3; background-clip: padding-box; border: 2px solid transparent; }
 .dark ::-webkit-scrollbar-thumb { background: #3d3a54; background-clip: padding-box; border: 2px solid transparent; }
 
+/* ---- home page radar (src/marketing/Radar.jsx): transform and opacity only ---- */
+.radar-masked {
+  -webkit-mask-image: radial-gradient(circle at center, transparent 0, transparent 17%, #000 46%, #000 66%, transparent 71%);
+  mask-image: radial-gradient(circle at center, transparent 0, transparent 17%, #000 46%, #000 66%, transparent 71%);
+}
+.radar-sweep {
+  background: conic-gradient(from 0deg, transparent 0deg 285deg, rgba(139, 92, 246, 0.02) 300deg, rgba(139, 92, 246, 0.13) 350deg, rgba(217, 70, 239, 0.26) 359.5deg, transparent 360deg);
+  animation: radar-spin 8s linear infinite;
+  will-change: transform;
+}
+.dark .radar-sweep {
+  background: conic-gradient(from 0deg, transparent 0deg 285deg, rgba(167, 139, 250, 0.03) 300deg, rgba(167, 139, 250, 0.16) 350deg, rgba(232, 121, 249, 0.34) 359.5deg, transparent 360deg);
+}
+.radar-paused, .radar-paused * { animation-play-state: paused !important; }
+.radar-dot { width: 0; height: 0; }
+.radar-dot i { position: absolute; left: -4px; top: -4px; width: 8px; height: 8px; border-radius: 9999px; }
+.radar-core { background: rgba(139, 92, 246, 0.35); }
+.dark .radar-core { background: rgba(196, 181, 253, 0.35); }
+.radar-flash { background: #c026d3; box-shadow: 0 0 14px 3px rgba(217, 70, 239, 0.55); animation: radar-flash 1.4s ease-out both; }
+.radar-ring { border: 1.5px solid rgba(192, 38, 211, 0.7); animation: radar-ping 1.4s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.dark .radar-flash { background: #e879f9; }
+.dark .radar-ring { border-color: rgba(232, 121, 249, 0.75); }
+.radar-card { animation: radar-card 2.9s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.radar-card.radar-still { animation: none; }
+.radar-lit { animation: radar-lit 0.35s ease-out both; }
+.radar-still .radar-lit { animation: none; }
+@keyframes radar-spin { to { transform: rotate(360deg); } }
+@keyframes radar-ping { 0% { transform: scale(0.6); opacity: 0.9; } 100% { transform: scale(4.2); opacity: 0; } }
+@keyframes radar-flash { 0% { opacity: 1; transform: scale(1.3); } 100% { opacity: 0; transform: scale(1); } }
+@keyframes radar-card {
+  0% { opacity: 0; transform: translateY(10px) scale(0.96); }
+  9% { opacity: 1; transform: none; }
+  91% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(-6px) scale(0.98); }
+}
+@keyframes radar-lit { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: none; } }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
@@ -71,7 +124,21 @@
 /* Print / Save as PDF (e.g. the Ad insights report): only the page itself — no menu, top bar or banners */
 @media print {
   aside, header, [role='alert'], [data-sonner-toaster] { display: none !important; }
-  body, .app-bg { background: #fff !important; }
+  body, .app-bg, .app-canvas { background: #fff !important; box-shadow: none !important; }
   main { max-width: none !important; padding: 0 !important; }
   .card { break-inside: avoid; box-shadow: none !important; }
 }
+
+/* "working on it" text on the Searches page: a soft light passes over it */
+.shimmer-text {
+  background: linear-gradient(90deg, #64748b 0%, #64748b 38%, #a5b4fc 50%, #64748b 62%, #64748b 100%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer-text 2.4s linear infinite;
+}
+.shimmer-text b { color: transparent; }
+.dark .shimmer-text { background-image: linear-gradient(90deg, #94a3b8 0%, #94a3b8 38%, #ffffff 50%, #94a3b8 62%, #94a3b8 100%); }
+@keyframes shimmer-text { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+@media (prefers-reduced-motion: reduce) { .shimmer-text { animation: none; } }

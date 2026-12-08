@@ -1,6 +1,6 @@
 // Three screens: the landing page (anyone), a business's own page /b/<slug> (anyone — the shareable card), and the
 // full map (signed in, email confirmed).
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import Landing from './pages/Landing';
 import BusinessPage from './pages/BusinessPage';
 import DistrictPage from './pages/DistrictPage';
@@ -41,9 +41,12 @@ export default function App() {
     window.scrollTo(0, 0);
   };
   const ready = me && me.user?.emailVerified;
+  // where "Open the map" leads: /map, or /map?signal=… from a signal card — kept through the sign-up
+  const target = useRef('/map');
   // "Open the map": straight in when signed in, else sign up first (with the email typed on the page, if any)
-  const openMap = (email) => {
-    if (ready) return go('/map');
+  const openMap = (email, to = '/map') => {
+    target.current = /^\/map(\?[a-zA-Z0-9=&]*)?$/.test(to) ? to : '/map';
+    if (ready) return go(target.current);
     if (typeof email === 'string') setPrefill(email);
     setAuth(me && !me.user?.emailVerified ? 'verify' : 'signup');
   };
@@ -51,7 +54,7 @@ export default function App() {
     setMe(m);
     if (m.user?.emailVerified) {
       setAuth(null);
-      go('/map');
+      go(target.current);
     } else setAuth('verify');
   };
   const logout = async () => {

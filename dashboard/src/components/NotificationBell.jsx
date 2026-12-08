@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
-import { BadgeDollarSign, Bell, CheckCheck, CheckCircle2, Coins, Info, Megaphone, Receipt, Sparkles, TriangleAlert } from 'lucide-react';
+import { ArrowRight, BadgeDollarSign, Bell, CheckCheck, CheckCircle2, Coins, Info, Megaphone, Receipt, Sparkles, TriangleAlert, X } from 'lucide-react';
+import { Icon3D } from './BrandIcons';
 import { api } from '../lib/api';
 import { cn, timeAgo } from '../lib/utils';
 import { useStats } from './Layout';
@@ -14,6 +15,50 @@ const LEVEL = {
   error: 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300',
   info: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300',
 };
+
+const TOAST_TONE = { success: 'emerald', warn: 'amber', error: 'amber', info: 'brand' };
+const TOAST_BAR = { success: 'from-emerald-400 to-teal-500', warn: 'from-amber-300 to-orange-500', error: 'from-rose-400 to-rose-600', info: 'from-indigo-500 to-violet-500' };
+const KIND_LABEL = { search: 'Search', credits: 'Credits', order: 'Order', payment: 'Payment', plan: 'Plan', notice: 'News', welcome: 'Welcome' };
+const TOAST_MS = 8000;
+
+/** A new notification, popped up: a glossy icon, the title, one line, "Open" — and a bar that runs out. */
+function NoticeToast({ id, n, onOpen }) {
+  const Icon = KIND_ICON[n.kind] || Bell;
+  return (
+    <div className="pointer-events-auto relative w-[380px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl bg-white/95 p-4 shadow-[0_24px_48px_-16px_rgba(24,22,42,0.35)] ring-1 ring-slate-200/80 backdrop-blur dark:bg-slate-900/95 dark:ring-white/10">
+      <span aria-hidden="true" className={cn('pointer-events-none absolute -left-10 -top-10 h-28 w-28 rounded-full bg-gradient-to-br opacity-20 blur-2xl', TOAST_BAR[n.level] || TOAST_BAR.info)} />
+      <div className="relative flex gap-3.5">
+        <Icon3D icon={Icon} tone={TOAST_TONE[n.level] || 'brand'} size="sm" />
+        <div className="min-w-0 flex-1">
+          <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+            {KIND_LABEL[n.kind] || 'Update'} <span className="h-1 w-1 rounded-full bg-slate-300" /> just now
+          </p>
+          <p className="mt-0.5 font-display text-[15px] font-bold leading-snug text-slate-900 dark:text-white">{n.title}</p>
+          {n.body && <p className="mt-1 text-[13px] leading-snug text-slate-500 dark:text-slate-400">{n.body}</p>}
+          {n.link && (
+            <button
+              type="button"
+              onClick={onOpen}
+              className="group mt-3 inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-indigo-600 to-violet-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-md shadow-indigo-600/25 transition hover:brightness-110"
+            >
+              Open <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+        <button type="button" onClick={() => toast.dismiss(id)} aria-label="Close" className="-mr-1 -mt-1 h-7 w-7 shrink-0 rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white">
+          <X className="mx-auto h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
+      <motion.span
+        aria-hidden="true"
+        className={cn('absolute inset-x-0 bottom-0 h-1 origin-left bg-gradient-to-r', TOAST_BAR[n.level] || TOAST_BAR.info)}
+        initial={{ scaleX: 1 }}
+        animate={{ scaleX: 0 }}
+        transition={{ duration: TOAST_MS / 1000, ease: 'linear' }}
+      />
+    </div>
+  );
+}
 
 /**
  * The bell in the header: everything for this account in one place — searches ready, credits, orders and
@@ -39,11 +84,19 @@ export default function NotificationBell() {
           setItems(d.items);
           const newest = d.items.find((x) => x.unread);
           if (newest) {
-            toast(newest.title, {
-              description: newest.body || undefined,
-              icon: <Bell className="h-4 w-4" />,
-              action: newest.link ? { label: 'Open', onClick: () => navigate(newest.link) } : undefined,
-            });
+            toast.custom(
+              (id) => (
+                <NoticeToast
+                  id={id}
+                  n={newest}
+                  onOpen={() => {
+                    toast.dismiss(id);
+                    navigate(newest.link);
+                  }}
+                />
+              ),
+              { duration: TOAST_MS, unstyled: true },
+            );
           }
         })
         .catch(() => {});
@@ -86,7 +139,7 @@ export default function NotificationBell() {
         onClick={toggle}
         aria-label={unread ? `${unread} new notifications` : 'Notifications'}
         aria-expanded={open}
-        className="relative flex h-9 w-9 items-center justify-center rounded-full text-slate-500 transition hover:bg-white hover:text-slate-800 hover:shadow-sm dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
+        className="relative flex h-10 w-10 items-center justify-center rounded-full text-slate-500 ring-1 ring-inset ring-slate-200/80 transition hover:bg-slate-50 hover:text-slate-900 dark:text-slate-400 dark:ring-white/10 dark:hover:bg-white/[0.06] dark:hover:text-white"
       >
         <Bell className="h-[18px] w-[18px]" />
         {unread > 0 && (

@@ -37,6 +37,7 @@ import { AuthError, api } from './lib/api';
 import { AuthCtx } from './lib/auth';
 import { Skeleton } from './components/ui';
 import PricingPage from './marketing/Pricing';
+import { ContactPage, RefundPage, TermsPage } from './marketing/Legal';
 import { SITE, canonicalOf, pageFor } from './marketing/seo';
 
 // the spreadsheet editor is heavy — load it only when a sheet is opened
@@ -145,6 +146,9 @@ function App() {
         {/* public: the home page with prices, and the account pages */}
         <Route path="/" element={<Landing />} />
         <Route path="/pricing" element={<PricingPage />} />
+        <Route path="/terms" element={<TermsPage />} />
+        <Route path="/refund" element={<RefundPage />} />
+        <Route path="/contact" element={<ContactPage />} />
         <Route path="/login" element={<Auth mode="login" onLogin={setMe} />} />
         <Route path="/signup" element={<Auth mode="signup" onLogin={setMe} />} />
         <Route path="/forgot" element={<Auth mode="forgot" onLogin={setMe} />} />
@@ -177,19 +181,21 @@ function App() {
           <Route path="billing" element={<Billing />} />
           <Route path="connect-extension" element={<ConnectExtension />} />
           <Route path="ai-connect" element={<AiConnect />} />
-          <Route path="ad-tracker" element={<AdTracker />} />
+          {admin && <Route path="ad-tracker" element={<AdTracker />} />}
           <Route path="plugins" element={<Plugins />} />
           {/* each plugin that is on: its own page (lib/plugins.js); one that is off sends you to Plugins */}
-          {Object.entries(PLUGINS).map(([id, p]) => (
-            <Route
-              key={id}
-              path={p.path.slice(1)}
-              element={
-                // an older saved login has no plugin list yet: wait for /auth/me instead of sending you away
-                !me?.plugins ? <Skeleton className="h-[60vh]" /> : me.plugins.includes(id) ? <Suspense fallback={<div className="p-8"><Skeleton className="h-[60vh]" /></div>}><p.page /></Suspense> : <Navigate to="/plugins" replace />
-              }
-            />
-          ))}
+          {Object.entries(PLUGINS).flatMap(([id, p]) =>
+            p.routes.map(([path, Page]) => (
+              <Route
+                key={path}
+                path={path}
+                element={
+                  // an older saved login has no plugin list yet: wait for /auth/me instead of sending you away
+                  !me?.plugins ? <Skeleton className="h-[60vh]" /> : me.plugins.includes(id) ? <Suspense fallback={<div className="p-8"><Skeleton className="h-[60vh]" /></div>}><Page /></Suspense> : <Navigate to="/plugins" replace />
+                }
+              />
+            )),
+          )}
 
           {/* the admin panel — the team only */}
           {admin && <Route path="admin" element={<AdminOverview />} />}

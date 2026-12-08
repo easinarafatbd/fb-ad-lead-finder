@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowRight, Check, CircleAlert, CirclePause, CirclePlay, ClipboardList, FileSpreadsheet, Globe, Info, ListPlus, Loader2, MousePointerClick,
-  Network, PhoneCall, PhoneOff, Search, Square, Trash2, TriangleAlert,
+  Network, PhoneCall, PhoneOff, Plus, Search, Square, Trash2, TriangleAlert, CircleCheckBig,
 } from 'lucide-react';
 import { cn, formatNumber, timeAgo } from '../lib/utils';
 import { Progress } from './ui';
@@ -63,48 +63,50 @@ export function PipelineSteps({ data, simple = false }) {
   ];
 
   return (
-    <ol className="grid gap-3 md:grid-cols-4" aria-label={`${f.name} progress`}>
-      {steps.map((s, i) => (
-        <li
-          key={s.title}
-          className={cn(
-            'relative overflow-hidden rounded-2xl border p-4 transition-colors',
-            s.state === 'active' && 'border-indigo-300 bg-indigo-50/70 shadow-md shadow-indigo-500/10 dark:border-indigo-500/40 dark:bg-indigo-500/10',
-            s.state === 'done' && 'border-emerald-200 bg-emerald-50/50 dark:border-emerald-500/20 dark:bg-emerald-500/5',
-            s.state === 'todo' && 'border-slate-200 bg-white dark:border-white/10 dark:bg-slate-900',
-          )}
-          aria-current={s.state === 'active' ? 'step' : undefined}
-        >
-          <div className="flex items-center gap-3">
+    <ol className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 lg:gap-0" aria-label={`${f.name} progress`}>
+      {steps.map((s, i) => {
+        const last = i === steps.length - 1;
+        const nextOn = !last && steps[i + 1].state !== 'todo';
+        return (
+          <li key={s.title} className="relative lg:pr-4" aria-current={s.state === 'active' ? 'step' : undefined}>
+            {/* the track to the next step: filled once that step has started */}
+            {!last && (
+              <span aria-hidden="true" className="absolute left-12 right-0 top-5 hidden h-[3px] rounded-full bg-slate-100 dark:bg-white/10 lg:block">
+                <span className={cn('block h-full rounded-full bg-gradient-to-r transition-all duration-700', nextOn ? 'w-full from-emerald-400 to-teal-500' : s.state === 'active' ? 'w-1/2 from-indigo-400 to-violet-500' : 'w-0')} />
+              </span>
+            )}
             <span
               className={cn(
-                'relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white shadow-lg',
-                s.state === 'active' && 'bg-gradient-to-br from-indigo-500 to-violet-600 shadow-indigo-500/30',
-                s.state === 'done' && 'bg-gradient-to-br from-emerald-500 to-teal-600 shadow-emerald-500/25',
-                s.state === 'todo' && 'bg-slate-200 text-slate-500 shadow-none dark:bg-white/10 dark:text-slate-400',
+                'relative z-[1] flex h-10 w-10 items-center justify-center rounded-2xl text-white ring-4 ring-white dark:ring-slate-900',
+                s.state === 'active' && 'bg-gradient-to-br from-indigo-500 to-violet-600 shadow-[0_10px_20px_-8px_rgba(99,102,241,0.8)]',
+                s.state === 'done' && 'bg-gradient-to-br from-emerald-400 to-teal-600 shadow-[0_10px_20px_-10px_rgba(16,185,129,0.8)]',
+                s.state === 'todo' && 'bg-slate-100 text-slate-400 dark:bg-white/10 dark:text-slate-500',
               )}
             >
-              {s.state === 'done' ? <Check className="h-4 w-4" aria-hidden="true" /> : <s.icon className="h-4 w-4" aria-hidden="true" />}
-              {s.state === 'active' && <span className="absolute inset-0 animate-ping rounded-xl bg-indigo-500/30" aria-hidden="true" />}
+              {s.state === 'done' ? <Check className="h-5 w-5" strokeWidth={2.6} aria-hidden="true" /> : <s.icon className="h-[18px] w-[18px]" aria-hidden="true" />}
+              {s.state === 'active' && <span className="absolute inset-0 animate-ping rounded-2xl bg-indigo-500/25" aria-hidden="true" />}
             </span>
-            <div className="min-w-0">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Step {i + 1}</p>
-              <p className="truncate text-sm font-bold">{s.title}</p>
-            </div>
-          </div>
-          <p className="mt-3 text-xs text-slate-600 dark:text-slate-300">{s.text}</p>
-          {s.progress !== null && s.progress !== undefined && (
-            <div className="mt-2">
-              <Progress value={s.progress} />
-            </div>
-          )}
-          {s.live && (
-            <p className="mt-2 flex items-center gap-1.5 truncate text-xs font-semibold text-indigo-700 dark:text-indigo-300">
-              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" /> {s.live}
+            <p className="mt-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Step {i + 1}
+              <span className={cn('ml-2 rounded-full px-1.5 py-0.5 text-[10px] normal-case tracking-normal', s.state === 'done' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300' : s.state === 'active' ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300' : 'bg-slate-100 text-slate-500 dark:bg-white/10 dark:text-slate-400')}>
+                {s.state === 'done' ? 'Done' : s.state === 'active' ? 'Now' : 'Next'}
+              </span>
             </p>
-          )}
-        </li>
-      ))}
+            <p className="mt-1 text-[15px] font-bold leading-snug text-slate-900 dark:text-white">{s.title}</p>
+            <p className="mt-1 text-[12.5px] leading-relaxed text-slate-500 dark:text-slate-400">{s.text}</p>
+            {s.progress !== null && s.progress !== undefined && s.state === 'active' && (
+              <div className="mt-2.5">
+                <Progress value={s.progress} />
+              </div>
+            )}
+            {s.live && (
+              <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300">
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" /> <span className="truncate">{s.live}</span>
+              </p>
+            )}
+          </li>
+        );
+      })}
     </ol>
   );
 }
@@ -459,23 +461,10 @@ export function NowLine({ data, simple = false }) {
     tone = 'emerald';
   }
   return (
-    <div
-      role="status"
-      className={cn(
-        'flex items-center gap-3 rounded-2xl px-4 py-3 text-sm font-medium',
-        tone === 'indigo' && 'bg-gradient-to-r from-indigo-500 to-violet-600 text-white shadow-lg shadow-indigo-600/20',
-        tone === 'amber' && 'bg-amber-50 text-amber-900 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/10 dark:text-amber-200 dark:ring-amber-500/30',
-        tone === 'emerald' && 'bg-emerald-50 text-emerald-900 ring-1 ring-inset ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-200 dark:ring-emerald-500/30',
-      )}
-    >
-      <span className="relative flex h-2.5 w-2.5 shrink-0">
-        {tone === 'indigo' && <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white/70" />}
-        <span className={cn('relative inline-flex h-2.5 w-2.5 rounded-full', tone === 'indigo' ? 'bg-white' : 'bg-current')} />
-      </span>
-      <span className="min-w-0 flex-1">{text}</span>
+    <StatusBar tone={tone} text={text}>
       {tone === 'indigo' && data.pendingAll > 0 && data.etaMinutes > 0 && !(data.server && data.server.forChrome >= data.pendingAll) && (
         <span
-          className="hidden shrink-0 rounded-full bg-white/15 px-2.5 py-1 text-xs font-semibold sm:inline"
+          className="hidden shrink-0 rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold ring-1 ring-inset ring-white/20 sm:inline"
           title={data.paceMeasured ? 'Based on the real speed of the last few pages' : 'Estimate — becomes exact after a few pages'}
         >
           {data.tomorrow > 0 ? `Today's ${data.todayLeft}` : 'Remaining'} ~{data.etaMinutes} min · ~{data.secPerPage}s per page
@@ -483,16 +472,18 @@ export function NowLine({ data, simple = false }) {
         </span>
       )}
       {noCredits && data.pendingAll > 0 && (
-        <Link to="/billing" className="shrink-0 rounded-lg bg-amber-500 px-3 py-1 text-xs font-bold text-white hover:bg-amber-600">
-          Buy credits
-        </Link>
+        <Link to="/billing" className={BTN.amber}>Buy credits</Link>
       )}
-      {data.focus && (
-        <Link to={`/projects/${data.focus.id}`} className={cn('hidden shrink-0 text-xs font-bold underline-offset-2 hover:underline md:inline', tone === 'indigo' ? 'text-white' : '')}>
-          Open project →
+      {tone === 'emerald' ? (
+        <Link to="/search?new=1" className={BTN.emerald}>
+          <Plus className="h-4 w-4" aria-hidden="true" /> New search
         </Link>
-      )}
-    </div>
+      ) : data.focus ? (
+        <Link to={`/projects/${data.focus.id}`} className={BTN[tone]}>
+          Open project <ArrowRight className="h-4 w-4" aria-hidden="true" />
+        </Link>
+      ) : null}
+    </StatusBar>
   );
 }
 
@@ -525,20 +516,48 @@ function SimpleNowLine({ data }) {
     tone = 'emerald';
   }
   return (
-    <div
-      role="status"
-      className={cn(
-        'flex items-center gap-3 rounded-2xl px-4 py-3 text-sm font-medium',
-        tone === 'indigo' && 'bg-gradient-to-r from-indigo-500 to-violet-600 text-white shadow-lg shadow-indigo-600/20',
-        tone === 'amber' && 'bg-amber-50 text-amber-900 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/10 dark:text-amber-200 dark:ring-amber-500/30',
-        tone === 'emerald' && 'bg-emerald-50 text-emerald-900 ring-1 ring-inset ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-200 dark:ring-emerald-500/30',
-      )}
-    >
-      <span className="relative flex h-2.5 w-2.5 shrink-0">
-        {tone === 'indigo' && <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white/70" />}
-        <span className={cn('relative inline-flex h-2.5 w-2.5 rounded-full', tone === 'indigo' ? 'bg-white' : 'bg-current')} />
+    <StatusBar tone={tone} text={text}>
+      {tone === 'emerald' ? (
+        <Link to="/search?new=1" className={BTN.emerald}>
+          <Plus className="h-4 w-4" aria-hidden="true" /> New search
+        </Link>
+      ) : noCredits && data.pendingAll > 0 ? (
+        <Link to="/billing" className={BTN.amber}>Buy credits</Link>
+      ) : data.focus ? (
+        <Link to={`/projects/${data.focus.id}`} className={BTN[tone]}>
+          Open project <ArrowRight className="h-4 w-4" aria-hidden="true" />
+        </Link>
+      ) : null}
+    </StatusBar>
+  );
+}
+
+const BTN = {
+  indigo: 'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-white/15 px-4 text-[13px] font-bold text-white ring-1 ring-inset ring-white/25 transition hover:bg-white hover:text-indigo-700',
+  amber: 'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-amber-500 px-4 text-[13px] font-bold text-white shadow-sm transition hover:bg-amber-600',
+  emerald: 'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-b from-emerald-500 to-emerald-600 px-4 text-[13px] font-bold text-white shadow-[0_8px_18px_-8px_rgba(16,185,129,0.8)] transition hover:-translate-y-0.5',
+};
+const STATUS = {
+  indigo: { title: 'Working now', icon: Loader2, spin: true, box: 'bg-gradient-to-r from-[#5B6CFF] via-[#6A5BF7] to-[#8B5CF6] text-white shadow-[0_18px_40px_-22px_rgba(91,108,255,0.9)]', tile: 'bg-white/20 ring-1 ring-white/30', sub: 'text-white/85' },
+  amber: { title: 'Needs your attention', icon: TriangleAlert, box: 'border border-amber-200 bg-gradient-to-r from-amber-50 to-orange-50/60 text-amber-950 dark:border-amber-500/30 dark:from-amber-500/10 dark:to-orange-500/5 dark:text-amber-100', tile: 'bg-gradient-to-br from-amber-300 to-orange-500 text-white shadow-[0_10px_20px_-10px_rgba(245,158,11,0.8)]', sub: 'text-amber-900/80 dark:text-amber-200/80' },
+  emerald: { title: 'All caught up', icon: CircleCheckBig, box: 'border border-emerald-200/80 bg-gradient-to-r from-emerald-50 via-white to-teal-50/50 text-slate-900 dark:border-emerald-500/25 dark:from-emerald-500/10 dark:via-transparent dark:to-teal-500/5 dark:text-white', tile: 'bg-gradient-to-br from-emerald-400 to-teal-600 text-white shadow-[0_10px_20px_-10px_rgba(16,185,129,0.8)]', sub: 'text-slate-600 dark:text-slate-300' },
+};
+
+/** The status line as a card: a coloured icon tile, a short title, the sentence, and one action on the right. */
+function StatusBar({ tone, text, children }) {
+  const t = STATUS[tone] || STATUS.indigo;
+  const Icon = t.icon;
+  return (
+    <div role="status" className={cn('relative flex flex-wrap items-center gap-x-4 gap-y-3 overflow-hidden rounded-[20px] px-4 py-3.5 sm:px-5', t.box)}>
+      {tone === 'indigo' && <span aria-hidden="true" className="pointer-events-none absolute -right-10 -top-16 h-40 w-40 rounded-full bg-white/15 blur-2xl" />}
+      <span className={cn('relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', t.tile)}>
+        <Icon className={cn('h-5 w-5', t.spin && 'animate-spin')} aria-hidden="true" />
       </span>
-      <span className="min-w-0 flex-1">{text}</span>
+      <div className="relative min-w-0 flex-1">
+        <p className="text-[14px] font-bold leading-tight">{t.title}</p>
+        <p className={cn('mt-0.5 text-[13px] leading-snug', t.sub)}>{text}</p>
+      </div>
+      {children && <div className="relative flex flex-wrap items-center gap-2">{children}</div>}
     </div>
   );
 }

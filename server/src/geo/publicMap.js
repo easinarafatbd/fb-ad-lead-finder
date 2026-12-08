@@ -86,6 +86,12 @@ export function slugOf(name, pageId) {
 
 /** "Rupkotha Fashion House" → "R•••••••••••" — the shape of a name, not the name (plans without names on the map) */
 export const maskName = (n) => `${String(n || '?').trim()[0] || '?'}${'•'.repeat(Math.min(12, Math.max(4, String(n || '').length - 1)))}`;
+/** "16M" / "8.7K" / "445" followers → a number (0 when not known). */
+export const followersOf = (f) => {
+  const m = String(f || '').trim().match(/^([\d.]+)\s*([KkMm]?)/);
+  if (!m) return 0;
+  return Math.round(Number(m[1]) * ({ k: 1e3, m: 1e6 }[m[2].toLowerCase()] || 1));
+};
 /** Spelling-blind form of a name for the exact-name search. */
 const flat = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '');
 const canSeeNames = async (req) => (await accountOf(req.user.workspaceId)).perks?.mapNames === true;
@@ -103,7 +109,7 @@ async function build() {
   const pages = await col('pages')
     .find(
       { 'geo.dist': { $exists: true }, mapHidden: { $ne: true }, pageName: { $nin: [null, ''] } },
-      { projection: { pageId: 1, pageName: 1, geo: 1, category: 1, adCategory: 1, adCount: 1, createdAt: 1, lastSeenAt: 1, firstAdDate: 1, phones: 1, whatsapp: 1, emails: 1, website: 1, siteType: 1, sitePlatform: 1, orderVia: 1, adFormats: 1, 'ins.offers': 1, adStatus: 1, adCheckedAt: 1 } },
+      { projection: { pageId: 1, pageName: 1, geo: 1, category: 1, adCategory: 1, adCount: 1, createdAt: 1, lastSeenAt: 1, firstAdDate: 1, phones: 1, whatsapp: 1, emails: 1, website: 1, siteType: 1, sitePlatform: 1, orderVia: 1, adFormats: 1, 'ins.offers': 1, adStatus: 1, adCheckedAt: 1, followers: 1 } },
     )
     .toArray();
   const now = Date.now();
@@ -126,11 +132,13 @@ async function build() {
   let ads = 0;
   let active = 0;
   let reachable = 0;
-  // new advertisers per week (the last 26 weeks) and per district this week — counts only
+  // new advertisers per week (the last 26 weeks) and per district this week — counts only. The weeks are rolling
+  // 7-day windows ending now (never calendar weeks: a calendar week that started yesterday shows almost nothing)
   const WEEKS = 26;
-  const weekNow = Math.floor(now / (7 * DAY));
   const weeks = new Array(WEEKS).fill(0);
+  let new30 = 0;
   const distNew = new Array(DISTRICTS.length).fill(0);
+  const distNew30 = new Array(DISTRICTS.length).fill(0);
   // counts for the opportunity cards and the market charts
   const sigCount = Object.fromEntries(Object.keys(SIG).map((k) => [k, 0]));
   const distSig = DISTRICTS.map(() => Object.fromEntries(Object.keys(SIG).map((k) => [k, 0])));
@@ -138,7 +146,7 @@ async function build() {
   const tally = { offers: new Map(), formats: new Map(), orderVia: new Map() };
   const bump = (m, k) => m.set(k, (m.get(k) || 0) + 1);
   // ranks: pages come biggest advertisers first, so counting in order gives each one's rank
-  const biz = { slug: [], rd: [], rcd: [] };
+  const biz = { slug: [], rd: [], rcd: [], fol: [] };
   const seenDist = new Array(DISTRICTS.length).fill(0);
   const seenCatDist = new Map();
   for (const p of pages) {
@@ -172,6 +180,7 @@ async function build() {
     for (const f of p.adFormats || []) bump(tally.formats, f);
     for (const v of p.orderVia || []) bump(tally.orderVia, v);
     biz.slug.push(slugOf(p.pageName, p.pageId));
+    biz.fol.push(followersOf(p.followers));
     biz.rd.push(++seenDist[g.dist]);
     const cd = `${g.dist}:${c}`;
     seenCatDist.set(cd, (seenCatDist.get(cd) || 0) + 1);
@@ -184,8 +193,12 @@ async function build() {
     if (p.phones?.length || p.whatsapp?.length || p.emails?.length) reachable++;
     if (p.createdAt) {
       const created = new Date(p.createdAt).getTime();
-      const w = weekNow - Math.floor(created / (7 * DAY));
+      const w = Math.floor((now - created) / (7 * DAY));
       if (w >= 0 && w < WEEKS) weeks[WEEKS - 1 - w]++;
+      if (now - created < 30 * DAY) {
+        new30++;
+        distNew30[g.dist]++;
+      }
       if (now - created < 7 * DAY) distNew[g.dist]++;
     }
     // a coarse ~2 km grid for the landing page's glow: where, never who
@@ -210,10 +223,10 @@ async function build() {
 
   const teaser = {
     builtAt: new Date().toISOString(),
-    totals: { businesses: pages.length, ads, active, reachable, districts: distPages.filter(Boolean).length, newThisWeek: weeks[WEEKS - 1] },
+    totals: { businesses: pages.length, ads, active, reachable, districts: distPages.filter(Boolean).length, newThisWeek: weeks[WEEKS - 1], new30 },
     weeks,
     divisions: DIVISIONS.map((d) => ({ en: d.en, bn: d.bn })),
-    districts: DISTRICTS.map((d, i) => ({ en: d.en, bn: d.bn, div: d.div, lat: d.lat, lng: d.lng, pages: distPages[i], ads: distAds[i], new7: distNew[i], top: topCats[i], sig: distSig[i], areas: [...distAreas[i].entries()].sort((a, b) => b[1] - a[1]).slice(0, 6) })),
+    districts: DISTRICTS.map((d, i) => ({ en: d.en, bn: d.bn, div: d.div, lat: d.lat, lng: d.lng, pages: distPages[i], ads: distAds[i], new7: distNew[i], new30: distNew30[i], top: topCats[i], sig: distSig[i], areas: [...distAreas[i].entries()].sort((a, b) => b[1] - a[1]).slice(0, 6) })),
     categories: categories.map((name, i) => ({ name, pages: catPages[i] })),
     grid: [...grid.entries()].map(([k, n]) => [...k.split(',').map(Number), n]),
     feed,
@@ -259,8 +272,16 @@ async function snapshot() {
     mem = {
       at: d.at.getTime(), teaser: d.teaser, teaserObj: JSON.parse(d.teaser), data: d.data, ids: JSON.parse(d.ids), biz: b, points: data.points, categories: data.categories,
       bySlug: new Map(b.slug.map((x, i) => [x, i])), flat: data.points.name.map(flat),
+      ...brandsOf(b.fol || [], data.points.name.length),
       // the same data with every name masked, for accounts whose plan has no names on the map
-      dataLocked: JSON.stringify({ ...data, locked: true, points: { ...data.points, name: data.points.name.map(maskName) } }),
+      // free accounts: names masked, and the opportunity signals taken out of every business (they are a plan
+      // feature) — only how many businesses have each one (rounded on the page) stays, so they know what a plan adds
+      dataLocked: JSON.stringify({
+        ...data,
+        locked: true,
+        sigTotals: Object.fromEntries(Object.values(SIG).map((bit) => [bit, data.points.flags.reduce((n, f) => n + (f & bit ? 1 : 0), 0)])),
+        points: { ...data.points, name: data.points.name.map(maskName), flags: data.points.flags.map((f) => f & 31) },
+      }),
     };
   }
   return mem;
@@ -268,6 +289,9 @@ async function snapshot() {
 
 // ---------- a small per-user / per-IP limit (each web process counts its own)
 const hits = new Map();
+// the visitor's own address: traffic reaches the server only through the Cloudflare tunnel (the port listens on
+// 127.0.0.1 only), which puts it in cf-connecting-ip — without it every visitor would share one limit
+const ipOf = (req) => String(req.get('cf-connecting-ip') || req.ip || '').slice(0, 60);
 function limit(key, max, windowMs) {
   const now = Date.now();
   const h = hits.get(key);
@@ -287,9 +311,12 @@ const sendJson = (res, text, cache) => {
 
 /** Anyone: mounted before the login checks. */
 export const publicMapRoutes = express.Router();
-publicMapRoutes.get('/map/teaser', ah(async (_req, res) => sendJson(res, (await snapshot()).teaser, 'public, max-age=300')));
+publicMapRoutes.get('/map/teaser', ah(async (req, res) => {
+  limit(`teaser:${ipOf(req)}`, 300, 10 * 60e3);
+  sendJson(res, (await snapshot()).teaser, 'public, max-age=120');
+}));
 publicMapRoutes.post('/map/remove', ah(async (req) => {
-  limit(`remove:${req.ip}`, 5, 60 * 60e3);
+  limit(`remove:${ipOf(req)}`, 5, 60 * 60e3);
   const pageUrl = short(req.body?.pageUrl, 300);
   const email = short(req.body?.email, 200);
   if (!/facebook\.com\//i.test(pageUrl) && !/^\d{6,}$/.test(pageUrl)) throw httpError(400, 'Paste the link of your Facebook Page');
@@ -331,34 +358,145 @@ export async function profileBySlug(slug) {
   };
 }
 
+/** Where a division, district or area really is for the map: the busiest ~1 km spot of its businesses (the middle of
+ *  the 3×3 cells around the densest one), not the middle of its land — Dhaka district's land centre is out in Savar,
+ *  its businesses are in Gulshan, Dhanmondi, Motijheel. Businesses placed only "somewhere in the district" don't count. */
+export function anchorsOf(s) {
+  if (s.anchors) return s.anchors;
+  const p = s.points;
+  const groups = { d: new Map(), a: new Map(), v: new Map() };
+  const add = (g, k, i) => (groups[g].get(k) || groups[g].set(k, []).get(k)).push(i);
+  for (let i = 0; i < p.lng.length; i++) {
+    if (p.acc?.[i] === 2) continue;
+    add('d', p.dist[i], i);
+    add('v', DISTRICTS[p.dist[i]]?.div, i);
+    if (p.area[i] >= 0) add('a', p.area[i], i);
+  }
+  // an area: its busiest ~1 km; a district or division: its busiest ~4 km, so the pin lands in the town's middle
+  // (Dhaka: around Tejgaon, not one busy street of Mirpur)
+  const peak = (idx, C) => {
+    const cells = new Map();
+    for (const i of idx) {
+      const k = `${Math.floor(p.lng[i] / C)},${Math.floor(p.lat[i] / C)}`;
+      cells.set(k, (cells.get(k) || 0) + 1);
+    }
+    let best = null;
+    let most = -1;
+    for (const [k, n] of cells) if (n > most) [best, most] = [k, n];
+    const [cx, cy] = best.split(',').map(Number);
+    let x = 0;
+    let y = 0;
+    let n = 0;
+    for (const i of idx) {
+      const gx = Math.floor(p.lng[i] / C);
+      const gy = Math.floor(p.lat[i] / C);
+      if (Math.abs(gx - cx) <= 1 && Math.abs(gy - cy) <= 1) {
+        x += p.lng[i];
+        y += p.lat[i];
+        n++;
+      }
+    }
+    return [Math.round((x / n) * 1e4) / 1e4, Math.round((y / n) * 1e4) / 1e4];
+  };
+  const out = {};
+  for (const [g, m] of Object.entries(groups)) {
+    out[g] = {};
+    for (const [k, idx] of m) if (idx.length >= 3) out[g][k] = peak(idx, g === 'a' ? 0.01 : 0.04);
+  }
+  s.anchors = out;
+  return out;
+}
+
 // places, like Google Maps ("Banani", "Jamuna Future Park", "চকবাজার") — anyone; no business names in here
 publicMapRoutes.get('/map/places', ah(async (req, res) => {
-  limit(`places:${req.ip}`, 600, 10 * 60e3);
+  limit(`places:${ipOf(req)}`, 600, 10 * 60e3);
   res.setHeader('Cache-Control', 'public, max-age=3600');
   const t = (await snapshot()).teaserObj;
-  return { results: searchPlaces(String(req.query.q || ''), 8, (d) => t.districts[d]?.pages || 0) };
+  const an = anchorsOf(await snapshot());
+  const results = searchPlaces(String(req.query.q || ''), 8, (d) => t.districts[d]?.pages || 0).map(({ ref, ...r }) => {
+    const at = ref && an[ref.t]?.[ref.i];
+    return at ? { ...r, lng: at[0], lat: at[1] } : r;
+  });
+  return { results };
 }));
-publicMapRoutes.get('/map/search', ah(async (req) => {
-  limit(`search:${req.ip}`, 120, 10 * 60e3);
-  // the owner types their business's own name: only (nearly) the whole name finds it, so the search can't be
-  // used to browse names ("fashion" → a list of shops) — that is what the paid plans are for
-  const q = flat(String(req.query.q || '').slice(0, 80));
-  if (q.length < 3) return { results: [] };
-  const s = await snapshot();
-  const hits = [];
-  for (let i = 0; i < s.flat.length && hits.length < 5; i++) {
-    const n = s.flat[i];
-    if (n === q || (n.startsWith(q) && q.length >= Math.max(6, Math.ceil(n.length * 0.8)))) hits.push(i);
-  }
+// The business search ("Is your business on the map?"). Names are compared spelling-blind: case, spaces and
+// punctuation don't matter ("ghorerbazar" = "Ghorer Bazar"). The biggest advertisers — the brands people look up —
+// (most followers / most ads) are found by any part of their name and with one typo; every other business only by (nearly) its whole name, so
+// the search can't be used to list small shops ("fashion" → a list of names): that is what the paid plans are for.
+const TOP_LIST = 100; // shown before anything is typed
+/** The brands: the most-followed businesses on the map (all located in Bangladesh) and the 1,000 that run the most
+ *  ads. `brandOrder` = most followers first (the top-100 list); `fol` = followers per point (for ranking). */
+export function brandsOf(fol, n) {
+  const byFollowers = Array.from({ length: n }, (_, i) => i).filter((i) => fol[i] > 0).sort((a, b) => fol[b] - fol[a]);
+  const isBrand = new Uint8Array(n);
+  for (const i of byFollowers.slice(0, 3000)) isBrand[i] = 1;
+  for (let i = 0; i < Math.min(1000, n); i++) isBrand[i] = 1; // points come biggest advertisers first
+  return { brandOrder: byFollowers.length ? byFollowers.slice(0, TOP_LIST) : Array.from({ length: Math.min(TOP_LIST, n) }, (_, i) => i), isBrand, fol };
+}
+const hitOf = (s, i) => {
   const p = s.points;
-  return {
-    results: hits.map((i) => ({
-      slug: s.biz.slug[i], name: p.name[i], category: s.categories[p.cat[i]], place: (p.area[i] >= 0 ? `${AREAS[p.area[i]].en}, ` : '') + DISTRICTS[p.dist[i]].en, ads: p.ads[i],
-    })),
-  };
+  return { slug: s.biz.slug[i], name: p.name[i], category: s.categories[p.cat[i]], place: (p.area[i] >= 0 ? `${AREAS[p.area[i]].en}, ` : '') + DISTRICTS[p.dist[i]].en, ads: p.ads[i], followers: s.fol?.[i] || 0 };
+};
+/** a and b differ by at most one letter (changed, added or left out) */
+function oneEdit(a, b) {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  let j = 0;
+  let d = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i++;
+      j++;
+      continue;
+    }
+    if (++d > 1) return false;
+    if (a.length > b.length) i++;
+    else if (b.length > a.length) j++;
+    else {
+      i++;
+      j++;
+    }
+  }
+  return d + (a.length - i) + (b.length - j) <= 1;
+}
+export function searchBusinesses(s, raw, max = 8) {
+  const q = flat(String(raw || '').slice(0, 80));
+  if (q.length < 2) return [];
+  const scored = [];
+  const n = s.flat.length;
+  for (let i = 0; i < n; i++) {
+    const name = s.flat[i];
+    let score = -1;
+    if (name === q) score = 0;
+    else if (s.isBrand[i]) {
+      if (name.startsWith(q)) score = 1;
+      else if (name.includes(q)) score = 2;
+      // one typo: the start of the name, give or take a letter
+      else if (q.length >= 5 && [0, 1, -1].some((k) => oneEdit(name.slice(0, q.length + k), q))) score = 3;
+    } else if (q.length >= 3 && name.startsWith(q) && q.length >= Math.max(6, Math.ceil(name.length * 0.8))) score = 1;
+    if (score >= 0) {
+      scored.push([score, i]);
+      if (score === 0 && scored.length > 200) break;
+    }
+  }
+  // typo matches only when nothing matched as typed
+  if (scored.some(([sc]) => sc < 3)) scored.splice(0, scored.length, ...scored.filter(([sc]) => sc < 3));
+  scored.sort((a, b) => a[0] - b[0] || (s.fol[b[1]] || 0) - (s.fol[a[1]] || 0) || a[1] - b[1]); // best match first, then the bigger brand
+  return scored.slice(0, max).map(([, i]) => hitOf(s, i));
+}
+publicMapRoutes.get('/map/search', ah(async (req) => {
+  limit(`search:${ipOf(req)}`, 240, 10 * 60e3);
+  return { results: searchBusinesses(await snapshot(), req.query.q) };
+}));
+// the biggest advertisers in Bangladesh, for the search box before anything is typed
+publicMapRoutes.get('/map/top-brands', ah(async (req, res) => {
+  limit(`brands:${ipOf(req)}`, 120, 10 * 60e3);
+  const s = await snapshot();
+  res.setHeader('Cache-Control', 'public, max-age=900');
+  return { results: s.brandOrder.map((i) => hitOf(s, i)) };
 }));
 publicMapRoutes.get('/map/b/:slug', ah(async (req, res) => {
-  limit(`profile:${req.ip}`, 300, 10 * 60e3);
+  limit(`profile:${ipOf(req)}`, 300, 10 * 60e3);
   const prof = await profileBySlug(req.params.slug);
   if (!prof) return res.status(404).json({ error: 'This business is not on the map' });
   res.setHeader('Cache-Control', 'public, max-age=300');
@@ -367,7 +505,7 @@ publicMapRoutes.get('/map/b/:slug', ah(async (req, res) => {
 }));
 // the shareable card as a picture: link previews and downloads (only public facts, never a contact)
 publicMapRoutes.get('/map/card/:slug.png', ah(async (req, res) => {
-  limit(`card:${req.ip}`, 200, 10 * 60e3);
+  limit(`card:${ipOf(req)}`, 200, 10 * 60e3);
   const size = SIZES[req.query.size] ? req.query.size : 'og';
   const prof = await profileBySlug(req.params.slug);
   if (!prof) return res.status(404).json({ error: 'This business is not on the map' });
@@ -392,6 +530,7 @@ export async function districtInfo(slug) {
     pages: d.pages,
     ads: d.ads,
     new7: d.new7 || 0,
+    new30: d.new30 || 0,
     rank: ranked.findIndex((x) => x.k === i) + 1,
     sig: d.sig || {},
     top: (d.top || []).filter(([c]) => c !== 'Other'),
@@ -413,37 +552,54 @@ export async function allDistricts() {
   return t.districts.map((d) => ({ en: d.en, slug: distSlug(d.en), pages: d.pages, div: t.divisions[d.div]?.en || '' }));
 }
 
-publicMapRoutes.get('/map/districts', ah(async (_req, res) => {
+// each district's busiest spot (the map page's own district list flies there)
+publicMapRoutes.get('/map/district-anchors', ah(async (req, res) => {
+  limit(`anchors:${ipOf(req)}`, 120, 10 * 60e3);
+  res.setHeader('Cache-Control', 'public, max-age=900');
+  return { districts: anchorsOf(await snapshot()).d };
+}));
+publicMapRoutes.get('/map/districts', ah(async (req, res) => {
+  limit(`districts:${ipOf(req)}`, 300, 10 * 60e3);
   res.setHeader('Cache-Control', 'public, max-age=600');
   return { districts: await allDistricts() };
 }));
 publicMapRoutes.get('/map/district/:slug', ah(async (req, res) => {
-  limit(`district:${req.ip}`, 300, 10 * 60e3);
+  limit(`district:${ipOf(req)}`, 300, 10 * 60e3);
   const d = await districtInfo(req.params.slug);
   if (!d) return res.status(404).json({ error: 'No such district' });
   res.setHeader('Cache-Control', 'public, max-age=600');
   const { i, ...out } = d;
   return out;
 }));
-// the shareable poster: all of Bangladesh, or one district (?district=<slug>); post or story size
+// the shareable poster: all of Bangladesh, one division (?division=<slug>) or one district (?district=<slug>); post or
+// story size. The pin stands on the place's busiest spot (anchorsOf).
 publicMapRoutes.get('/map/poster.png', ah(async (req, res) => {
-  limit(`poster:${req.ip}`, 120, 10 * 60e3);
+  limit(`poster:${ipOf(req)}`, 120, 10 * 60e3);
   const s = await snapshot();
+  const t = s.teaserObj;
+  const an = anchorsOf(s);
   let focus = null;
-  const slug = req.query.district ? String(req.query.district).replace(/[^a-z0-9-]/g, '') : '';
+  const clean = (v) => (v ? String(v).replace(/[^a-z0-9-]/g, '') : '');
+  const slug = clean(req.query.district);
+  const div = clean(req.query.division);
   if (slug) {
     const d = await districtInfo(slug);
     if (!d) return res.status(404).json({ error: 'No such district' });
-    focus = d.i;
+    focus = { type: 'district', i: d.i, at: an.d[d.i] };
+  } else if (div) {
+    const i = t.divisions.findIndex((v) => distSlug(v.en) === div);
+    if (i < 0) return res.status(404).json({ error: 'No such division' });
+    focus = { type: 'division', i, at: an.v[i] };
   }
   const size = req.query.size === 'story' ? 'story' : 'square';
-  const png = posterPng(s.teaserObj, focus, size, s.at);
+  const png = posterPng(t, focus, size, s.at);
   res.setHeader('Cache-Control', 'public, max-age=1800');
-  if (req.query.download) res.setHeader('Content-Disposition', `attachment; filename="bd-live-ad-map${slug ? `-${slug}` : ''}-${size}.png"`);
+  const name = slug || (div ? `${div}-division` : '');
+  if (req.query.download) res.setHeader('Content-Disposition', `attachment; filename="bd-live-ad-map${name ? `-${name}` : ''}-${size}.png"`);
   res.type('image/png').send(png);
 }));
 publicMapRoutes.post('/map/waitlist', ah(async (req) => {
-  limit(`waitlist:${req.ip}`, 10, 60 * 60e3);
+  limit(`waitlist:${ipOf(req)}`, 10, 60 * 60e3);
   const email = short(req.body?.email, 200).toLowerCase();
   const country = short(req.body?.country, 40);
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw httpError(400, 'Enter a valid email');
@@ -523,6 +679,7 @@ function cardOf({ s, pageId, p }, i, open) {
     platform: p.sitePlatform || '',
     lastSeen: p.lastSeenAt || null,
     slug: s.biz.slug[Number(i)],
+    signals: s.points.flags[Number(i)] & ~31, // its opportunity signals (left out below when the card is closed)
     adLibrary: `https://www.facebook.com/ads/library/?active_status=all&ad_type=all&country=BD&view_all_page_id=${encodeURIComponent(pageId)}`,
     orderVia: (p.orderVia || []).slice(0, 4),
     formats: (p.adFormats || []).slice(0, 3),
@@ -540,7 +697,7 @@ function cardOf({ s, pageId, p }, i, open) {
     Object.assign(out, { phone: phones[0] || '', phones, whatsapp: whatsapp[0] || '', whatsapps: whatsapp, email: emails[0] || '', emails, website: siteUrl(p.website) });
   }
   // closed: nothing that leads to the Page — no name, no ad text (it often says the brand), no links
-  else Object.assign(out, { name: maskName(p.pageName), hook: '', slug: '', adLibrary: '', website: '' });
+  else Object.assign(out, { name: maskName(p.pageName), hook: '', slug: '', adLibrary: '', website: '', signals: 0 });
   return out;
 }
 const revealed = (req, pageId) => col('mapreveals').findOne({ workspaceId: req.user.workspaceId, pageId }, { projection: { _id: 1 } });

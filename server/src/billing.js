@@ -9,7 +9,7 @@
 //
 //   Payments: an order is made first (pending), a payment provider marks it paid later. Until a gateway is
 //   connected the only provider is "manual" — an admin marks the order paid in the admin panel (payments.js).
-import { col, log } from './db.js';
+import { activity, col, log } from './db.js';
 import { notifyWorkspace } from './inbox.js';
 
 // ---------------- plans ----------------
@@ -68,9 +68,10 @@ export const DEFAULT_PACKS = [
   { id: 'pack-20k', name: '20,000 credits', credits: 20000, price: 120 },
 ];
 export const CURRENCY = 'USD';
-// how far below 0 a search that is already running may go (it isn't cut off half-way); then everything stops.
-// New searches need a balance above 0. An admin sets it (Admin → Plans & prices).
-export const DEFAULT_OVERDRAFT = 50;
+// how far below 0 a search that is already running may go; then everything stops. 0 = exactly the credits
+// bought (100 credits → 100 pages, never more). New searches need a balance above 0. An admin may set it
+// (Admin → Plans & prices).
+export const DEFAULT_OVERDRAFT = 0;
 const overdraftOf = (s) => Math.max(0, Math.min(100000, Math.round(Number(s?.overdraft ?? DEFAULT_OVERDRAFT))));
 let overdraftCache = { at: 0, v: DEFAULT_OVERDRAFT };
 export async function overdraft() {
@@ -111,8 +112,9 @@ export async function changeCredits(workspaceId, delta, { kind, reason, ref = nu
   await col('ledger').insertOne({ workspaceId, delta, balance: ws.credits, kind, reason: String(reason || '').slice(0, 200), ref, by, meta, at: new Date() });
   if (delta > 0) {
     forgetFunded();
-    // pages that waited for credits are handed over right away (in the background)
+    // pages that waited for credits are handed over right away, and searches paused for credits start again
     setImmediate(() => deliverAwaiting(workspaceId).catch((e) => log('warn', `Deliver after credits: ${e.message}`)));
+    if (ws.credits > 0) setImmediate(() => resumeCreditPaused(workspaceId).catch((e) => log('warn', `Resume after credits: ${e.message}`)));
   }
   return ws.credits;
 }
@@ -213,6 +215,8 @@ export async function payForPage(pageId) {
     if (!unlimited && !(await col('workspaces').findOneAndUpdate({ _id: l.workspaceId, credits: { $gt: -(await overdraft()) } }, { $inc: { credits: -1 } }))) {
       await col('leads').updateOne({ _id: l._id, charged: { $ne: true } }, { $set: { awaitingCredits: true } });
       forgetFunded();
+      // no credits: its searches stop collecting too (they start again when credits are added)
+      await pauseForCredits(l.workspaceId);
       continue;
     }
     // … then mark the lead paid — if another run paid for it in between, the credit goes back (never twice)
@@ -222,14 +226,137 @@ export async function payForPage(pageId) {
   }
 }
 
-/** The bell: tell the customer once when the balance reaches 10, 0, and the end of the overdraft. */
+// ---------------- locked leads: found, but not paid for yet ----------------
+// A lead is unlocked when its page was paid for (charged). Until then a customer sees that it exists and a few
+// harmless facts (category, ad count, country) — never its name, link or contacts, in any list, sheet, export
+// or sync. The team's own accounts (unlimited) see everything.
+const TEASER = ['_id', 'status', 'keywords', 'projectIds', 'jobIds', 'sources', 'createdAt', 'updatedAt', 'country', 'category', 'adCategory', 'adCount', 'scrapeStatus', 'awaitingCredits', 'adStatus', 'followersNum'];
+/** A lead as a customer may see it before paying: no name, link or contact; its page id replaced. */
+export function lockedView(l) {
+  // a page that could not be read costs nothing and has nothing to unlock
+  const unavailable = l.scrapeStatus === 'failed' || l.lastError === 'Page not available';
+  const out = { locked: !unavailable, unavailable, pageId: `locked-${l._id}` };
+  for (const k of TEASER) if (l[k] !== undefined) out[k] = l[k];
+  return out;
+}
+/** A MongoDB filter part: only the leads this workspace may see in full ({} for the team). */
+export async function paidLeadFilter(workspaceId) {
+  return (await isUnlimitedWs(workspaceId)) ? {} : { charged: true };
+}
+/** A list of leads as this workspace may see them (unpaid ones locked). */
+export async function viewLeads(workspaceId, leads) {
+  if (await isUnlimitedWs(workspaceId)) return leads;
+  return leads.map((l) => (l.charged ? l : lockedView(l)));
+}
+/** The page ids of the leads (of a filter) not paid for — [] for the team. A sheet has no row for them. */
+export async function unpaidPageIds(workspaceId, filter) {
+  if (await isUnlimitedWs(workspaceId)) return [];
+  return col('leads').distinct('pageId', { ...filter, workspaceId, charged: { $ne: true } });
+}
+/** How many leads (of a filter) are still locked for this workspace — 0 for the team. */
+export async function lockedCount(workspaceId, filter) {
+  if (await isUnlimitedWs(workspaceId)) return 0;
+  return col('leads').countDocuments({ ...filter, workspaceId, charged: { $ne: true }, scrapeStatus: { $ne: 'failed' }, lastError: { $ne: 'Page not available' } });
+}
+
+const hasArr = (f) => ({ $gt: [{ $size: { $ifNull: [`$${f}`, []] } }, 0] });
+const CONTACT_EXPR = { $or: [hasArr('emails'), hasArr('phones'), hasArr('whatsapp')] };
+/**
+ * A project's numbers as this workspace may see them: for a limited account leads / withContact / withEmail /
+ * noContact count only the paid leads; `found` = every lead found, `locked` = still to unlock. The team: as is.
+ */
+export async function paidProjectStats(workspaceId, projectId, stats) {
+  if (await isUnlimitedWs(workspaceId)) return stats;
+  const [[r] = [], locked, insightsLocked] = await Promise.all([
+    col('leads')
+      .aggregate([
+        { $match: { workspaceId, projectIds: projectId, charged: true } },
+        { $project: { s: '$scrapeStatus', c: CONTACT_EXPR, e: hasArr('emails') } },
+        {
+          $group: {
+            _id: null, leads: { $sum: 1 }, withContact: { $sum: { $cond: ['$c', 1, 0] } }, withEmail: { $sum: { $cond: ['$e', 1, 0] } },
+            noContact: { $sum: { $cond: [{ $and: [{ $eq: ['$s', 'done'] }, { $not: ['$c'] }] }, 1, 0] } },
+          },
+        },
+      ])
+      .toArray(),
+    lockedCount(workspaceId, { projectIds: projectId }),
+    insightsLockedFor(workspaceId),
+  ]);
+  return { ...stats, found: stats.leads, leads: r?.leads || 0, withContact: r?.withContact || 0, withEmail: r?.withEmail || 0, noContact: r?.noContact || 0, locked, insightsLocked };
+}
+/** Ad insights (hooks, offers, prices of the whole market) come with a paid plan — not the free trial. */
+export async function insightsLockedFor(workspaceId) {
+  const a = await accountOf(workspaceId);
+  return !a.unlimited && (a.plan === 'free' || a.planStatus === 'expired');
+}
+export async function requireInsights(workspaceId) {
+  if (await insightsLockedFor(workspaceId)) throw Object.assign(new Error('Ad insights come with a paid plan. Upgrade in Billing.'), { status: 402, perk: 'insights' });
+}
+
+/** The bell: tell the customer once when the balance reaches 10, and when it runs out (then searches pause). */
 async function creditMilestone(workspaceId) {
   const ws = await col('workspaces').findOne({ _id: workspaceId }, { projection: { credits: 1 } });
   const n = ws?.credits;
   const od = await overdraft();
   if (n === 10) await notifyWorkspace(workspaceId, { kind: 'credits', level: 'warn', title: 'Only 10 credits left', body: '1 credit = 1 page read. Buy credits or upgrade so your searches keep going.', link: '/billing' });
-  else if (n === 0) await notifyWorkspace(workspaceId, { kind: 'credits', level: 'warn', title: 'Your credits are used up', body: `A running search goes on down to -${od}, then stops. New searches need credits.`, link: '/billing' });
-  else if (od > 0 && n === -od) await notifyWorkspace(workspaceId, { kind: 'credits', level: 'error', title: 'Reading has stopped — no credits', body: `Your balance reached -${od}. Waiting pages are read as soon as you add credits.`, link: '/billing' });
+  else if (od > 0 && n === 0) await notifyWorkspace(workspaceId, { kind: 'credits', level: 'warn', title: 'Your credits are used up', body: `A running search goes on down to -${od}, then stops. New searches need credits.`, link: '/billing' });
+  else if (n != null && n <= -od) await pauseForCredits(workspaceId, { always: true });
+}
+
+/**
+ * Out of credits: every search of this account that is waiting or collecting stops right away (the extension
+ * sees "stopped" at its next check-in) and is marked stopReason "credits"; the bell says so once. Pages already
+ * found are kept and are read when credits are added — then resumeCreditPaused starts the searches again.
+ * always: tell the customer even when no search was running (the balance just reached its end).
+ */
+export async function pauseForCredits(workspaceId, { always = false } = {}) {
+  const jobs = await col('jobs').find({ workspaceId, phase: { $in: ['queued', 'collecting'] } }).project({ _id: 1 }).toArray();
+  let n = 0;
+  if (jobs.length) {
+    n = (await col('jobs').updateMany({ _id: { $in: jobs.map((j) => j._id) }, phase: { $in: ['queued', 'collecting'] } }, { $set: { phase: 'stopped', stoppedAt: new Date(), stopReason: 'credits' } })).modifiedCount;
+  }
+  if (n) {
+    await activity('stopped', `No credits left — ${n} search${n === 1 ? '' : 'es'} paused`, { workspaceId });
+  }
+  if (n || always) {
+    await notifyWorkspace(workspaceId, {
+      kind: 'credits',
+      level: 'error',
+      title: n ? `Out of credits — ${n} search${n === 1 ? '' : 'es'} paused` : 'Your credits are used up',
+      body: 'Buy credits and your searches start again by themselves. Leads found so far are kept.',
+      link: '/billing',
+    });
+  }
+  return n;
+}
+
+/** Credits were added: searches paused for credits go back into the queue (and the bell says so). */
+export async function resumeCreditPaused(workspaceId) {
+  const paused = await col('jobs').find({ workspaceId, phase: 'stopped', stopReason: 'credits' }).sort({ createdAt: 1 }).toArray();
+  if (!paused.length) return 0;
+  const now = Date.now();
+  let n = 0;
+  for (const [i, j] of paused.entries()) {
+    // the server collector goes on from its saved place; the extension starts the search from the top (pages
+    // already found are not paid for twice)
+    const resume = j.collector === 'server' && j.collectCursor && j.adsSeen > 0 && (j.minAds || 1) <= 1;
+    const r = await col('jobs').updateOne(
+      { _id: j._id, phase: 'stopped', stopReason: 'credits' },
+      resume
+        ? { $set: { phase: 'queued', createdAt: new Date(now + i) }, $unset: { collectedAt: '', stoppedAt: '', stopReason: '', note: '', notifiedAt: '', endReason: '' } }
+        : {
+            $set: { phase: 'queued', createdAt: new Date(now + i), adsSeen: 0, versionsSeen: 0 },
+            $unset: { startedAt: '', collectedAt: '', stoppedAt: '', stopReason: '', note: '', notifiedAt: '', collectCursor: '', totalResults: '', pagesFetched: '', endReason: '', repeatPages: '' },
+          },
+    );
+    n += r.modifiedCount;
+  }
+  if (n) {
+    await activity('resumed', `Credits added — ${n} paused search${n === 1 ? '' : 'es'} started again`, { workspaceId });
+    await notifyWorkspace(workspaceId, { kind: 'credits', level: 'info', title: `Credits added — ${n} search${n === 1 ? '' : 'es'} started again`, body: 'They pick up in the order you started them.', link: '/search' });
+  }
+  return n;
 }
 
 // ---------------- the ledger lines for the pages paid (every few seconds, index.js) ----------------

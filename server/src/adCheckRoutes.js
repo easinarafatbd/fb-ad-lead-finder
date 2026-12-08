@@ -5,6 +5,7 @@ import { ObjectId } from 'mongodb';
 import { col, httpError, log } from './db.js';
 import { isTeamWorkspace } from './adlibCollector.js';
 import { updateSettings } from './settings.js';
+import { ENGINE_WHY, engineState, liveCheck, runningRound } from './adCheck.js';
 import { adAnalysis, adCalendar, adCalendarDay, compareRounds, compareRoundsRows, listCategories, adCheckOverview, adStatusCounts, batchStatus, cancelBatch, listRounds, startAdCheckBatch, updateAdCheckSettings } from './adCheck.js';
 
 const r = express.Router();
@@ -34,7 +35,22 @@ async function projectOf(req, id) {
 // what this account can do + its running check (the Projects page shows the progress after a reload)
 r.get('/ad-check', ah(async (req) => {
   const b = await col('adcheckbatches').findOne({ workspaceId: req.ws, state: 'running' }, { sort: { createdAt: -1 } });
-  return { allowed: await canCheck(req), admin: req.user?.role === 'admin', current: await batchStatus(b) };
+  return { allowed: await canCheck(req), admin: req.user?.role === 'admin', current: await batchStatus(b), engine: await engineState() };
+}));
+
+// everything else of the Ad Tracker is for the admin and the team only — customers never see it
+r.use('/ad-check', (req, res, next) => {
+  canCheck(req).then((ok) => (ok ? next() : next(httpError(403, 'The Ad Tracker is for the admin only'))), next);
+});
+
+// the Live check tab: the engine, the check running now (how far, each project), or the last one
+r.get('/ad-check/live', ah(async (req) => liveCheck(req.ws)));
+
+// the engine's switch: { on: true | false } — off = nothing is checked until it is on again
+r.put('/ad-check/engine', ah(async (req) => {
+  await needCheck(req);
+  await updateAdCheckSettings({ paused: req.body?.on === false });
+  return liveCheck(req.ws);
 }));
 
 // the Ad Tracker scope: a project (?projectId=) and/or a category (?category= — the first category of a page)
@@ -49,10 +65,15 @@ r.get('/ad-check/categories', ah(async (req) => ({ categories: await listCategor
 // "Check ads": { projectId? (none = every project), only: 'unchecked' | 'all' }
 r.post('/ad-check/batches', ah(async (req) => {
   await needCheck(req);
-  const running = await col('adcheckbatches').findOne({ workspaceId: req.ws, state: 'running' }, { sort: { createdAt: -1 } });
-  if (running) {
-    const st = await batchStatus(running);
-    if (st.state === 'running') throw httpError(409, `A check is already running (${st.done.toLocaleString('en')} of ${st.total.toLocaleString('en')}) — wait for it or stop it first`);
+  // the engine must have its own IPs and be on — a re-check never runs on the searches' IPs
+  const engine = await engineState();
+  if (!engine.ready) throw Object.assign(httpError(409, ENGINE_WHY[engine.why]), { engine: engine.why });
+  // one check at a time, for everybody (the engine is shared)
+  const run = await runningRound();
+  if (run) {
+    const { b, st } = run;
+    const mine = String(b.workspaceId) === String(req.ws);
+    throw httpError(409, `${mine ? 'A check is already running' : 'Another check is running'} (${st.done.toLocaleString('en')} of ${st.total.toLocaleString('en')} pages) — only one at a time. Wait for it${mine ? ' or stop it' : ''} first.`);
   }
   const projectId = await projectOf(req, req.body?.projectId);
   const only = ['all', 'checked'].includes(req.body?.only) ? req.body.only : 'unchecked';

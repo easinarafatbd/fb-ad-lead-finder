@@ -1,9 +1,10 @@
 // Ad Tracker (Results): the leads in two groups — with Ad Library data / without — a one-click re-check of each
 // group, and every check run kept as its own round (server: adCheck.js rounds + adresults).
-// Tabs (?tab=): Overview (here) · Calendar (components/AdCalendar.jsx) · Analysis (next phase).
+// Tabs (?tab=): Overview (here) · Live check (AdLive — the engine and the check running now; opens when a check
+// starts) · Calendar · Analysis · Compare. A check needs the engine on (its own IPs); only one runs at a time.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowLeftRight, ArrowRight, CalendarDays, FolderOpen, Tags, History, LineChart, Radar, RotateCw, Square } from 'lucide-react';
+import { Activity, ArrowLeftRight, ArrowRight, CalendarDays, FolderOpen, Tags, History, LineChart, Radar, RotateCw, Square } from 'lucide-react';
 import { api, qs } from '../lib/api';
 import { cn, formatNumber } from '../lib/utils';
 import { Badge, Button, Modal, PageHeader, Skeleton } from '../components/ui';
@@ -13,6 +14,8 @@ import AdCalendar from '../components/AdCalendar';
 import AdAnalysis from '../components/AdAnalysis';
 import AdCompare from '../components/AdCompare';
 import SearchPicker from '../components/SearchPicker';
+import AdLive from '../components/AdLive';
+import { useIsAdmin } from '../lib/auth';
 
 const GROUPS = {
   checked: { title: 'With Ad Library data', ads: 'live,ran,none', verb: 'Re-check' },
@@ -26,20 +29,21 @@ const ROUND_STATUS = [
   ['noid', 'No Ad Library page', 'bg-slate-300 dark:bg-slate-600'],
   ['failed', 'Could not check', 'bg-rose-400'],
 ];
-// about 1.5 pages a second with 4 lanes
-const timeFor = (n) => {
-  const min = Math.max(1, Math.round(n / 1.5 / 60));
+// one page takes about 3 s per lane: 8 lanes (50 IPs) ≈ 2.7 pages a second
+const timeFor = (n, lanes = 4) => {
+  const min = Math.max(1, Math.round(n / (Math.max(1, lanes) / 3) / 60));
   return min < 90 ? `about ${min} min` : `about ${Math.round(min / 60)} h`;
 };
 const dayTime = (d) => (d ? new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 
 const TABS = [
   ['overview', 'Overview', History, true],
+  ['live', 'Live check', Activity, true],
   ['calendar', 'Calendar', CalendarDays, true],
   ['analysis', 'Analysis', LineChart, true],
   ['compare', 'Compare', ArrowLeftRight, true],
 ];
-function Tabs({ tab, onTab }) {
+function Tabs({ tab, onTab, running }) {
   return (
     <div role="tablist" aria-label="Ad Tracker" className="mb-6 inline-flex gap-1 rounded-xl bg-slate-100 p-1 dark:bg-white/5">
       {TABS.map(([key, label, Icon, ready]) => {
@@ -59,6 +63,12 @@ function Tabs({ tab, onTab }) {
             )}
           >
             <Icon className="h-4 w-4" aria-hidden="true" /> {label}
+            {key === 'live' && running && (
+              <span className="relative ml-0.5 flex h-2 w-2" title="A check is running">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400/70" />
+                <span className="relative h-2 w-2 rounded-full bg-emerald-500" />
+              </span>
+            )}
             {!ready && <span className="rounded bg-slate-200 px-1 text-[10px] font-bold uppercase text-slate-500 dark:bg-white/10">soon</span>}
           </button>
         );
@@ -93,15 +103,26 @@ function GroupCard({ kind, counts, total, leadsLink, canCheck, busy, onCheck }) 
       </p>
       {withData ? (
         <ul className="mt-4 space-y-1.5">
-          {['live', 'ran', 'none'].map((k) => (
-            <li key={k}>
-              <Link to={leadsLink(k)} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm transition hover:bg-slate-50 dark:hover:bg-white/5">
-                <span className={cn('h-2.5 w-2.5 rounded-full', AD_STATUS[k].dot)} aria-hidden="true" />
-                <span className="flex-1 text-slate-600 dark:text-slate-300">{AD_STATUS[k].long}</span>
-                <span className="font-semibold tabular-nums">{formatNumber(counts[k])}</span>
-              </Link>
-            </li>
-          ))}
+          {/* "live" is what we saw at the last look — split by how long ago, so an old status never passes for "now" */}
+          {[
+            ['live', `Running ads — seen in the last ${counts.freshDays || 15} days`, counts.liveRecent || 0, 'bg-emerald-500', leadsLink('live', 'recent')],
+            ['live', `Running ads — seen earlier, may have stopped`, counts.live - (counts.liveRecent || 0), 'bg-emerald-300 dark:bg-emerald-700', leadsLink('live', 'old')],
+            ['ran', 'Ran ads before — none when last seen', counts.ran, AD_STATUS.ran.dot, leadsLink('ran')],
+            ['none', 'No ads found', counts.none, AD_STATUS.none.dot, leadsLink('none')],
+          ]
+            .filter(([, , n]) => n > 0)
+            .map(([k, label, n, dot, to]) => (
+              <li key={label}>
+                <Link to={to} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm transition hover:bg-slate-50 dark:hover:bg-white/5">
+                  <span className={cn('h-2.5 w-2.5 rounded-full', dot)} aria-hidden="true" />
+                  <span className="flex-1 text-slate-600 dark:text-slate-300">{label}</span>
+                  <span className="font-semibold tabular-nums">{formatNumber(n)}</span>
+                </Link>
+              </li>
+            ))}
+          {counts.live - (counts.liveRecent || 0) > 0 && (
+            <li className="px-2 pt-1 text-[11px] text-slate-500">Re-check them to know who is running ads today.</li>
+          )}
         </ul>
       ) : (
         <p className="mt-4 text-sm text-slate-600 dark:text-slate-300">
@@ -185,7 +206,9 @@ export default function AdTracker() {
   const [counts, setCounts] = useState(null);
   const [rounds, setRounds] = useState(null);
   const [ask, setAsk] = useState(null); // the group a check is about to start for
+  const [needEngine, setNeedEngine] = useState(false); // "turn the engine on first"
   const [starting, setStarting] = useState(false);
+  const isAdmin = useIsAdmin();
   const [cats, setCats] = useState(null);
 
   const load = useCallback(() => {
@@ -216,16 +239,20 @@ export default function AdTracker() {
 
   const names = useMemo(() => new Map((projects || []).map((p) => [p.id, p.name])), [projects]);
   const total = counts ? counts.live + counts.ran + counts.none + counts.unchecked : 0;
-  const leadsLink = (ads) => `/leads?${qs({ ads, project: projectId, cat: category === 'No category' ? '' : category })}`;
+  const leadsLink = (ads, seen = '') => `/leads?${qs({ ads, seen, project: projectId, cat: category === 'No category' ? '' : category })}`;
   const sizeOf = (kind) => (!counts ? 0 : kind === 'checked' ? counts.live + counts.ran + counts.none : kind === 'unchecked' ? counts.unchecked : total);
   const scopeName = [projectId ? names.get(projectId) || 'this project' : 'all projects', category].filter(Boolean).join(' · ');
   const projectItems = useMemo(() => (projects || []).map((p) => ({ value: p.id, label: p.name, count: p.leads })), [projects]);
   const catItems = useMemo(() => (cats || []).map((c) => ({ value: c.name, label: c.name, count: c.leads })), [cats]);
+  // a check needs the engine on (its own IPs): otherwise say so first, and point to the Live check tab
+  const askCheck = (group) => (adCheck.engine && !adCheck.engine.ready ? setNeedEngine(true) : setAsk(group));
   const start = async () => {
     setStarting(true);
-    await adCheck.start({ projectId: projectId || null, only: ask, category });
+    const ok = await adCheck.start({ projectId: projectId || null, only: ask, category });
     setStarting(false);
     setAsk(null);
+    if (ok) setView({ tab: 'live' }); // follow it live
+    else adCheck.refreshEngine();
     load();
   };
 
@@ -236,7 +263,7 @@ export default function AdTracker() {
         title="Ad Tracker"
         subtitle="Your leads with and without Ad Library data — check them again in one click. Every check is kept as its own round."
       />
-      <Tabs tab={tab} onTab={(t) => setView({ tab: t })} />
+      <Tabs tab={tab} onTab={(t) => setView({ tab: t })} running={!!adCheck.current} />
 
       {/* the scope: type a project's or a category's name to find it */}
       <div className="mb-5 flex flex-wrap items-end gap-3">
@@ -265,7 +292,7 @@ export default function AdTracker() {
         {!adCheck.allowed && <span className="pb-2.5 text-xs text-slate-500">Checking is done by the team — you see every result here.</span>}
       </div>
 
-      {adCheck.current && (
+      {adCheck.current && tab !== 'live' && (
         <section className="card mb-5 p-5 ring-1 ring-indigo-200 dark:ring-indigo-500/30" aria-live="polite">
           <div className="flex flex-wrap items-center gap-3">
             <Badge tone="indigo" dot="pulse">Checking</Badge>
@@ -285,7 +312,9 @@ export default function AdTracker() {
         </section>
       )}
 
-      {tab === 'calendar' ? (
+      {tab === 'live' ? (
+        <AdLive admin={isAdmin} onStop={adCheck.stop} onEngine={adCheck.refreshEngine} goOverview={() => setView({ tab: 'overview' })} />
+      ) : tab === 'calendar' ? (
         <AdCalendar projectId={projectId} category={category} names={names} />
       ) : tab === 'analysis' ? (
         <AdAnalysis projectId={projectId} category={category} onCategory={(c) => setView({ cat: c })} />
@@ -298,7 +327,7 @@ export default function AdTracker() {
       ) : (
         <div className="grid gap-5 md:grid-cols-2">
           {['checked', 'unchecked'].map((k) => (
-            <GroupCard key={k} kind={k} counts={counts} total={total} leadsLink={leadsLink} canCheck={adCheck.allowed} busy={!!adCheck.current} onCheck={() => setAsk(k)} />
+            <GroupCard key={k} kind={k} counts={counts} total={total} leadsLink={leadsLink} canCheck={adCheck.allowed} busy={!!adCheck.current} onCheck={() => askCheck(k)} />
           ))}
         </div>
       )}
@@ -310,7 +339,7 @@ export default function AdTracker() {
             <p className="text-xs text-slate-500">Every check is kept apart — this month’s results never overwrite last month’s.</p>
           </div>
           {adCheck.allowed && counts && (
-            <Button size="sm" disabled={!!adCheck.current || !total} onClick={() => setAsk('all')}>
+            <Button size="sm" disabled={!!adCheck.current || !total} onClick={() => askCheck('all')}>
               <RotateCw className="h-3.5 w-3.5" aria-hidden="true" /> Check every lead
             </Button>
           )}
@@ -321,6 +350,28 @@ export default function AdTracker() {
       </section>
       </>
       )}
+
+      {/* the engine is off / has no IPs: a check can't start */}
+      <Modal
+        open={needEngine}
+        onClose={() => setNeedEngine(false)}
+        title="Turn the engine on first"
+        width="max-w-md"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setNeedEngine(false)}>Cancel</Button>
+            <Button variant="primary" onClick={() => { setNeedEngine(false); setView({ tab: 'live' }); }}>
+              <Activity className="h-4 w-4" aria-hidden="true" /> Open Live check
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-slate-600 dark:text-slate-300">
+          {adCheck.engine?.why === 'no-ips'
+            ? 'The Ad check engine has no IPs of its own yet. Give it some in the Live check tab — then the check runs there without slowing your searches.'
+            : 'The Ad check engine is off. Switch it on in the Live check tab, then start the check again.'}
+        </p>
+      </Modal>
 
       <Modal
         open={!!ask}
@@ -343,7 +394,7 @@ export default function AdTracker() {
               running ads now, ran before, or none.
             </p>
             <ul className="space-y-1 text-xs text-slate-500">
-              <li>• Takes {timeFor(sizeOf(ask))} — it runs on the server, you can close the page.</li>
+              <li>• Takes {timeFor(sizeOf(ask), adCheck.engine?.lanes)} — it runs on the server, you can close the page.</li>
               <li>• This run is saved as a new round; earlier rounds stay as they were.</li>
               <li>• Each lead shows its newest status; you can stop at any time.</li>
             </ul>

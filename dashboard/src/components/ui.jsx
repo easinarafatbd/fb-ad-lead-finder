@@ -2,7 +2,7 @@ import { forwardRef, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion, animate } from 'framer-motion';
-import { Loader2, X } from 'lucide-react';
+import { Loader2, TrendingDown, TrendingUp, X } from 'lucide-react';
 import { cn } from '../lib/utils';
 
 // ---------------- Button ----------------
@@ -102,30 +102,60 @@ const KPI = {
   amber: { tile: 'bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-[0_8px_20px_-8px_rgba(245,158,11,0.55)]', bar: 'from-amber-400 to-orange-500' },
   rose: { tile: 'bg-gradient-to-br from-rose-500 to-pink-500 text-white shadow-[0_8px_20px_-8px_rgba(244,63,94,0.55)]', bar: 'from-rose-400 to-pink-500' },
 };
-/** A number card: label + icon, the big number, one line under it; `share` (0-100) fills a thin bar. */
-export function KpiCard({ label, value, sub, icon: Icon, tone = 'indigo', suffix, share, to }) {
+// the calm icon: a soft circle in the card's tone (the card stays quiet; the number is the hero)
+const KPI_SOFT = {
+  indigo: 'bg-indigo-50 text-indigo-600 ring-indigo-100 dark:bg-indigo-500/15 dark:text-indigo-300 dark:ring-indigo-400/20',
+  blue: 'bg-sky-50 text-sky-600 ring-sky-100 dark:bg-sky-500/15 dark:text-sky-300 dark:ring-sky-400/20',
+  emerald: 'bg-emerald-50 text-emerald-600 ring-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-400/20',
+  amber: 'bg-amber-50 text-amber-600 ring-amber-100 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-400/20',
+  rose: 'bg-rose-50 text-rose-600 ring-rose-100 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-400/20',
+};
+const TREND = {
+  up: 'bg-emerald-50 text-emerald-700 ring-emerald-200/70 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-400/20',
+  ok: 'bg-emerald-50 text-emerald-700 ring-emerald-200/70 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-400/20',
+  down: 'bg-rose-50 text-rose-700 ring-rose-200/70 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-400/20',
+  flat: 'bg-slate-100 text-slate-600 ring-slate-200/70 dark:bg-white/[0.06] dark:text-slate-300 dark:ring-white/10',
+  brand: 'bg-indigo-50 text-indigo-700 ring-indigo-200/70 dark:bg-indigo-500/15 dark:text-indigo-200 dark:ring-indigo-400/20',
+};
+/**
+ * A number card: label + a soft icon circle, the big number, one line under it.
+ * `trend` ({ value, label, dir: up|down|flat|brand }) puts a small chip before that line ("↗ 412 read today");
+ * `share` (0-100) fills a thin bar.
+ */
+export function KpiCard({ label, value, sub, icon: Icon, tone = 'indigo', suffix, share, to, trend }) {
   const t = KPI[tone] || KPI.indigo;
   // `to`: the card opens that list (e.g. the leads with an email)
   const Box = to ? Link : 'div';
+  const TrendIcon = trend?.dir === 'down' ? TrendingDown : trend?.dir === 'up' ? TrendingUp : null;
   return (
-    <Box {...(to ? { to } : {})} className={cn('card card-hover group relative flex h-full flex-col overflow-hidden p-5', to && 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500')}>
-      <div className="flex items-start justify-between gap-3">
-        <span className="text-sm font-semibold text-slate-500 dark:text-slate-400">{label}</span>
-        <span className={cn('flex h-10 w-10 items-center justify-center rounded-xl ring-1 ring-inset ring-white/25', t.tile)}>
-          <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+    <Box {...(to ? { to } : {})} className={cn('card card-hover group relative flex h-full min-w-0 flex-col overflow-hidden p-4 sm:p-5', to && 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500')}>
+      <div className="flex items-start justify-between gap-2 sm:gap-3">
+        <span className="pt-0.5 text-[12px] font-medium text-slate-500 dark:text-slate-400 sm:text-[13px]">{label}</span>
+        <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-full ring-1 ring-inset transition group-hover:scale-105 sm:h-10 sm:w-10', KPI_SOFT[tone] || KPI_SOFT.indigo)}>
+          <Icon className="h-4 w-4 sm:h-[18px] sm:w-[18px]" aria-hidden="true" />
         </span>
       </div>
-      <p className="mt-2 font-display text-[32px] font-extrabold leading-none tracking-tight text-slate-900 dark:text-white">
+      <p className="mt-2 font-display text-[24px] font-extrabold leading-none tracking-tight text-slate-900 dark:text-white sm:text-[32px]">
         <NumberTicker value={value} />
         {suffix && <span className="text-lg font-bold text-slate-400">{suffix}</span>}
       </p>
       <div className="mt-auto pt-4">
         {share != null && (
-          <div className="mb-2 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-white/10">
+          <div className="mb-2.5 h-1 overflow-hidden rounded-full bg-slate-100 dark:bg-white/10">
             <div className={cn('h-full rounded-full bg-gradient-to-r transition-[width] duration-700', t.bar)} style={{ width: `${Math.max(2, Math.min(100, share))}%` }} />
           </div>
         )}
-        {sub && <p className="text-xs leading-snug text-slate-500 dark:text-slate-400">{sub}</p>}
+        {trend ? (
+          <p className="flex min-w-0 items-center gap-1.5 text-xs leading-snug text-slate-500 dark:text-slate-400">
+            <span className={cn('inline-flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[11px] font-bold tabular-nums ring-1 ring-inset', TREND[trend.dir] || TREND.flat)}>
+              {TrendIcon && <TrendIcon className="h-3 w-3" aria-hidden="true" />}
+              {trend.value}
+            </span>
+            <span className="truncate">{trend.label}</span>
+          </p>
+        ) : (
+          sub && <p className="text-xs leading-snug text-slate-500 dark:text-slate-400">{sub}</p>
+        )}
       </div>
     </Box>
   );

@@ -28,7 +28,7 @@ export default function DistrictPage({ slug, me, go, onOpenMap, onLogin }) {
   }, [slug]);
 
   const url = `${window.location.origin}/d/${slug}`;
-  const poster = (s) => `/api/map/poster.png?size=${s}&district=${slug}`;
+  const poster = (s) => `/api/map/poster.png?size=${s}&district=${slug}&pv=p3d`;
   const maxCat = d ? Math.max(1, ...d.top.map(([, n]) => n)) : 1;
   const maxArea = d ? Math.max(1, ...d.areas.map(([, n]) => n)) : 1;
 
@@ -76,7 +76,7 @@ export default function DistrictPage({ slug, me, go, onOpenMap, onLogin }) {
             <div className="space-y-6">
               <div className="grid grid-cols-2 gap-3">
                 <Stat icon={Megaphone} big={num(d.ads)} label="ads collected" />
-                <Stat icon={Sparkles} big={`+${num(d.new7)}`} label="new this week" />
+                <Stat icon={Sparkles} big={`+${num(d.new30 ?? d.new7)}`} label="new in the last 30 days" />
                 <Stat icon={Globe} big={`${pct(d.sig.noWebsite || 0, d.pages)}%`} label="have no website" />
                 <Stat icon={Trophy} big={`#${d.rank}`} label="of 64 districts" />
               </div>
@@ -119,7 +119,7 @@ export default function DistrictPage({ slug, me, go, onOpenMap, onLogin }) {
                   <a href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-full bg-[#1877F2] px-3.5 py-2 text-sm font-semibold text-white hover:brightness-110"><Share2 className="h-4 w-4" /> Facebook</a>
                   <a href={`https://wa.me/?text=${encodeURIComponent(`${num(d.pages)} businesses in ${d.en} are advertising on Facebook — ${url}`)}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-full bg-[#25D366] px-3.5 py-2 text-sm font-semibold text-white hover:brightness-110"><Share2 className="h-4 w-4" /> WhatsApp</a>
                 </div>
-                <p className="mt-3 text-center text-xs text-ink-500">Signed in? Post it on Facebook and get <b>60 free credits</b> on the map.</p>
+                <p className="mt-3 text-center text-xs text-ink-500">Signed in? Post it on Facebook and get <b>60 of your 100 free credits</b> on the map.</p>
               </div>
 
               {d.near.length > 0 && (

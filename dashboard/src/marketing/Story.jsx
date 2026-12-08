@@ -1,9 +1,7 @@
-// The home page's story in five scenes (docs/marketing/STORY-AND-SEO.md §1). On a wide screen the picture
-// stays pinned on the right and changes as each scene's text scrolls past; on a phone each scene shows its
-// own picture under the text.
-import { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion, useInView } from 'framer-motion';
-import { AtSign, Clock3, Copy, FileSpreadsheet, Globe, MessageCircle, MousePointerClick, Phone, Search, Sheet, Sparkles, TrendingUp } from 'lucide-react';
+// The home page's story in five scenes (docs/marketing/STORY-AND-SEO.md §1), each with its own picture.
+import { Fragment, useEffect, useRef, useState } from 'react';
+import { motion, useInView } from 'framer-motion';
+import { ArrowRight, AtSign, Check, ChevronDown, Clock3, FileSpreadsheet, FileText, Globe, Loader2, Megaphone, MessageCircle, Phone, Search, Sheet, TrendingUp } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { ContactChip, DEMO_ROWS } from './HeroDemo';
 import { Eyebrow, Reveal } from './parts';
@@ -50,111 +48,144 @@ function SignalVisual() {
   );
 }
 
+// 02 — the old way: grey and dull. Too many browser tabs, a copy/paste loop, a half-empty sheet.
+const OLD_TABS = ['Ad Library', 'Glow Sk…', 'Facebook', 'About', 'Urban F…', 'Sheet1', 'Bright…', 'About', 'Casa F…'];
 const OLD_STEPS = ['Search the Ad Library', 'Open the advertiser', 'Find their Page', 'Scroll to "About"', 'Copy the phone', 'Paste into a sheet'];
 function OldWayVisual() {
-  const steps = OLD_STEPS;
   const [i, setI] = useState(0);
   useEffect(() => {
-    const t = setInterval(() => setI((x) => (x + 1) % steps.length), 900);
+    const t = setInterval(() => setI((x) => (x + 1) % OLD_STEPS.length), 1100);
     return () => clearInterval(t);
-  }, [steps.length]);
+  }, []);
+  const tab = i % OLD_TABS.length;
   return (
-    <Frame className="flex flex-col">
-      <div className="flex items-center gap-3">
-        <motion.span animate={{ rotate: 360 }} transition={{ duration: 6, repeat: Infinity, ease: 'linear' }} className="flex h-11 w-11 items-center justify-center rounded-2xl bg-rose-500/15 text-rose-300">
-          <Clock3 className="h-5 w-5" aria-hidden="true" />
-        </motion.span>
-        <div>
-          <p className="font-display text-2xl font-extrabold text-slate-900 dark:text-white">≈ 4 hours</p>
-          <p className="text-xs text-slate-500">for 50 leads, by hand</p>
+    <div className="relative h-full w-full overflow-hidden rounded-[28px] border border-slate-200 bg-slate-100 p-5 shadow-card grayscale dark:border-white/10 dark:bg-[#17161f] sm:p-6">
+      {/* a cramped browser */}
+      <div className="overflow-hidden rounded-2xl border border-slate-300/80 bg-white dark:border-white/10 dark:bg-[#1f1e29]">
+        <div className="flex items-end gap-0.5 overflow-hidden bg-slate-200 px-2 pt-2 dark:bg-[#121119]">
+          {OLD_TABS.map((t, k) => (
+            <span key={k} className={cn('min-w-0 shrink truncate rounded-t-lg px-2 py-1.5 text-[10px] font-medium transition-colors duration-300', k === tab ? 'bg-white text-slate-800 dark:bg-[#1f1e29] dark:text-slate-200' : 'bg-slate-300/60 text-slate-500 dark:bg-white/[0.04] dark:text-slate-500')} style={{ maxWidth: 74 }}>
+              {t}
+            </span>
+          ))}
+        </div>
+        <div className="flex items-center gap-2 border-b border-slate-200 px-3 py-2 dark:border-white/5">
+          <span className="h-5 flex-1 rounded-md bg-slate-100 px-2 text-[10px] leading-5 text-slate-400 dark:bg-white/5">facebook.com/ads/library/?q=…</span>
+        </div>
+        <div className="space-y-1 p-2.5">
+          {OLD_STEPS.map((s, k) => (
+            <div key={s} className={cn('flex items-center gap-2 rounded-lg px-2 py-1 text-[12px] transition-all duration-300', k === i ? 'bg-slate-200 text-slate-800 dark:bg-white/10 dark:text-slate-200' : 'text-slate-400 dark:text-slate-500')}>
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-slate-100 text-[10px] font-bold dark:bg-white/5">{k + 1}</span>
+              {s}
+              {k === i && k >= 4 && <span className="ml-auto rounded bg-slate-700 px-1.5 py-0.5 text-[10px] font-bold text-white dark:bg-slate-300 dark:text-slate-900">{k === 4 ? 'Ctrl+C' : 'Ctrl+V'}</span>}
+            </div>
+          ))}
         </div>
       </div>
-      <ol className="mt-6 space-y-2">
-        {steps.map((s, k) => (
-          <li key={s} className={cn('flex items-center gap-3 rounded-xl border px-3 py-2.5 text-sm transition-all duration-300', k === i ? 'border-rose-400/30 bg-rose-400/10 text-slate-900 dark:text-white' : 'border-slate-200/70 dark:border-white/5 bg-slate-50 dark:bg-white/[0.02] text-slate-500')}>
-            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-slate-100 dark:bg-white/5 text-[11px] font-bold">{k + 1}</span>
-            {s}
-            {k === i && <Copy className="ml-auto h-3.5 w-3.5 text-rose-300" aria-hidden="true" />}
-          </li>
+      {/* the sheet that never fills up */}
+      <div className="mt-3 grid grid-cols-[1.4fr_1fr_1fr] gap-px overflow-hidden rounded-xl border border-slate-300/80 bg-slate-300/80 text-[10px] dark:border-white/10 dark:bg-white/10">
+        {['Business', 'Phone', 'Email', 'Glow Sk…', '+1 555…', '', 'Urban F…', '', ''].map((c, k) => (
+          <span key={k} className={cn('h-6 truncate bg-white px-2 leading-6 dark:bg-[#1f1e29]', k < 3 ? 'font-bold text-slate-600 dark:text-slate-300' : 'text-slate-500')}>{c}</span>
         ))}
-      </ol>
-      <p className="mt-auto pt-4 text-center text-xs text-slate-500">…and again, for every single business.</p>
-    </Frame>
+      </div>
+      <div className="mt-3 flex items-center justify-between text-[12px] text-slate-500">
+        <span className="flex items-center gap-1.5"><Clock3 className="h-4 w-4" aria-hidden="true" /> ≈ 4 hours for 50 leads</span>
+        <span>2 of 50 done</span>
+      </div>
+    </div>
   );
 }
 
-const WORDS = ['skin care', 'gym', 'real estate', 'dental clinic', 'online store'];
+// 03 — one keyword: "skin care" types itself, then a country is picked from the list.
+const PICK = ['United States', 'United Kingdom', 'Germany', 'India', 'Bangladesh'];
 function KeywordVisual() {
-  const words = WORDS;
-  const [w, setW] = useState(0);
-  const [n, setN] = useState(0);
+  const word = 'skin care';
+  const [n, setN] = useState(0); // letters typed
+  const [phase, setPhase] = useState(0); // 0 typing · 1 list open · 2 picked · 3 searching
+  const [hi, setHi] = useState(-1);
   useEffect(() => {
-    const word = words[w];
-    const t = setTimeout(
-      () => {
-        if (n < word.length) setN(n + 1);
-        else {
-          setN(0);
-          setW((x) => (x + 1) % words.length);
-        }
-      },
-      n < word.length ? 85 : 1500,
-    );
+    let t;
+    if (phase === 0) t = setTimeout(() => (n < word.length ? setN(n + 1) : setPhase(1)), n < word.length ? 110 : 500);
+    else if (phase === 1) t = setTimeout(() => (hi < 0 ? setHi(0) : setPhase(2)), 700);
+    else if (phase === 2) t = setTimeout(() => setPhase(3), 900);
+    else
+      t = setTimeout(() => {
+        setN(0);
+        setHi(-1);
+        setPhase(0);
+      }, 1800);
     return () => clearTimeout(t);
-  }, [n, w, words]);
+  }, [n, phase, hi]);
+  const picked = phase >= 2 ? PICK[0] : null;
   return (
     <Frame className="flex flex-col justify-center">
       <p className="text-center text-xs font-semibold uppercase tracking-wider text-slate-500">What do your clients sell?</p>
-      <div className="mx-auto mt-4 flex w-full max-w-md items-center gap-2 rounded-2xl border border-indigo-400/30 bg-slate-50 dark:bg-white/[0.04] p-2 shadow-[0_0_40px_-10px_rgba(99,102,241,.6)]">
-        <Search className="ml-2 h-5 w-5 text-indigo-600 dark:text-indigo-300" aria-hidden="true" />
-        <span className="flex-1 text-lg text-slate-900 dark:text-white">
-          {words[w].slice(0, n)}
-          <span className="ml-px inline-block h-5 w-px translate-y-1 animate-pulse bg-indigo-300" />
-        </span>
-        <span className="rounded-xl bg-indigo-500 px-4 py-2 text-sm font-bold text-slate-900 dark:text-white">Search</span>
+      <div className="mx-auto mt-4 w-full max-w-md space-y-3">
+        <div className="flex items-center gap-2 rounded-2xl border border-violet-300/60 bg-white p-2 shadow-[0_0_40px_-12px_rgba(139,92,246,.6)] dark:border-violet-400/30 dark:bg-white/[0.05]">
+          <Search className="ml-2 h-5 w-5 text-violet-600 dark:text-violet-300" aria-hidden="true" />
+          <span className="flex-1 text-lg text-slate-900 dark:text-white">
+            {word.slice(0, n)}
+            {phase === 0 && <span className="ml-px inline-block h-5 w-px translate-y-1 animate-pulse bg-violet-500" />}
+          </span>
+        </div>
+        <div className="relative">
+          <div className={cn('flex items-center gap-2 rounded-2xl border bg-white px-4 py-3 text-sm transition dark:bg-white/[0.05]', phase === 1 ? 'border-violet-400 ring-4 ring-violet-500/15 dark:border-violet-400/60' : 'border-slate-200 dark:border-white/10')}>
+            <Globe className="h-4 w-4 text-slate-400" aria-hidden="true" />
+            <span className={picked ? 'font-semibold text-slate-900 dark:text-white' : 'text-slate-400'}>{picked || 'Choose a country'}</span>
+            <ChevronDown className={cn('ml-auto h-4 w-4 text-slate-400 transition-transform', phase === 1 && 'rotate-180')} aria-hidden="true" />
+          </div>
+          <div className={cn('absolute inset-x-0 top-full z-10 mt-1.5 origin-top rounded-2xl border border-slate-200 bg-white p-1.5 shadow-card-hover transition duration-300 dark:border-white/10 dark:bg-[#1c1832]', phase === 1 ? 'scale-100 opacity-100' : 'pointer-events-none scale-95 opacity-0')}>
+            {PICK.map((c, k) => (
+              <div key={c} className={cn('flex items-center justify-between rounded-xl px-3 py-1.5 text-[13px] transition-colors', k === hi ? 'bg-violet-50 font-semibold text-violet-800 dark:bg-violet-500/15 dark:text-violet-100' : 'text-slate-600 dark:text-slate-400')}>
+                {c}
+                {k === hi && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className={cn('flex h-11 items-center justify-center gap-2 rounded-2xl text-sm font-bold text-white transition duration-300', phase >= 2 ? 'bg-gradient-to-r from-violet-600 to-fuchsia-500 shadow-glow' : 'bg-slate-300 dark:bg-white/10', phase === 3 && 'scale-[0.98]')}>
+          {phase === 3 ? <><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Collecting ads…</> : 'Find businesses'}
+        </div>
       </div>
-      <div className="mx-auto mt-5 flex flex-wrap justify-center gap-2 text-xs">
-        {['🇺🇸 United States', '🇬🇧 United Kingdom', '🇮🇳 India', '🇦🇪 UAE', '🇦🇺 Australia'].map((c, i) => (
-          <span key={c} className={cn('rounded-full border px-3 py-1', i === 0 ? 'border-indigo-400/40 bg-indigo-500/15 text-indigo-900 dark:text-indigo-100' : 'border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-400')}>{c}</span>
-        ))}
-      </div>
-      <p className="mt-8 text-center text-sm text-slate-600 dark:text-slate-400">One keyword. One country. That's the whole setup.</p>
+      <p className="mt-6 text-center text-sm text-slate-600 dark:text-slate-400">One keyword. One country. That's the whole setup.</p>
     </Frame>
   );
 }
 
+// 04 — the engine: three counters climb, one after the other — Ads → Pages → Contacts.
 function EngineVisual() {
   const stages = [
-    [MousePointerClick, 'Ads collected', 1240, 'text-indigo-600 dark:text-indigo-200', 'from the Meta Ad Library'],
-    [Sparkles, 'Businesses', 318, 'text-cyan-700 dark:text-cyan-200', 'one per advertiser, no duplicates'],
-    [Phone, 'With a contact', 241, 'text-emerald-600 dark:text-emerald-300', 'phone, WhatsApp, email or website'],
+    [Megaphone, 'Ads', 1240, 'from the Meta Ad Library'],
+    [FileText, 'Pages', 318, 'one per advertiser'],
+    [Phone, 'Contacts', 241, 'phone, WhatsApp, email'],
   ];
   const [n, setN] = useState(0);
   useEffect(() => {
-    const t = setInterval(() => setN((x) => (x >= 100 ? 0 : x + 2)), 60);
+    const t = setInterval(() => setN((x) => (x >= 130 ? 0 : x + 1)), 50);
     return () => clearInterval(t);
   }, []);
-  const p = Math.min(1, n / 70);
+  const share = (i) => Math.max(0, Math.min(1, (n - i * 25) / 50));
   return (
-    <Frame className="flex flex-col justify-center gap-3">
-      {stages.map(([Icon, label, total, cls, hint], i) => (
-        <div key={label}>
-          <div className="flex items-center gap-4 rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.03] p-4">
-            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 dark:bg-white/5"><Icon className={cn('h-5 w-5', cls)} aria-hidden="true" /></span>
-            <div className="flex-1">
-              <p className="text-xs text-slate-500">{label}</p>
-              <p className={cn('font-display text-2xl font-extrabold tabular-nums', cls)}>{Math.round(total * Math.max(0, Math.min(1, p * 1.4 - i * 0.25))).toLocaleString('en-US')}</p>
+    <Frame className="flex flex-col justify-center">
+      <div className="grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-1.5 sm:gap-2">
+        {stages.map(([Icon, label, total, hint], i) => (
+          <Fragment key={label}>
+            {i > 0 && <ArrowRight className={cn('h-4 w-4 transition-colors duration-300', share(i) > 0 ? 'text-fuchsia-500' : 'text-slate-300 dark:text-white/15')} aria-hidden="true" />}
+            <div className="flex flex-col items-center rounded-2xl border border-slate-200 bg-white px-1.5 py-4 text-center dark:border-white/10 dark:bg-white/[0.04] sm:px-3">
+              <span className={cn('flex h-10 w-10 items-center justify-center rounded-xl transition duration-300', share(i) > 0 ? 'bg-gradient-to-br from-violet-500 to-fuchsia-500 text-white shadow-glow' : 'bg-slate-100 text-slate-400 dark:bg-white/5')}>
+                <Icon className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <p className="mt-3 font-display text-xl font-extrabold tabular-nums text-slate-900 dark:text-white sm:text-2xl">{Math.round(total * share(i)).toLocaleString('en-US')}</p>
+              <p className="text-xs font-semibold text-violet-700 dark:text-violet-300">{label}</p>
+              <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-white/10">
+                <div className="h-full w-full origin-left rounded-full bg-gradient-to-r from-violet-500 to-fuchsia-500" style={{ transform: `scaleX(${share(i)})` }} />
+              </div>
+              <p className="mt-2 hidden text-[10px] leading-tight text-slate-500 sm:block">{hint}</p>
             </div>
-            <p className="hidden max-w-[10rem] text-right text-[11px] text-slate-500 sm:block">{hint}</p>
-          </div>
-          {i < stages.length - 1 && (
-            <div className="relative mx-auto h-6 w-px bg-slate-100 dark:bg-white/10">
-              <motion.span animate={{ y: [0, 24] }} transition={{ duration: 0.9, repeat: Infinity, ease: 'easeIn', delay: i * 0.3 }} className="absolute -left-[3px] top-0 h-1.5 w-1.5 rounded-full bg-cyan-300" />
-            </div>
-          )}
-        </div>
-      ))}
-      <p className="text-center text-[11px] text-slate-500">Example numbers for one search.</p>
+          </Fragment>
+        ))}
+      </div>
+      <p className="mt-6 text-center text-[12px] text-slate-500">Runs in the background — you get an email when it is done. Example numbers for one search.</p>
     </Frame>
   );
 }
@@ -228,58 +259,38 @@ const SCENES = [
   },
 ];
 
-function SceneText({ s, i, onActive }) {
+// each scene: its text and its own picture side by side (stacked on a phone). The picture only runs while it is
+// near the screen, so five animations never play at once.
+function Scene({ s, i }) {
   const ref = useRef(null);
-  const inView = useInView(ref, { margin: '-45% 0px -45% 0px' });
-  useEffect(() => {
-    if (inView) onActive(i);
-  }, [inView, i, onActive]);
+  const near = useInView(ref, { margin: '200px 0px 200px 0px' });
+  const flip = i % 2 === 1;
   return (
-    <div ref={ref} className="flex min-h-0 flex-col justify-center py-10 lg:min-h-[78vh] lg:py-0">
-      <Reveal>
+    <div className="grid grid-cols-1 items-center gap-8 py-8 lg:grid-cols-2 lg:gap-16 lg:py-10">
+      <Reveal className={cn(flip && 'lg:order-2')}>
         <span className="text-xs font-bold uppercase tracking-[0.18em] text-indigo-600 dark:text-indigo-300">{s.tag}</span>
         <h3 className="mt-3 font-display text-2xl font-extrabold leading-tight tracking-tight text-slate-900 dark:text-white sm:text-3xl">{s.title}</h3>
         <p className="mt-4 max-w-lg text-base leading-relaxed text-slate-600 dark:text-slate-400">{s.text}</p>
       </Reveal>
-      {/* on a phone the picture sits under its text */}
-      <div className="mt-8 h-[400px] lg:hidden">
-        <s.Visual />
+      <div ref={ref} className={cn('h-[400px] sm:h-[420px]', flip && 'lg:order-1')} aria-hidden="true">
+        {near ? <s.Visual /> : <Frame />}
       </div>
     </div>
   );
 }
 
 export default function Story() {
-  const [active, setActive] = useState(0);
-  const Active = SCENES[active].Visual;
   return (
-    <section id="story" aria-labelledby="story-h" className="relative scroll-mt-16 py-24">
+    <section id="story" aria-labelledby="story-h" className="relative scroll-mt-16 py-14 lg:py-[60px]">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         <Reveal className="mx-auto max-w-2xl text-center">
           <Eyebrow>How it works</Eyebrow>
           <h2 id="story-h" className="mt-4 font-display text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-4xl">From an ad to a phone call, in five steps</h2>
         </Reveal>
-        <div className="mt-10 grid grid-cols-1 gap-x-16 lg:grid-cols-[1fr_1.05fr]">
-          <div>
-            {SCENES.map((s, i) => (
-              <SceneText key={s.tag} s={s} i={i} onActive={setActive} />
-            ))}
-          </div>
-          <div className="hidden lg:block">
-            <div className="sticky top-[14vh] h-[72vh] max-h-[560px]">
-              {/* progress dots */}
-              <div className="absolute -left-8 top-1/2 flex -translate-y-1/2 flex-col gap-2" aria-hidden="true">
-                {SCENES.map((s, i) => (
-                  <span key={s.tag} className={cn('h-2 w-2 rounded-full transition-all duration-300', i === active ? 'h-6 bg-indigo-500 dark:bg-indigo-400' : 'bg-slate-300 dark:bg-white/15')} />
-                ))}
-              </div>
-              <AnimatePresence mode="wait">
-                <motion.div key={active} initial={{ opacity: 0, y: 24, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -16, scale: 0.98 }} transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }} className="h-full">
-                  <Active />
-                </motion.div>
-              </AnimatePresence>
-            </div>
-          </div>
+        <div className="mt-8">
+          {SCENES.map((s, i) => (
+            <Scene key={s.tag} s={s} i={i} />
+          ))}
         </div>
       </div>
     </section>

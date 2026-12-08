@@ -20,11 +20,11 @@ export async function fillGeo({ batch = 1000 } = {}) {
   let done = 0;
   for (;;) {
     const pages = await col('pages')
-      .find({ address: { $nin: [null, ''] }, 'geo.v': { $ne: GEO_VERSION } }, { projection: { pageId: 1, address: 1 } })
+      .find({ $or: [{ address: { $nin: [null, ''] } }, { hqAddress: { $nin: [null, ''] } }], 'geo.v': { $ne: GEO_VERSION } }, { projection: { pageId: 1, address: 1, hqAddress: 1 } })
       .limit(batch)
       .toArray();
     if (!pages.length) break;
-    await col('pages').bulkWrite(pages.map((p) => ({ updateOne: { filter: { _id: p._id }, update: { $set: { geo: geoOf(p.address) } } } })), { ordered: false });
+    await col('pages').bulkWrite(pages.map((p) => ({ updateOne: { filter: { _id: p._id }, update: { $set: { geo: geoOf(p.hqAddress || p.address) } } } })), { ordered: false });
     done += pages.length;
     if (pages.length < batch) break;
   }

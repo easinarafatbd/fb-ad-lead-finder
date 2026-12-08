@@ -10,6 +10,7 @@ import { usePerk } from '../components/PlanGate';
 import { cn, formatNumber } from '../lib/utils';
 import { Button, Skeleton } from '../components/ui';
 import { SheetIcon } from '../components/FileIcons';
+import { LockedStrip } from '../components/LockedLeads';
 
 /** FortuneSheet keeps cells in a 2-D `data` matrix while editing; store them sparse (`celldata`). */
 function toSaved(sheets) {
@@ -48,7 +49,7 @@ export default function SheetView() {
     pending.current = null;
     initMount.current = true;
     setSaveState('saved');
-    setMeta({ item: r.item, project: r.project, path: r.path });
+    setMeta({ item: r.item, project: r.project, path: r.path, locked: r.locked || 0, rows: r.rows });
     // start with A1 selected — without a selection FortuneSheet's name box shows "NaN"
     setSheets(r.sheets.map((s) => ({ ...s, luckysheet_select_save: s.luckysheet_select_save || [{ row: [0, 0], column: [0, 0] }] })));
     setVersion((v) => v + 1);
@@ -167,7 +168,7 @@ export default function SheetView() {
 
         {live && (
           <span className="hidden items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30 md:inline-flex" title="New leads are added to this sheet automatically. Your edits are kept.">
-            <Zap className="h-3.5 w-3.5" /> <span>Live · {formatNumber(meta.item.count)} rows</span>
+            <Zap className="h-3.5 w-3.5" /> <span>Live · {formatNumber(meta.rows != null ? meta.rows : meta.item.count)} rows</span>
           </span>
         )}
 
@@ -194,6 +195,9 @@ export default function SheetView() {
           </Button>
         </div>
       </div>
+
+      {/* ---------- leads found but not paid for: locked until credits unlock them ---------- */}
+      {meta?.locked > 0 && <LockedStrip count={meta.locked} className="mx-3 my-2 shrink-0" />}
 
       {/* ---------- spreadsheet ---------- */}
       <div className="relative flex-1 bg-white">

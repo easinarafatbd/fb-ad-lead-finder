@@ -5,7 +5,7 @@ import { adLibraryUrl, cleanAdFilters } from './util.js';
 import { insightsList, insightsView, projectInsights } from './insights.js';
 import { sendInsightsWorkbook } from './insightsExcel.js';
 import { clampMaxAds, getSettings } from './settings.js';
-import { accountOf, requirePerk } from './billing.js';
+import { accountOf, paidProjectStats, requireInsights, requirePerk } from './billing.js';
 import { checkSearchQuota } from './routes.js';
 import { kickAdlibCollector } from './adlibCollector.js';
 import { deleteProject, deleteSheetDocs, itemCount, loadSheet, oid, projectStats, queuePages, saveSheet } from './projects.js';
@@ -28,7 +28,7 @@ r.get('/projects', ah(async (req) => {
   // source: 'search' (a keyword in the Ad Library) or 'links' (pasted Page links) — the Projects page tabs
   // every project's numbers in one go (counted ahead — projectStats.js), not 6 queries per project
   const stats = await statsForProjects(req.ws, projects);
-  return projects.map((p, i) => ({ id: String(p._id), name: p.name, keyword: p.keyword, country: p.country, source: p.source || 'search', createdAt: p.createdAt, ...stats[i] }));
+  return Promise.all(projects.map(async (p, i) => ({ id: String(p._id), name: p.name, keyword: p.keyword, country: p.country, source: p.source || 'search', createdAt: p.createdAt, ...(await paidProjectStats(req.ws, p._id, stats[i])) })));
 }));
 
 /** The newest few projects and how many there are — for Home (not the whole list of thousands). */
@@ -39,7 +39,7 @@ r.get('/projects/recent', ah(async (req) => {
     col('projects').find({ workspaceId: req.ws }).sort({ createdAt: -1 }).limit(limit).toArray(),
   ]);
   const stats = await statsForProjects(req.ws, projects);
-  return { total, projects: projects.map((p, i) => ({ id: String(p._id), name: p.name, keyword: p.keyword, country: p.country, source: p.source || 'search', createdAt: p.createdAt, ...stats[i] })) };
+  return { total, projects: await Promise.all(projects.map(async (p, i) => ({ id: String(p._id), name: p.name, keyword: p.keyword, country: p.country, source: p.source || 'search', createdAt: p.createdAt, ...(await paidProjectStats(req.ws, p._id, stats[i])) }))) };
 }));
 
 /**
@@ -119,6 +119,7 @@ r.delete('/projects/:id', ah(async (req, res) => {
 
 /** The project's ad insights (insights.js): hooks of long-running ads, offers, prices, formats — no AI. */
 r.get('/projects/:id/insights', ah(async (req, res) => {
+  await requireInsights(req.ws);
   const p = await projectOf(req, req.params.id);
   if (!p) return notFound(res, 'Project');
   return { project: { id: String(p._id), name: p.name, keyword: p.keyword, country: p.country }, ...insightsView(await projectInsights(p._id)) };
@@ -126,6 +127,7 @@ r.get('/projects/:id/insights', ah(async (req, res) => {
 
 /** More of a long list (every hook / every advertiser), page by page: ?kind=hooks|advertisers&page&per&find&minDays&sort */
 r.get('/projects/:id/insights/list', ah(async (req, res) => {
+  await requireInsights(req.ws);
   const p = await projectOf(req, req.params.id);
   if (!p) return notFound(res, 'Project');
   const { kind, page, per, find, minDays, sort } = req.query;
@@ -134,6 +136,7 @@ r.get('/projects/:id/insights/list', ah(async (req, res) => {
 
 /** The Insights report as an Excel file: a summary and every hook, offer, price, format and top advertiser. */
 r.get('/projects/:id/insights.xlsx', ah(async (req, res) => {
+  await requireInsights(req.ws);
   await requirePerk(req.ws, 'excelExport');
   const p = await projectOf(req, req.params.id);
   if (!p) return notFound(res, 'Project');
@@ -193,7 +196,7 @@ r.get('/projects/:id/items', ah(async (req, res) => {
   if (req.query.parent && !parent) return notFound(res, 'Folder');
   const [items, stats] = await Promise.all([
     col('items').find({ projectId: p._id, parentId: parent ? parent._id : null }).sort({ type: -1, createdAt: 1 }).toArray(),
-    projectStats(p),
+    projectStats(p).then((s) => paidProjectStats(req.ws, p._id, s)),
   ]);
   return {
     project: { id: String(p._id), name: p.name, keyword: p.keyword, country: p.country, source: p.source || 'search', createdAt: p.createdAt, ...stats },
@@ -264,8 +267,8 @@ r.get('/sheets/:id', ah(async (req, res) => {
   const it = await getSheetItem(req, res);
   if (!it) return;
   const p = await col('projects').findOne({ _id: it.projectId });
-  const { sheets, version } = await loadSheet(it);
-  return { item: await itemDTO(it), project: { id: String(p?._id), name: p?.name }, path: await breadcrumb(it), sheets, version };
+  const { sheets, version, locked, rows } = await loadSheet(it);
+  return { item: await itemDTO(it), project: { id: String(p?._id), name: p?.name }, path: await breadcrumb(it), sheets, version, locked: locked || 0, rows };
 }));
 
 r.put('/sheets/:id', ah(async (req, res) => {

@@ -57,6 +57,15 @@
 }
 .me-label::after { content: ''; position: absolute; left: 50%; top: 100%; transform: translateX(-50%); border: 6px solid transparent; border-top-color: #0f172a; }
 
+/* the chosen business (MapApp.jsx): a 3D pin that drops in, with a shadow that breathes */
+.sel-pin { position: relative; width: 56px; height: 76px; pointer-events: none; }
+.sel-pin-body { position: absolute; inset: 0 0 auto 0; animation: sel-drop 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) both, sel-bob 2.4s ease-in-out 0.6s infinite; filter: drop-shadow(0 10px 10px rgba(10, 30, 110, 0.35)); transform-origin: 50% 100%; }
+.sel-pin-shadow { position: absolute; left: 50%; bottom: 0; width: 30px; height: 9px; margin-left: -15px; border-radius: 50%; background: radial-gradient(rgba(10, 30, 110, 0.45), transparent 70%); animation: sel-shadow 2.4s ease-in-out 0.6s infinite; }
+@keyframes sel-drop { 0% { transform: translateY(-36px) scale(0.7); opacity: 0; } 100% { transform: none; opacity: 1; } }
+@keyframes sel-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+@keyframes sel-shadow { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(0.75); opacity: 0.6; } }
+@media (prefers-reduced-motion: reduce) { .sel-pin-body, .sel-pin-shadow { animation: none; } }
+
 /* the place picked in the search (MapApp.jsx): a red pin that drops in, with its name */
 .place-pin { position: relative; display: flex; flex-direction: column; align-items: center; animation: pin-drop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1); filter: drop-shadow(0 6px 6px rgba(0, 0, 0, 0.3)); }
 .place-label {
